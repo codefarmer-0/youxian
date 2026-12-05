@@ -63,23 +63,42 @@ export const RoundResultModal: React.FC<{
 
   return (
     <div className="modal-backdrop">
-      <div
-        className="wood-panel animate-pop"
-        style={{
-          width: 'min(740px, 95vw)',
-          maxHeight: '92dvh',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Imperial Silk Ribbon Victory / Draw Header Banner */}
-        <SettlementRibbonBanner
-          variant={result.isDraw ? 'draw' : isMeWin ? 'win' : 'lose'}
-          title={result.isDraw ? '黄庄流局' : isMeWin ? '金榜题名 · 恭喜胡牌！' : `${result.winnerName} 胡牌`}
-          badgeText={!result.isDraw ? `${result.winType} · ${result.totalFan}番` : undefined}
-          rightText={`第 ${result.roundNumber} / ${result.totalRounds} 局`}
-        />
+      <div style={{ position: 'relative', width: 'min(740px, 95vw)' }}>
+        {!result.isDraw && (
+          <img
+            src="./art/hu_victory_crest.webp"
+            alt="胡牌荣耀头徽"
+            draggable={false}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: -28,
+              transform: 'translateX(-50%)',
+              height: 44,
+              width: 'auto',
+              zIndex: 8,
+              pointerEvents: 'none',
+              filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.78))',
+            }}
+          />
+        )}
+        <div
+          className="wood-panel animate-pop"
+          style={{
+            width: '100%',
+            maxHeight: '92dvh',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Imperial Silk Ribbon Victory / Draw Header Banner */}
+          <SettlementRibbonBanner
+            variant={result.isDraw ? 'draw' : isMeWin ? 'win' : 'lose'}
+            title={result.isDraw ? '黄庄流局' : isMeWin ? '金榜题名 · 恭喜胡牌！' : `${result.winnerName} 胡牌`}
+            badgeText={!result.isDraw ? `${result.winType} · ${result.totalFan}番` : undefined}
+            rightText={`第 ${result.roundNumber} / ${result.totalRounds} 局`}
+          />
 
         {/* Body */}
         <div style={{ padding: '8px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -334,6 +353,7 @@ export const RoundResultModal: React.FC<{
           </button>
         </div>
       </div>
+      </div>
     </div>
   );
 };
@@ -345,21 +365,38 @@ export const FinalResultModal: React.FC<{
   onBackLobby: () => void;
 }> = ({ summary, onPlayAgain, onBackLobby }) => (
   <div className="modal-backdrop">
-    <div
-      className="wood-panel animate-pop"
-      style={{
-        width: 'min(700px, 95vw)',
-        maxHeight: '92dvh',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-      }}
-    >
-      <SettlementRibbonBanner
-        variant="final"
-        title="牌局总结算"
-        rightText={`房号 ${summary.roomCode} · 共 ${summary.totalRounds} 局`}
+    <div style={{ position: 'relative', width: 'min(700px, 95vw)' }}>
+      <img
+        src="./art/hu_victory_crest.webp"
+        alt="大赢家荣耀头徽"
+        draggable={false}
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: -28,
+          transform: 'translateX(-50%)',
+          height: 46,
+          width: 'auto',
+          zIndex: 8,
+          pointerEvents: 'none',
+          filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.82))',
+        }}
       />
+      <div
+        className="wood-panel animate-pop"
+        style={{
+          width: '100%',
+          maxHeight: '92dvh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
+      >
+        <SettlementRibbonBanner
+          variant="final"
+          title="牌局总结算"
+          rightText={`房号 ${summary.roomCode} · 共 ${summary.totalRounds} 局`}
+        />
 
       <div
         style={{
@@ -409,7 +446,7 @@ export const FinalResultModal: React.FC<{
                 <CrownIcon size={12} /> 大赢家
               </span>
             )}
-            <PlayerAvatar seed={p.avatar} name={p.nickname} size={46} isDealer={p.isBigWinner} />
+            <PlayerAvatar seed={p.avatar} name={p.nickname} size={46} isDealer={p.isBigWinner} isGrandWinner={p.isBigWinner} />
             <div style={{ fontSize: 14, fontWeight: 800, color: '#fff8ea' }}>{p.nickname}</div>
             <div
               style={{
@@ -448,6 +485,7 @@ export const FinalResultModal: React.FC<{
         <button type="button" onClick={onPlayAgain} className="btn-gold" style={{ padding: '9px 28px', fontSize: 14 }}>
           再来一桌
         </button>
+      </div>
       </div>
     </div>
   </div>

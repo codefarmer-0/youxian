@@ -5,8 +5,26 @@ import type { EffectiveQualityTier } from './types';
 const SMALL_CHARS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
 const BIG_CHARS = ['', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'] as const;
 
-const CALLIGRAPHY_FONT =
-  '"STKaiti", "KaiTi", "Kaiti SC", "FangSong", "Songti SC", "Noto Serif SC", "PingFang SC", serif';
+const FALLBACK_CALLIGRAPHY_FONT =
+  '"STKaiti", "Kaiti SC", "KaiTi", "AR PL UKai CN", "BiauKai", "XiangyunKai", "FangSong", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif';
+
+/** Resolves live calligraphy font stack from CSS `--font-serif` so custom WebFonts take priority automatically */
+function resolveCalligraphyFont(): string {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const cssFont = window
+        .getComputedStyle(document.documentElement)
+        .getPropertyValue('--font-serif')
+        .trim();
+      if (cssFont) {
+        return `${cssFont}, ${FALLBACK_CALLIGRAPHY_FONT}`;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return FALLBACK_CALLIGRAPHY_FONT;
+}
 
 function isRedRank(value: number): boolean {
   return value === 2 || value === 7 || value === 10;
@@ -34,7 +52,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-/** Deterministic fast PRNG so procedural felt/wood grain never flickers */
+/** Deterministic fast PRNG so procedural felt/wood/paper grain never flickers */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -47,21 +65,24 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Generates a high-DPI 256x512 authentic Hunan Zipai face CanvasTexture.
- * Uses warm mutton-fat jade-ivory base (#faf3e3 -> #efe1c4, zero pure-white ACES clipping)
- * and +12% enlarged high-contrast calligraphy for razor-sharp 3D legibility.
+ * Draws a high-DPI 256x512 authentic Hunan Zipai face onto both color and engraved-bump canvases.
+ * Supports seamless live redraw when custom brushwork WebFonts finish loading (`document.fonts.ready`).
  */
-function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: number): THREE.CanvasTexture {
-  const W = 256;
-  const H = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+function paintZipaiFaceCanvases(
+  colorCanvas: HTMLCanvasElement,
+  bumpCanvas: HTMLCanvasElement,
+  value: number,
+  isBig: boolean,
+): void {
+  const W = colorCanvas.width;
+  const H = colorCanvas.height;
+  const ctx = colorCanvas.getContext('2d')!;
+  const bCtx = bumpCanvas.getContext('2d')!;
 
   const v = Math.max(1, Math.min(10, Math.round(value)));
   const char = isBig ? BIG_CHARS[v] : SMALL_CHARS[v];
   const red = isRedRank(v);
+  const fontStack = resolveCalligraphyFont();
 
   // 1. Warm Mutton-Fat Jade-Ivory Bone Gradient (#faf3e3 -> #efe1c4 -> #e4cfa8, anti-blowout!)
   const bg = ctx.createLinearGradient(0, 0, W * 0.85, H);
@@ -72,6 +93,33 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
+  // Neutral raised jade surface on bump map
+  bCtx.fillStyle = '#d4d4d4';
+  bCtx.fillRect(0, 0, W, H);
+
+  // Delicate Xuan-paper micro-fibers (subtle paper tooth on both color and bump!)
+  const rand = mulberry32((isBig ? 200 : 100) + v);
+  ctx.strokeStyle = 'rgba(182, 152, 102, 0.065)';
+  ctx.lineWidth = 1;
+  bCtx.strokeStyle = 'rgba(195, 195, 195, 0.25)';
+  bCtx.lineWidth = 1;
+  ctx.beginPath();
+  bCtx.beginPath();
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * W;
+    const y = rand() * H;
+    const len = 8 + rand() * 18;
+    const ang = rand() * Math.PI;
+    const dx = Math.cos(ang) * len;
+    const dy = Math.sin(ang) * len;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx, y + dy);
+    bCtx.moveTo(x, y);
+    bCtx.lineTo(x + dx, y + dy);
+  }
+  ctx.stroke();
+  bCtx.stroke();
+
   // Subtle Xuan-paper jade sheen overlay
   const sheen = ctx.createLinearGradient(0, 0, 0, H);
   sheen.addColorStop(0, 'rgba(255, 252, 240, 0.34)');
@@ -81,11 +129,16 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Refined Classical Double-Thin Gold Inner Frame + Corner Filigree Ticks
+  // 2. Refined Classical Double-Thin Gold Inner Frame + Corner Filigree Ticks (recessed slightly on bump)
   ctx.strokeStyle = red ? 'rgba(186, 26, 26, 0.36)' : 'rgba(154, 116, 56, 0.44)';
   ctx.lineWidth = 3.2;
   drawRoundedRectPath(ctx, 10, 10, W - 20, H - 20, 16);
   ctx.stroke();
+
+  bCtx.strokeStyle = '#9a9a9a';
+  bCtx.lineWidth = 3.2;
+  drawRoundedRectPath(bCtx, 10, 10, W - 20, H - 20, 16);
+  bCtx.stroke();
 
   ctx.strokeStyle = red ? 'rgba(212, 128, 22, 0.32)' : 'rgba(186, 148, 86, 0.30)';
   ctx.lineWidth = 1.8;
@@ -111,37 +164,56 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   ctx.lineTo(W - cIn, H - cIn - cLen);
   ctx.stroke();
 
-  const drawHead = () => {
+  const drawHead = (targetCtx: CanvasRenderingContext2D, isBump: boolean) => {
     const cx = W / 2;
     const cy = 122;
 
     if (isBig) {
       const rOuter = 90;
       const rInner = 80;
-      ctx.fillStyle = red ? 'rgba(198, 32, 32, 0.06)' : 'rgba(28, 23, 20, 0.05)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
-      ctx.fill();
+      if (!isBump) {
+        targetCtx.fillStyle = red ? 'rgba(198, 32, 32, 0.06)' : 'rgba(28, 23, 20, 0.05)';
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
 
-      ctx.strokeStyle = red ? 'rgba(198, 32, 32, 0.88)' : 'rgba(48, 36, 24, 0.86)';
-      ctx.lineWidth = 6.4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
-      ctx.stroke();
+      targetCtx.strokeStyle = isBump
+        ? '#707070'
+        : red
+          ? 'rgba(198, 32, 32, 0.88)'
+          : 'rgba(48, 36, 24, 0.86)';
+      targetCtx.lineWidth = 6.4;
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+      targetCtx.stroke();
 
-      ctx.strokeStyle = red ? 'rgba(216, 86, 68, 0.58)' : 'rgba(156, 124, 78, 0.60)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
-      ctx.stroke();
+      if (!isBump) {
+        targetCtx.strokeStyle = red ? 'rgba(216, 86, 68, 0.58)' : 'rgba(156, 124, 78, 0.60)';
+        targetCtx.lineWidth = 2.4;
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, rInner, 0, Math.PI * 2);
+        targetCtx.stroke();
+      }
     }
 
     const fontSize = isBig ? 128 : 152;
-    ctx.font = `900 ${fontSize}px ${CALLIGRAPHY_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    targetCtx.font = `900 ${fontSize}px ${fontStack}`;
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.lineJoin = 'round';
 
-    const inkGrad = ctx.createLinearGradient(0, cy - 68, 0, cy + 68);
+    if (isBump) {
+      // Engraved intaglio ("阴刻") character depression so specular highlights kiss stroke edges
+      targetCtx.lineWidth = isBig ? 6.2 : 7.0;
+      targetCtx.strokeStyle = '#686868';
+      targetCtx.strokeText(char, cx, cy + (isBig ? 5 : 6));
+      targetCtx.fillStyle = '#484848';
+      targetCtx.fillText(char, cx, cy + (isBig ? 5 : 6));
+      return;
+    }
+
+    const inkGrad = targetCtx.createLinearGradient(0, cy - 68, 0, cy + 68);
     if (red) {
       inkGrad.addColorStop(0, '#e31c24');
       inkGrad.addColorStop(0.5, '#c61e1e');
@@ -152,15 +224,15 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
       inkGrad.addColorStop(1, '#060504');
     }
 
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = isBig ? 4.8 : 5.6;
-    ctx.strokeStyle = red ? '#a81418' : '#120e0b';
-    ctx.strokeText(char, cx, cy + (isBig ? 5 : 6));
-    ctx.fillStyle = inkGrad;
-    ctx.fillText(char, cx, cy + (isBig ? 5 : 6));
+    targetCtx.lineWidth = isBig ? 4.4 : 5.2;
+    targetCtx.strokeStyle = red ? '#a81418' : '#120e0b';
+    targetCtx.strokeText(char, cx, cy + (isBig ? 5 : 6));
+    targetCtx.fillStyle = inkGrad;
+    targetCtx.fillText(char, cx, cy + (isBig ? 5 : 6));
   };
 
-  drawHead();
+  drawHead(ctx, false);
+  drawHead(bCtx, true);
 
   // Center ornamental divider
   const midY = H / 2;
@@ -200,29 +272,68 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
     ctx.fill();
   }
 
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.rotate(Math.PI);
-  ctx.translate(-W / 2, -H / 2);
-  drawHead();
-  ctx.restore();
+  // Bottom 180-deg inverted head
+  for (const [targetCtx, isBump] of [
+    [ctx, false],
+    [bCtx, true],
+  ] as const) {
+    targetCtx.save();
+    targetCtx.translate(W / 2, H / 2);
+    targetCtx.rotate(Math.PI);
+    targetCtx.translate(-W / 2, -H / 2);
+    drawHead(targetCtx, isBump);
+    targetCtx.restore();
+  }
+}
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = anisotropy;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+interface ZipaiFaceTexturePair {
+  value: number;
+  isBig: boolean;
+  colorCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+  colorTex: THREE.CanvasTexture;
+  bumpTex: THREE.CanvasTexture;
+}
+
+function createZipaiFaceTexturePair(
+  value: number,
+  isBig: boolean,
+  anisotropy: number,
+): ZipaiFaceTexturePair {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 256;
+  colorCanvas.height = 512;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = 256;
+  bumpCanvas.height = 512;
+
+  paintZipaiFaceCanvases(colorCanvas, bumpCanvas, value, isBig);
+
+  const colorTex = new THREE.CanvasTexture(colorCanvas);
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.anisotropy = anisotropy;
+  colorTex.generateMipmaps = true;
+  colorTex.minFilter = THREE.LinearMipmapLinearFilter;
+  colorTex.magFilter = THREE.LinearFilter;
+  colorTex.needsUpdate = true;
+
+  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+  bumpTex.anisotropy = Math.min(2, anisotropy);
+  bumpTex.needsUpdate = true;
+
+  return { value, isBig, colorCanvas, bumpCanvas, colorTex, bumpTex };
 }
 
 /**
- * Generates 256x512 card back texture:
+ * Generates high-detail procedural 256x512 card back texture (instant fallback before/if hand-painted art loads):
  *  - 'brocade': 朱红描金宋锦「湘」
  *  - 'celadon': 青玉云纹「攸」
  */
-function createCardBackTexture(backId: CardBackId, anisotropy: number): THREE.CanvasTexture {
+function createProceduralCardBackTexture(
+  backId: CardBackId,
+  anisotropy: number,
+): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
   const W = 256;
   const H = 512;
   const canvas = document.createElement('canvas');
@@ -230,6 +341,7 @@ function createCardBackTexture(backId: CardBackId, anisotropy: number): THREE.Ca
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const isCeladon = backId === 'celadon';
+  const fontStack = resolveCalligraphyFont();
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   if (isCeladon) {
@@ -336,23 +448,57 @@ function createCardBackTexture(backId: CardBackId, anisotropy: number): THREE.Ca
   ctx.arc(W / 2, midY, 43, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `900 58px ${CALLIGRAPHY_FONT}`;
+  ctx.font = `900 58px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffefba';
   ctx.fillText(isCeladon ? '攸' : '湘', W / 2, midY + 4);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = anisotropy;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = anisotropy;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+
+  const roughnessMap = deriveGoldThreadRoughnessMap(canvas);
+  return { map, roughnessMap };
+}
+
+/** Synthesizes a gold-embroidery roughnessMap from a card back canvas (bright gold threads -> glossy, silk base -> soft) */
+function deriveGoldThreadRoughnessMap(srcCanvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const rw = 128;
+  const rh = 256;
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = rw;
+  rCanvas.height = rh;
+  const rCtx = rCanvas.getContext('2d')!;
+  rCtx.drawImage(srcCanvas, 0, 0, rw, rh);
+  const img = rCtx.getImageData(0, 0, rw, rh);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    // Gold/bright embroidery threads have high warm luminance -> lower roughness (~0.24 = 62)
+    const lum = (r * 0.45 + g * 0.42 + b * 0.13) / 255;
+    const isGoldHighlight = lum > 0.54 && r > b + 20;
+    const val = isGoldHighlight
+      ? Math.round(62 + (1 - lum) * 45)
+      : Math.round(135 + (1 - lum) * 35);
+    data[i] = val;
+    data[i + 1] = val;
+    data[i + 2] = val;
+    data[i + 3] = 255;
+  }
+  rCtx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(rCanvas);
   tex.needsUpdate = true;
   return tex;
 }
 
-/** Fast 64x64 woven felt noise tile stamped as a single CanvasPattern (<2ms!) */
+/** Fast 64x64 woven felt noise tile stamped as a single CanvasPattern */
 function createFeltGrainPatternCanvas(seed: number): HTMLCanvasElement {
   const S = 64;
   const c = document.createElement('canvas');
@@ -383,7 +529,11 @@ function createFeltGrainPatternCanvas(seed: number): HTMLCanvasElement {
   return c;
 }
 
-/** Generates a 1024x768 woven felt tabletop texture lazily for the requested theme */
+/**
+ * Generates a 1024x768 woven felt tabletop texture lazily for the requested theme.
+ * Central "攸县碰胡" watermark is shifted slightly rightward (0.562) so the left-side
+ * twin 3D deck stack NEVER steps on the 「攸」 character!
+ */
 function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.CanvasTexture {
   const W = 1024;
   const H = 768;
@@ -391,6 +541,7 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
+  const fontStack = resolveCalligraphyFont();
 
   const palette: Record<TableThemeId, { center: string; mid: string; edge: string }> = {
     jade: { center: '#1c7b53', mid: '#125c3e', edge: '#093422' },
@@ -446,29 +597,33 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   drawCorner(52, H - 52, 1, -1);
   drawCorner(W - 52, H - 52, -1, -1);
 
+  // Subtle center arena oval framing both twin deck (left) & spotlight/watermark (right)
   ctx.strokeStyle = 'rgba(245, 203, 92, 0.13)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(W * 0.5, H * 0.50, 175, 112, 0, 0, Math.PI * 2);
+  ctx.ellipse(W * 0.50, H * 0.50, 210, 118, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.strokeStyle = 'rgba(245, 203, 92, 0.07)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(W * 0.5, H * 0.50, 186, 122, 0, 0, Math.PI * 2);
+  ctx.ellipse(W * 0.50, H * 0.50, 222, 128, 0, 0, Math.PI * 2);
   ctx.stroke();
 
+  // Embossed gold calligraphy watermark offset gracefully rightward (clear of twin deck stack!)
+  const wmX = W * 0.578;
+  const wmY = H * 0.495;
   ctx.save();
-  ctx.font = `900 54px ${CALLIGRAPHY_FONT}`;
+  ctx.font = `900 48px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-  ctx.fillText('攸 县 碰 胡', W * 0.5 + 2, H * 0.505 + 2);
-  ctx.fillStyle = 'rgba(245, 203, 92, 0.12)';
-  ctx.fillText('攸 县 碰 胡', W * 0.5, H * 0.505);
-  ctx.font = `700 18px ${CALLIGRAPHY_FONT}`;
-  ctx.fillStyle = 'rgba(245, 203, 92, 0.09)';
-  ctx.fillText('正 宗 湖 南 字 牌', W * 0.5, H * 0.562);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.17)';
+  ctx.fillText('攸 县 碰 胡', wmX + 2, wmY + 2);
+  ctx.fillStyle = 'rgba(245, 203, 92, 0.14)';
+  ctx.fillText('攸 县 碰 胡', wmX, wmY);
+  ctx.font = `700 17px ${fontStack}`;
+  ctx.fillStyle = 'rgba(245, 203, 92, 0.10)';
+  ctx.fillText('正 宗 湖 南 字 牌', wmX, wmY + 42);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -509,7 +664,6 @@ function createFeltMicroMaps(): {
       bImg.data[idx + 2] = bVal;
       bImg.data[idx + 3] = 255;
 
-      // High matte roughness variation [220..248] -> effective roughness ~0.88..0.97 (zero plastic!)
       const rVal = Math.max(216, Math.min(250, Math.round(235 + weave * 0.4 + grain * 0.25)));
       rImg.data[idx] = rVal;
       rImg.data[idx + 1] = rVal;
@@ -535,13 +689,17 @@ function createFeltMicroMaps(): {
   return { bumpMap, roughnessMap };
 }
 
-/** Fast 256x256 carved mahogany wood texture + bump map */
-function createMahoganyWoodTextures(anisotropy: number): {
+/**
+ * 512x512 Deep Carved Rosewood (紫檀) Wood Grain + Shallow Relief Key-Fret / Cloud Band
+ * (Color + Bump + Roughness maps) for authentic Ming lacquer craftsmanship.
+ */
+function createCarvedRosewoodTextures(anisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
 } {
-  const W = 256;
-  const H = 256;
+  const W = 512;
+  const H = 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = W;
   colorCanvas.height = H;
@@ -552,92 +710,206 @@ function createMahoganyWoodTextures(anisotropy: number): {
   bumpCanvas.height = H;
   const bCtx = bumpCanvas.getContext('2d')!;
 
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = W;
+  roughCanvas.height = H;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  // Deep royal purple-brown rosewood lacquer gradient
   const baseGrad = cCtx.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#4a2011');
-  baseGrad.addColorStop(0.5, '#3b190d');
-  baseGrad.addColorStop(1, '#2b1107');
+  baseGrad.addColorStop(0, '#4a1f10');
+  baseGrad.addColorStop(0.5, '#38150a');
+  baseGrad.addColorStop(1, '#260d05');
   cCtx.fillStyle = baseGrad;
   cCtx.fillRect(0, 0, W, H);
 
-  bCtx.fillStyle = '#808080';
+  bCtx.fillStyle = '#929292';
   bCtx.fillRect(0, 0, W, H);
 
+  // Satin lacquered ridge base (~0.38 roughness = 98)
+  rCtx.fillStyle = '#626262';
+  rCtx.fillRect(0, 0, W, H);
+
+  // Organic deep rosewood wood-grain streams
   const rand = mulberry32(909);
-  for (let i = 0; i < 84; i++) {
+  for (let i = 0; i < 150; i++) {
     const y = rand() * H;
-    const amp = 1.5 + rand() * 5;
-    const freq = 0.014 + rand() * 0.025;
+    const amp = 2 + rand() * 7;
+    const freq = 0.012 + rand() * 0.02;
     const phase = rand() * Math.PI * 2;
-    const isLight = rand() > 0.45;
-    cCtx.strokeStyle = isLight ? 'rgba(122, 60, 28, 0.25)' : 'rgba(18, 6, 3, 0.30)';
-    cCtx.lineWidth = 1 + rand() * 2.5;
-    bCtx.strokeStyle = isLight ? 'rgba(170, 170, 170, 0.28)' : 'rgba(90, 90, 90, 0.28)';
+    const isLight = rand() > 0.44;
+    cCtx.strokeStyle = isLight ? 'rgba(128, 60, 26, 0.24)' : 'rgba(18, 5, 2, 0.34)';
+    cCtx.lineWidth = 1.2 + rand() * 3.0;
+    bCtx.strokeStyle = isLight ? 'rgba(175, 175, 175, 0.24)' : 'rgba(90, 90, 90, 0.26)';
     bCtx.lineWidth = cCtx.lineWidth;
+    rCtx.strokeStyle = isLight ? 'rgba(84, 84, 84, 0.25)' : 'rgba(135, 135, 135, 0.25)';
+    rCtx.lineWidth = cCtx.lineWidth;
 
     cCtx.beginPath();
     bCtx.beginPath();
+    rCtx.beginPath();
     for (let x = 0; x <= W; x += 16) {
       const py = y + Math.sin(x * freq + phase) * amp;
       if (x === 0) {
         cCtx.moveTo(x, py);
         bCtx.moveTo(x, py);
+        rCtx.moveTo(x, py);
       } else {
         cCtx.lineTo(x, py);
         bCtx.lineTo(x, py);
+        rCtx.lineTo(x, py);
       }
     }
     cCtx.stroke();
     bCtx.stroke();
+    rCtx.stroke();
   }
+
+  // Shallow-carved Chinese Key-Fret ("回字纹") & Cloud Scroll Relief Band along rail crown (V in [0.30..0.70])
+  const bandTop = Math.round(H * 0.31);
+  const bandBot = Math.round(H * 0.69);
+  const cell = 64;
+
+  const drawReliefCarving = (
+    target: CanvasRenderingContext2D,
+    stroke: string,
+    lineW: number,
+  ) => {
+    target.strokeStyle = stroke;
+    target.lineWidth = lineW;
+    target.lineCap = 'square';
+    target.lineJoin = 'miter';
+
+    // Double flanking incised borders
+    target.beginPath();
+    target.moveTo(0, bandTop);
+    target.lineTo(W, bandTop);
+    target.moveTo(0, bandBot);
+    target.lineTo(W, bandBot);
+    target.stroke();
+
+    // Repeating key-fret spiral motifs ("回字纹") + centered cloud curl
+    const midY = (bandTop + bandBot) / 2;
+    const hHalf = (bandBot - bandTop) * 0.36;
+    for (let ox = 0; ox < W; ox += cell) {
+      target.beginPath();
+      // Left outer spiral
+      target.moveTo(ox + 6, midY + hHalf);
+      target.lineTo(ox + 6, midY - hHalf);
+      target.lineTo(ox + cell - 8, midY - hHalf);
+      target.lineTo(ox + cell - 8, midY + hHalf);
+      target.lineTo(ox + 18, midY + hHalf);
+      target.lineTo(ox + 18, midY - hHalf * 0.48);
+      target.lineTo(ox + cell - 20, midY - hHalf * 0.48);
+      target.lineTo(ox + cell - 20, midY + hHalf * 0.32);
+      target.lineTo(ox + 29, midY + hHalf * 0.32);
+      target.stroke();
+    }
+  };
+
+  // Carved dark recessed shadow lines in color, deep dark grooves in bump, matte grooves in roughness
+  drawReliefCarving(cCtx, 'rgba(18, 5, 2, 0.42)', 4.5);
+  drawReliefCarving(cCtx, 'rgba(148, 76, 36, 0.16)', 1.8);
+  drawReliefCarving(bCtx, '#3e3e3e', 5.0);
+  drawReliefCarving(rCtx, '#b8b8b8', 5.2);
 
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(2, 1);
+  map.repeat.set(1, 1);
   map.anisotropy = anisotropy;
   map.needsUpdate = true;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(2, 1);
+  bumpMap.repeat.set(1, 1);
   bumpMap.needsUpdate = true;
 
-  return { map, bumpMap };
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(1, 1);
+  roughnessMap.needsUpdate = true;
+
+  return { map, bumpMap, roughnessMap };
 }
 
-/** Fast 128x128 brushed antique bronze texture */
-function createBrushedBronzeTexture(anisotropy: number): THREE.CanvasTexture {
-  const S = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d')!;
+/**
+ * 256x256 Antique Brushed Bronze + Oxidized Patina Groove RoughnessMap
+ * Gives Ruyi corner mounts gleaming raised gold bevels + subtle antique patina crevices.
+ */
+function createAntiqueBronzeTextures(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 256;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = S;
+  cCanvas.height = S;
+  const cCtx = cCanvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, S, S);
-  grad.addColorStop(0, '#e5c673');
-  grad.addColorStop(0.5, '#c99c3e');
-  grad.addColorStop(1, '#9c7322');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, S, S);
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = S;
+  rCanvas.height = S;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const grad = cCtx.createLinearGradient(0, 0, S, S);
+  grad.addColorStop(0, '#ebd07e');
+  grad.addColorStop(0.45, '#cca042');
+  grad.addColorStop(1, '#966c1f');
+  cCtx.fillStyle = grad;
+  cCtx.fillRect(0, 0, S, S);
+
+  // Polished brass base roughness (~0.26 = 66)
+  rCtx.fillStyle = '#444444';
+  rCtx.fillRect(0, 0, S, S);
 
   const rand = mulberry32(414);
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 240; i++) {
     const y = rand() * S;
-    ctx.strokeStyle = rand() > 0.5 ? 'rgba(255, 246, 204, 0.16)' : 'rgba(84, 56, 12, 0.15)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(S, y + (rand() - 0.5) * 3);
-    ctx.stroke();
+    const bright = rand() > 0.45;
+    cCtx.strokeStyle = bright ? 'rgba(255, 248, 210, 0.16)' : 'rgba(62, 38, 10, 0.18)';
+    cCtx.lineWidth = 1.2;
+    cCtx.beginPath();
+    cCtx.moveTo(0, y);
+    cCtx.lineTo(S, y + (rand() - 0.5) * 4);
+    cCtx.stroke();
+
+    rCtx.strokeStyle = bright ? 'rgba(48, 48, 48, 0.35)' : 'rgba(155, 155, 155, 0.38)';
+    rCtx.lineWidth = 1.4;
+    rCtx.beginPath();
+    rCtx.moveTo(0, y);
+    rCtx.lineTo(S, y + (rand() - 0.5) * 4);
+    rCtx.stroke();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = anisotropy;
-  tex.needsUpdate = true;
-  return tex;
+  // Subtle oxidized patina micro-speckles for museum antique realism
+  for (let i = 0; i < 95; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const rad = 2 + rand() * 7;
+    cCtx.fillStyle = 'rgba(54, 34, 12, 0.14)';
+    cCtx.beginPath();
+    cCtx.arc(x, y, rad, 0, Math.PI * 2);
+    cCtx.fill();
+
+    rCtx.fillStyle = 'rgba(175, 175, 175, 0.42)';
+    rCtx.beginPath();
+    rCtx.arc(x, y, rad, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(cCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = anisotropy;
+  map.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  roughnessMap.needsUpdate = true;
+
+  return { map, roughnessMap };
 }
 
 /** Soft rounded-rect contact shadow texture for flat tiles & 3D hand drag drop shadow */
@@ -663,6 +935,146 @@ function createSoftContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Soft water-ink golden ripple gradient texture for Table3DEngine shockwaves (replaces hard RingGeometry!) */
+function createInkGoldShockwaveTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const c = S / 2;
+
+  ctx.clearRect(0, 0, S, S);
+
+  // Soft diffusing outer golden ink halo
+  const grad = ctx.createRadialGradient(c, c, S * 0.16, c, c, S * 0.49);
+  grad.addColorStop(0.0, 'rgba(255, 232, 150, 0.0)');
+  grad.addColorStop(0.45, 'rgba(255, 224, 130, 0.08)');
+  grad.addColorStop(0.72, 'rgba(255, 238, 174, 0.48)');
+  grad.addColorStop(0.81, 'rgba(255, 212, 102, 0.72)');
+  grad.addColorStop(0.88, 'rgba(245, 190, 82, 0.24)');
+  grad.addColorStop(1.0, 'rgba(245, 190, 82, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle organic brushstroke wobble secondary crest
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.strokeStyle = 'rgba(255, 246, 200, 0.36)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let a = 0; a <= Math.PI * 2 + 0.1; a += 0.12) {
+    const wobble = Math.sin(a * 5) * 2.5 + Math.cos(a * 7) * 1.8;
+    const r = S * 0.365 + wobble;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (a === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Feathered rounded-rect golden radial glow texture for selected 3D hand tile aura (zero hard rectangle!) */
+function createHandSelectionAuraTexture(): THREE.CanvasTexture {
+  const W = 128;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  // Multi-pass soft shadow blur around a rounded rectangle for buttery smooth feathered glow
+  const passes: { blur: number; alpha: number; color: string; pad: number }[] = [
+    { blur: 26, alpha: 0.55, color: 'rgba(255, 196, 56, 0.85)', pad: 24 },
+    { blur: 15, alpha: 0.78, color: 'rgba(255, 224, 102, 0.95)', pad: 22 },
+    { blur: 7, alpha: 0.88, color: 'rgba(255, 246, 178, 1.0)', pad: 20 },
+  ];
+  for (const p of passes) {
+    ctx.save();
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = p.blur;
+    ctx.globalAlpha = p.alpha;
+    ctx.fillStyle = p.color;
+    drawRoundedRectPath(ctx, p.pad, p.pad, W - p.pad * 2, H - p.pad * 2, 16);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Fading golden cloud-arc ribbon texture for Hand3DController drag-to-discard guide */
+function createDiscardArcRibbonTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  // Horizontal smooth fade (0 -> 1 -> 0) so both ends melt gracefully into the felt
+  const hGrad = ctx.createLinearGradient(0, 0, W, 0);
+  hGrad.addColorStop(0.0, 'rgba(255, 224, 102, 0.0)');
+  hGrad.addColorStop(0.16, 'rgba(255, 224, 102, 0.55)');
+  hGrad.addColorStop(0.5, 'rgba(255, 246, 190, 0.95)');
+  hGrad.addColorStop(0.84, 'rgba(255, 224, 102, 0.55)');
+  hGrad.addColorStop(1.0, 'rgba(255, 224, 102, 0.0)');
+
+  // Gentle sweeping golden arc + soft glow band
+  ctx.save();
+  ctx.shadowColor = 'rgba(253, 224, 71, 0.9)';
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = hGrad;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(16, H * 0.66);
+  ctx.quadraticCurveTo(W * 0.5, H * 0.24, W - 16, H * 0.66);
+  ctx.stroke();
+
+  // Secondary delicate cloud-scroll dashed gold filament
+  ctx.shadowBlur = 4;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(48, H * 0.78);
+  ctx.quadraticCurveTo(W * 0.5, H * 0.42, W - 48, H * 0.78);
+  ctx.stroke();
+  ctx.restore();
+
+  // Subtle auspicious diamond sparkles along the arc
+  ctx.fillStyle = 'rgba(255, 250, 215, 0.85)';
+  const marks = [0.28, 0.39, 0.5, 0.61, 0.72];
+  for (const t of marks) {
+    const x = 16 + (W - 32) * t;
+    const y = (1 - t) * (1 - t) * (H * 0.66) + 2 * (1 - t) * t * (H * 0.24) + t * t * (H * 0.66);
+    const sz = t === 0.5 ? 5.5 : 3.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y - sz);
+    ctx.lineTo(x + sz, y);
+    ctx.lineTo(x, y + sz);
+    ctx.lineTo(x - sz, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** 3D Hand Floating Seal Badge Texture ('坎' crimson-gold OR '听' jade-gold) */
 function createHandBadgeTexture(kind: 'kan' | 'ting'): THREE.CanvasTexture {
   const S = 128;
@@ -671,6 +1083,7 @@ function createHandBadgeTexture(kind: 'kan' | 'ting'): THREE.CanvasTexture {
   canvas.height = S;
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
+  const fontStack = resolveCalligraphyFont();
 
   const grad = ctx.createRadialGradient(S * 0.42, S * 0.35, 6, S * 0.5, S * 0.5, S * 0.46);
   if (kind === 'kan') {
@@ -694,7 +1107,7 @@ function createHandBadgeTexture(kind: 'kan' | 'ting'): THREE.CanvasTexture {
   ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `900 62px ${CALLIGRAPHY_FONT}`;
+  ctx.font = `900 62px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fff9db';
@@ -712,11 +1125,11 @@ type TileSurfaceMaterial =
   | THREE.MeshLambertMaterial;
 
 /**
- * Self-contained lazy GPU texture & Phase 4 PBR Quality-Tier Material Cache.
- * - CanvasTextures are created lazily ONCE and reused seamlessly across quality switches.
- * - High: MeshPhysicalMaterial with mutton-fat jade clearcoat (0.62) + PMREM IBL.
- * - Medium: Standard PBR MeshStandardMaterial + PMREM IBL.
- * - Low: Ultra-lightweight MeshLambertMaterial (zero PBR specular cost).
+ * Self-contained lazy GPU texture & Sculpted PBR Quality-Tier Material Cache.
+ * - Prefers custom hand-painted card back textures (`./art/card_back_{brocade,celadon}.webp`)
+ *   with zero-hitch procedural fallback & auto-synthesized gold-thread roughnessMap.
+ * - Listens to `document.fonts.ready` to auto-refresh all cached Zipai calligraphy faces & bump maps.
+ * - Includes 512x512 carved rosewood key-fret relief & oxidized antique bronze patina maps.
  * - dispose() releases every single CanvasTexture and Material with zero leaks.
  */
 export class TileTextureCache {
@@ -725,16 +1138,30 @@ export class TileTextureCache {
   private envMap: THREE.Texture | null;
 
   // Persistent lazy CanvasTextures (shared across quality switches)
-  private readonly faceTextures = new Map<string, THREE.CanvasTexture>();
-  private readonly backTextures = new Map<CardBackId, THREE.CanvasTexture>();
+  private readonly facePairs = new Map<string, ZipaiFaceTexturePair>();
+  private readonly backTextures = new Map<
+    CardBackId,
+    { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture }
+  >();
+  private readonly backArtRequested = new Set<CardBackId>();
   private readonly feltTextures = new Map<TableThemeId, THREE.CanvasTexture>();
 
   private readonly feltMaps: { bumpMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture };
-  private readonly woodTextures: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
-  private readonly bronzeTex: THREE.CanvasTexture;
+  private readonly woodMaps: {
+    map: THREE.CanvasTexture;
+    bumpMap: THREE.CanvasTexture;
+    roughnessMap: THREE.CanvasTexture;
+  };
+  private readonly bronzeMaps: {
+    map: THREE.CanvasTexture;
+    roughnessMap: THREE.CanvasTexture;
+  };
   private readonly contactShadowTex: THREE.CanvasTexture;
   private readonly kanBadgeTex: THREE.CanvasTexture;
   private readonly tingBadgeTex: THREE.CanvasTexture;
+  public readonly inkShockwaveTex: THREE.CanvasTexture;
+  public readonly handSelectionAuraTex: THREE.CanvasTexture;
+  public readonly discardRibbonTex: THREE.CanvasTexture;
 
   // Quality-tier materials (rebuilt cleanly on quality change with zero leak)
   private readonly faceMaterials = new Map<string, TileSurfaceMaterial>();
@@ -756,6 +1183,10 @@ export class TileTextureCache {
 
   private disposed = false;
 
+  private readonly boundFontsLoaded = () => {
+    this.refreshCalligraphyTextures();
+  };
+
   constructor(
     maxAnisotropy = 4,
     initialQuality: EffectiveQualityTier = 'high',
@@ -766,11 +1197,14 @@ export class TileTextureCache {
     this.envMap = envMap;
 
     this.feltMaps = createFeltMicroMaps();
-    this.woodTextures = createMahoganyWoodTextures(this.anisotropy);
-    this.bronzeTex = createBrushedBronzeTexture(this.anisotropy);
+    this.woodMaps = createCarvedRosewoodTextures(this.anisotropy);
+    this.bronzeMaps = createAntiqueBronzeTextures(this.anisotropy);
     this.contactShadowTex = createSoftContactShadowTexture();
     this.kanBadgeTex = createHandBadgeTexture('kan');
     this.tingBadgeTex = createHandBadgeTexture('ting');
+    this.inkShockwaveTex = createInkGoldShockwaveTexture();
+    this.handSelectionAuraTex = createHandSelectionAuraTexture();
+    this.discardRibbonTex = createDiscardArcRibbonTexture();
 
     this.contactShadowMaterial = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
@@ -792,6 +1226,78 @@ export class TileTextureCache {
     });
 
     this.buildBaseTierMaterials();
+
+    // Auto-refresh brushwork calligraphy on cached faces once custom WebFonts finish loading
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.ready.then(() => {
+        if (!this.disposed) this.refreshCalligraphyTextures();
+      });
+      document.fonts.addEventListener?.('loadingdone', this.boundFontsLoaded);
+    }
+  }
+
+  /** Re-paints all cached Zipai faces & engraved bump maps in-place (zero GPU reallocation) */
+  public refreshCalligraphyTextures(): void {
+    if (this.disposed) return;
+    this.facePairs.forEach((pair) => {
+      paintZipaiFaceCanvases(pair.colorCanvas, pair.bumpCanvas, pair.value, pair.isBig);
+      pair.colorTex.needsUpdate = true;
+      pair.bumpTex.needsUpdate = true;
+    });
+  }
+
+  private requestHandPaintedCardBack(backId: CardBackId): void {
+    if (this.disposed || this.backArtRequested.has(backId) || typeof Image === 'undefined') return;
+    this.backArtRequested.add(backId);
+
+    const url =
+      backId === 'celadon' ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp';
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.disposed || img.naturalWidth < 32 || img.naturalHeight < 32) return;
+
+      const W = 512;
+      const H = 1024;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, W, H);
+
+      const newMap = new THREE.CanvasTexture(canvas);
+      newMap.colorSpace = THREE.SRGBColorSpace;
+      newMap.anisotropy = this.anisotropy;
+      newMap.generateMipmaps = true;
+      newMap.minFilter = THREE.LinearMipmapLinearFilter;
+      newMap.magFilter = THREE.LinearFilter;
+      newMap.needsUpdate = true;
+
+      const newRough = deriveGoldThreadRoughnessMap(canvas);
+
+      const prev = this.backTextures.get(backId);
+      this.backTextures.set(backId, { map: newMap, roughnessMap: newRough });
+
+      // Hot-swap textures onto existing material cleanly
+      const mat = this.backMaterials.get(backId);
+      if (mat) {
+        mat.map = newMap;
+        if ('roughnessMap' in mat) {
+          mat.roughnessMap = this.quality === 'low' ? null : newRough;
+        }
+        mat.needsUpdate = true;
+      }
+
+      if (prev) {
+        prev.map.dispose();
+        prev.roughnessMap.dispose();
+      }
+    };
+    img.onerror = () => {
+      // Seamless fallback to procedural brocade/celadon already rendered
+    };
+    img.src = url;
   }
 
   public getQuality(): EffectiveQualityTier {
@@ -802,10 +1308,6 @@ export class TileTextureCache {
     return this.quality === 'high';
   }
 
-  /**
-   * Switches material shading tier ('high' Physical Clearcoat | 'medium' Standard PBR | 'low' Lambert).
-   * Disposes old tier materials cleanly while keeping all generated CanvasTextures warm in cache (< 2ms).
-   */
   public setQuality(quality: EffectiveQualityTier, envMap: THREE.Texture | null): boolean {
     if (this.disposed) return false;
     if (this.quality === quality && this.envMap === envMap) return false;
@@ -821,7 +1323,6 @@ export class TileTextureCache {
     const env = q === 'low' ? null : this.envMap;
 
     if (q === 'high') {
-      // Phase 4 Cinema-Grade Mutton-Fat Jade Bone & Lacquered Mahogany (#165 exact spec)
       this.sideBoneMaterial = new THREE.MeshPhysicalMaterial({
         color: 0xdfd0ae,
         roughness: 0.40,
@@ -856,24 +1357,28 @@ export class TileTextureCache {
         envMapIntensity: 0.65,
       });
 
+      // Carved 512x512 rosewood lacquer with key-fret relief bump + groove roughness
       this.mahoganyMaterial = new THREE.MeshPhysicalMaterial({
-        map: this.woodTextures.map,
-        bumpMap: this.woodTextures.bumpMap,
-        bumpScale: 0.022,
-        roughness: 0.42,
+        map: this.woodMaps.map,
+        bumpMap: this.woodMaps.bumpMap,
+        bumpScale: 0.032,
+        roughnessMap: this.woodMaps.roughnessMap,
+        roughness: 0.72,
         metalness: 0.05,
-        clearcoat: 0.38,
-        clearcoatRoughness: 0.30,
+        clearcoat: 0.40,
+        clearcoatRoughness: 0.28,
         envMap: env,
-        envMapIntensity: 0.55,
+        envMapIntensity: 0.58,
       });
 
+      // Antique bronze with oxidized patina groove roughness + PMREM gold luster
       this.bronzeMaterial = new THREE.MeshStandardMaterial({
-        map: this.bronzeTex,
-        roughness: 0.28,
-        metalness: 0.72,
+        map: this.bronzeMaps.map,
+        roughnessMap: this.bronzeMaps.roughnessMap,
+        roughness: 0.85,
+        metalness: 0.76,
         envMap: env,
-        envMapIntensity: 1.0,
+        envMapIntensity: 1.08,
         emissive: 0x221403,
         emissiveIntensity: 0.18,
       });
@@ -907,26 +1412,26 @@ export class TileTextureCache {
       });
 
       this.mahoganyMaterial = new THREE.MeshStandardMaterial({
-        map: this.woodTextures.map,
-        bumpMap: this.woodTextures.bumpMap,
-        bumpScale: 0.02,
+        map: this.woodMaps.map,
+        bumpMap: this.woodMaps.bumpMap,
+        bumpScale: 0.026,
         roughness: 0.48,
         metalness: 0.05,
         envMap: env,
-        envMapIntensity: 0.42,
+        envMapIntensity: 0.44,
       });
 
       this.bronzeMaterial = new THREE.MeshStandardMaterial({
-        map: this.bronzeTex,
-        roughness: 0.32,
-        metalness: 0.56,
+        map: this.bronzeMaps.map,
+        roughnessMap: this.bronzeMaps.roughnessMap,
+        roughness: 0.82,
+        metalness: 0.60,
         envMap: env,
-        envMapIntensity: 0.78,
+        envMapIntensity: 0.82,
         emissive: 0x241604,
         emissiveIntensity: 0.22,
       });
     } else {
-      // Low tier: ultra-fast MeshLambertMaterial (zero PBR specular cost)
       this.sideBoneMaterial = new THREE.MeshLambertMaterial({ color: 0xdfd0ae });
       this.sideHighlightMaterial = new THREE.MeshLambertMaterial({
         color: 0xf4dca0,
@@ -938,9 +1443,9 @@ export class TileTextureCache {
         emissive: 0x543806,
         emissiveIntensity: 0.28,
       });
-      this.mahoganyMaterial = new THREE.MeshLambertMaterial({ map: this.woodTextures.map });
+      this.mahoganyMaterial = new THREE.MeshLambertMaterial({ map: this.woodMaps.map });
       this.bronzeMaterial = new THREE.MeshLambertMaterial({
-        map: this.bronzeTex,
+        map: this.bronzeMaps.map,
         emissive: 0x2a1a05,
         emissiveIntensity: 0.25,
       });
@@ -950,33 +1455,37 @@ export class TileTextureCache {
   public getBackMaterial(backId: CardBackId): TileSurfaceMaterial {
     let mat = this.backMaterials.get(backId);
     if (!mat) {
-      let tex = this.backTextures.get(backId);
-      if (!tex) {
-        tex = createCardBackTexture(backId, this.anisotropy);
-        this.backTextures.set(backId, tex);
+      let entry = this.backTextures.get(backId);
+      if (!entry) {
+        entry = createProceduralCardBackTexture(backId, this.anisotropy);
+        this.backTextures.set(backId, entry);
       }
       if (this.quality === 'high') {
         mat = new THREE.MeshPhysicalMaterial({
-          map: tex,
-          roughness: 0.38,
-          metalness: 0.08,
-          clearcoat: 0.32,
-          clearcoatRoughness: 0.32,
+          map: entry.map,
+          roughnessMap: entry.roughnessMap,
+          roughness: 0.82,
+          metalness: 0.14,
+          clearcoat: 0.34,
+          clearcoatRoughness: 0.30,
           envMap: this.envMap,
-          envMapIntensity: 0.48,
+          envMapIntensity: 0.54,
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
-          map: tex,
-          roughness: 0.42,
-          metalness: 0.08,
+          map: entry.map,
+          roughnessMap: entry.roughnessMap,
+          roughness: 0.82,
+          metalness: 0.10,
           envMap: this.envMap,
-          envMapIntensity: 0.38,
+          envMapIntensity: 0.42,
         });
       } else {
-        mat = new THREE.MeshLambertMaterial({ map: tex });
+        mat = new THREE.MeshLambertMaterial({ map: entry.map });
       }
       this.backMaterials.set(backId, mat);
+      // Upgrade seamlessly to hand-painted high-res ./art/card_back_*.webp once available
+      this.requestHandPaintedCardBack(backId);
     }
     return mat;
   }
@@ -989,10 +1498,10 @@ export class TileTextureCache {
     const v = Math.max(1, Math.min(10, Math.round(value)));
     const key = `${isBig ? 'B' : 'S'}${v}`;
 
-    let tex = this.faceTextures.get(key);
-    if (!tex) {
-      tex = createZipaiFaceTexture(v, isBig, this.anisotropy);
-      this.faceTextures.set(key, tex);
+    let pair = this.facePairs.get(key);
+    if (!pair) {
+      pair = createZipaiFaceTexturePair(v, isBig, this.anisotropy);
+      this.facePairs.set(key, pair);
     }
 
     if (highlighted) {
@@ -1000,7 +1509,9 @@ export class TileTextureCache {
       if (!hMat) {
         if (this.quality === 'high') {
           hMat = new THREE.MeshPhysicalMaterial({
-            map: tex,
+            map: pair.colorTex,
+            bumpMap: pair.bumpTex,
+            bumpScale: 0.008,
             roughness: 0.28,
             metalness: 0.02,
             clearcoat: 0.65,
@@ -1012,7 +1523,7 @@ export class TileTextureCache {
           });
         } else if (this.quality === 'medium') {
           hMat = new THREE.MeshStandardMaterial({
-            map: tex,
+            map: pair.colorTex,
             roughness: 0.34,
             metalness: 0.03,
             envMap: this.envMap,
@@ -1022,7 +1533,7 @@ export class TileTextureCache {
           });
         } else {
           hMat = new THREE.MeshLambertMaterial({
-            map: tex,
+            map: pair.colorTex,
             emissive: new THREE.Color(0x5c4200),
             emissiveIntensity: 0.55,
           });
@@ -1035,9 +1546,10 @@ export class TileTextureCache {
     let mat = this.faceMaterials.get(key);
     if (!mat) {
       if (this.quality === 'high') {
-        // Exact #165 mutton-fat jade glaze spec (clearcoat 0.62, clearcoatRoughness 0.22, envMapIntensity 0.58)
         mat = new THREE.MeshPhysicalMaterial({
-          map: tex,
+          map: pair.colorTex,
+          bumpMap: pair.bumpTex,
+          bumpScale: 0.008,
           roughness: 0.30,
           metalness: 0.02,
           clearcoat: 0.62,
@@ -1047,21 +1559,20 @@ export class TileTextureCache {
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
-          map: tex,
+          map: pair.colorTex,
           roughness: 0.36,
           metalness: 0.02,
           envMap: this.envMap,
           envMapIntensity: 0.44,
         });
       } else {
-        mat = new THREE.MeshLambertMaterial({ map: tex });
+        mat = new THREE.MeshLambertMaterial({ map: pair.colorTex });
       }
       this.faceMaterials.set(key, mat);
     }
     return mat;
   }
 
-  /** 2-group materials [boneSides+hiddenCap, backCap] for batched back-only InstancedMesh */
   public getBackOnlyMaterials(backId: CardBackId): THREE.Material[] {
     let arr = this.backOnlyMaterialArrays.get(backId);
     if (!arr) {
@@ -1071,7 +1582,6 @@ export class TileTextureCache {
     return arr;
   }
 
-  /** 2-group materials [sides, faceCap] for flat face-up melds, discards & 3D hand tiles */
   public getFlatFaceMaterials(
     value: number,
     isBig: boolean,
@@ -1094,7 +1604,6 @@ export class TileTextureCache {
     return arr;
   }
 
-  /** 3-group materials [sides, +Y face, -Y back] for double-sided 180-deg flipping hero spotlight tile */
   public getFullTileMaterials(
     value: number,
     isBig: boolean,
@@ -1124,7 +1633,6 @@ export class TileTextureCache {
         this.feltTextures.set(theme, tex);
       }
       if (this.quality === 'high') {
-        // Matte velvet felt (roughness 0.92, metalness 0, envMapIntensity 0.22 -> ZERO plastic sheen!)
         mat = new THREE.MeshStandardMaterial({
           map: tex,
           bumpMap: this.feltMaps.bumpMap,
@@ -1186,27 +1694,43 @@ export class TileTextureCache {
     if (this.disposed) return;
     this.disposed = true;
 
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.removeEventListener?.('loadingdone', this.boundFontsLoaded);
+    }
+
     this.disposeTierMaterials();
 
-    this.faceTextures.forEach((t) => t.dispose());
-    this.backTextures.forEach((t) => t.dispose());
+    this.facePairs.forEach((pair) => {
+      pair.colorTex.dispose();
+      pair.bumpTex.dispose();
+    });
+    this.backTextures.forEach((entry) => {
+      entry.map.dispose();
+      entry.roughnessMap.dispose();
+    });
     this.feltTextures.forEach((t) => t.dispose());
 
     this.feltMaps.bumpMap.dispose();
     this.feltMaps.roughnessMap.dispose();
-    this.woodTextures.map.dispose();
-    this.woodTextures.bumpMap.dispose();
-    this.bronzeTex.dispose();
+    this.woodMaps.map.dispose();
+    this.woodMaps.bumpMap.dispose();
+    this.woodMaps.roughnessMap.dispose();
+    this.bronzeMaps.map.dispose();
+    this.bronzeMaps.roughnessMap.dispose();
     this.contactShadowTex.dispose();
     this.kanBadgeTex.dispose();
     this.tingBadgeTex.dispose();
+    this.inkShockwaveTex.dispose();
+    this.handSelectionAuraTex.dispose();
+    this.discardRibbonTex.dispose();
 
     this.contactShadowMaterial.dispose();
     this.kanBadgeMaterial.dispose();
     this.tingBadgeMaterial.dispose();
 
-    this.faceTextures.clear();
+    this.facePairs.clear();
     this.backTextures.clear();
+    this.backArtRequested.clear();
     this.feltTextures.clear();
   }
 }

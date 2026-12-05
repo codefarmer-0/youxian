@@ -52,7 +52,7 @@ import { AudioSettings, soundEngine } from '../utils/audio';
 import { useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
-import { DismissVoteModal, QuickChatDrawer } from './ChatAndVoteOverlays';
+import { DismissVoteModal, QuickChatDrawer, resolvePropArt } from './ChatAndVoteOverlays';
 import {
   Table3DCanvas,
   detectWebGLSupport,
@@ -102,7 +102,83 @@ const MELD_TAG: Record<string, string> = {
   kan: '坎',
 };
 
-const CONFETTI_COLORS = ['#fde047', '#f59e0b', '#ef4444', '#34d399', '#fff3c4'];
+const ACTION_FX_PALETTE: Record<
+  ActionFxVM['type'],
+  { bg: string; border: string; text: string; ink: string; ring: string; glow: string }
+> = {
+  chi: {
+    bg: 'radial-gradient(circle at 35% 28%, #10b981 0%, #065f46 72%, #022c22 100%)',
+    border: '#a7f3d0',
+    text: '#ecfdf5',
+    ink: '#064e3b',
+    ring: 'rgba(110, 231, 183, 0.82)',
+    glow: 'rgba(16, 185, 129, 0.65)',
+  },
+  peng: {
+    bg: 'radial-gradient(circle at 35% 28%, #ffe88f 0%, #c78114 74%, #6e3d05 100%)',
+    border: '#fff9d6',
+    text: '#2b1004',
+    ink: '#78350f',
+    ring: 'rgba(254, 240, 138, 0.86)',
+    glow: 'rgba(245, 184, 46, 0.72)',
+  },
+  sao: {
+    bg: 'radial-gradient(circle at 35% 28%, #573018 0%, #241006 72%, #0f0603 100%)',
+    border: '#f5cb5c',
+    text: '#fef08a',
+    ink: '#1a0a04',
+    ring: 'rgba(234, 179, 8, 0.82)',
+    glow: 'rgba(217, 119, 6, 0.65)',
+  },
+  wei: {
+    bg: 'radial-gradient(circle at 35% 28%, #573018 0%, #241006 72%, #0f0603 100%)',
+    border: '#f5cb5c',
+    text: '#fef08a',
+    ink: '#1a0a04',
+    ring: 'rgba(234, 179, 8, 0.82)',
+    glow: 'rgba(217, 119, 6, 0.65)',
+  },
+  pao: {
+    bg: 'radial-gradient(circle at 35% 28%, #f97316 0%, #b91c1c 68%, #580909 100%)',
+    border: '#fde047',
+    text: '#fff9e0',
+    ink: '#7f1d1d',
+    ring: 'rgba(251, 146, 60, 0.86)',
+    glow: 'rgba(234, 88, 12, 0.78)',
+  },
+  ti: {
+    bg: 'radial-gradient(circle at 35% 28%, #f97316 0%, #b91c1c 68%, #580909 100%)',
+    border: '#fde047',
+    text: '#fff9e0',
+    ink: '#7f1d1d',
+    ring: 'rgba(251, 146, 60, 0.86)',
+    glow: 'rgba(234, 88, 12, 0.78)',
+  },
+  hu: {
+    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    border: '#fff7d6',
+    text: '#fffbeb',
+    ink: '#7f1d1d',
+    ring: 'rgba(254, 240, 138, 0.92)',
+    glow: 'rgba(239, 68, 68, 0.85)',
+  },
+  tianhu: {
+    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    border: '#fff7d6',
+    text: '#fffbeb',
+    ink: '#7f1d1d',
+    ring: 'rgba(254, 240, 138, 0.94)',
+    glow: 'rgba(239, 68, 68, 0.88)',
+  },
+  wufu: {
+    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    border: '#fff7d6',
+    text: '#fffbeb',
+    ink: '#7f1d1d',
+    ring: 'rgba(254, 240, 138, 0.94)',
+    glow: 'rgba(239, 68, 68, 0.88)',
+  },
+};
 
 const MeldCluster: React.FC<{
   melds: MeldVM[];
@@ -314,7 +390,7 @@ const SeatPlate: React.FC<{
   portraitSide = false,
   onClickAvatar,
 }) => {
-  const isBigFx = fx && (fx.type === 'hu' || fx.type === 'tianhu' || fx.type === 'wufu');
+  const fxPalette = fx ? ACTION_FX_PALETTE[fx.type] || ACTION_FX_PALETTE.peng : null;
   const fxPosStyle: React.CSSProperties =
     fxDirection === 'down'
       ? { top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)' }
@@ -325,8 +401,8 @@ const SeatPlate: React.FC<{
           : { bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)' };
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
-      {/* Calligraphic Brush Stamp Effect + 3D Depth Slam + Shockwave Ring + Hu Confetti (offset toward table center, never covering nameplate!) */}
-      {fx && (
+      {/* Calligraphic Sumi-Ink Splash + 45ms Hitstop Stamp + Dual Expanding Ink-Gold Rings */}
+      {fx && fxPalette && (
         <div
           className="fx-seal-slam-3d"
           style={{
@@ -340,41 +416,78 @@ const SeatPlate: React.FC<{
             gap: 2,
           }}
         >
-          <div style={{ position: 'relative' }}>
-            <span className="stamp-shockwave" />
-            {isBigFx &&
-              Array.from({ length: 10 }).map((_, idx) => (
-                <span
-                  key={idx}
-                  className="hu-confetti-piece"
-                  style={{
-                    left: `${(idx - 4.5) * 14 + 28}px`,
-                    top: -6,
-                    background: CONFETTI_COLORS[idx % CONFETTI_COLORS.length],
-                    animationDelay: `${(idx % 4) * 0.08}s`,
-                  }}
-                />
-              ))}
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* Organic SVG Sumi-Ink 飞白泼墨 Splash Backdrop */}
+            <svg
+              aria-hidden="true"
+              width={fx.text.length > 1 ? 104 : 88}
+              height={fx.text.length > 1 ? 104 : 88}
+              viewBox="0 0 100 100"
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(-50%, -50%)',
+                pointerEvents: 'none',
+                opacity: 0.82,
+              }}
+            >
+              <path
+                d="M50 10 C64 8 76 16 83 27 C91 39 92 54 85 68 C78 81 65 90 50 91 C35 92 21 84 14 71 C7 58 8 41 16 28 C24 15 36 12 50 10 Z"
+                fill={fxPalette.ink}
+                fillOpacity="0.62"
+              />
+              {/* Dry-brush feibai arc & ink splatter droplets */}
+              <path
+                d="M16 32 Q32 8 60 12 Q88 18 90 52 Q86 84 52 88 Q20 88 13 58"
+                fill="none"
+                stroke={fxPalette.ring}
+                strokeWidth="2.2"
+                strokeDasharray="16 5 7 4 22 6"
+                strokeLinecap="round"
+                strokeOpacity="0.72"
+              />
+              <circle cx="12" cy="20" r="2.6" fill={fxPalette.ring} fillOpacity="0.82" />
+              <circle cx="88" cy="24" r="2.2" fill={fxPalette.ring} fillOpacity="0.76" />
+              <circle cx="86" cy="79" r="3.1" fill={fxPalette.ring} fillOpacity="0.75" />
+              <circle cx="15" cy="78" r="2.0" fill={fxPalette.ring} fillOpacity="0.68" />
+              <circle cx="94" cy="48" r="1.6" fill="#fffbeb" fillOpacity="0.72" />
+              <circle cx="6" cy="52" r="1.5" fill="#fffbeb" fillOpacity="0.72" />
+            </svg>
+            {/* Dual Expanding Ink-Gold Shockwave Rings */}
+            <span
+              className="stamp-shockwave"
+              style={{ borderColor: fxPalette.ring, boxShadow: `0 0 16px ${fxPalette.glow}` }}
+            />
+            <span className="stamp-shockwave-inner" style={{ borderColor: fxPalette.border }} />
             <div
               style={{
-                background: isBigFx
-                  ? 'radial-gradient(circle, #ef4444 0%, #8c0d0d 72%)'
-                  : 'radial-gradient(circle, #ffe484 0%, #b4730c 82%)',
-                border: '2.5px solid #fff7d6',
+                position: 'relative',
+                zIndex: 2,
+                background: fxPalette.bg,
+                border: `2.5px solid ${fxPalette.border}`,
                 borderRadius: '50%',
-                width: fx.text.length > 1 ? 68 : 54,
-                height: fx.text.length > 1 ? 68 : 54,
+                width: fx.text.length > 1 ? 66 : 54,
+                height: fx.text.length > 1 ? 66 : 54,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontFamily: 'var(--font-serif)',
                 fontSize: fx.text.length > 1 ? 20 : 30,
                 fontWeight: 900,
-                color: isBigFx ? '#fff9d6' : '#2c1005',
-                boxShadow:
-                  '0 10px 24px rgba(0,0,0,0.78), 0 0 22px rgba(255,214,79,0.85), inset 0 1px 4px rgba(255,255,255,0.55)',
+                color: fxPalette.text,
+                boxShadow: `0 10px 24px rgba(0,0,0,0.78), 0 0 22px ${fxPalette.glow}, inset 0 1px 4px rgba(255,255,255,0.52)`,
               }}
             >
+              <span
+                style={{
+                  position: 'absolute',
+                  inset: 3,
+                  borderRadius: '50%',
+                  border: '1px dashed rgba(255,248,214,0.45)',
+                  pointerEvents: 'none',
+                }}
+              />
               {fx.text}
             </div>
           </div>
@@ -2043,8 +2156,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           )}
 
-          {/* Lightweight Live Play-by-Play / Spotlight Origin Strip (below 3D spotlight, mutually exclusive with Manual Arrange, Dragging, AND Active Action Prompt!) */}
-          {state.phase === 'playing' && !showManualArrangeBar && !isAnyDragging && !hasActionPrompt && (
+          {/* Lightweight Live Play-by-Play / Spotlight Origin Strip (inline in 2D mode; hoisted above 3D hand in True 3D mode!) */}
+          {!isHand3D && state.phase === 'playing' && !showManualArrangeBar && !isAnyDragging && !hasActionPrompt && (
             <div
               style={{
                 fontSize: 10.5,
@@ -2671,6 +2784,51 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       </section>
 
       {/* ===== Top-Level Viewport-Centered Overlays (Outside perspective/zIndex-trapped handZone!) ===== */}
+      {/* Hoisted Turn-Hint / Live Notice Strip in True 3D Hand mode (>=18px clear jade air gap above 3D hand top row!) */}
+      {isHand3D &&
+        state.phase === 'playing' &&
+        !showManualArrangeBar &&
+        !isAnyDragging &&
+        !hasActionPrompt &&
+        selectedTingHints.length === 0 && (
+          <div
+            style={{
+              position: 'fixed',
+              left: 0,
+              right: 0,
+              bottom: vp.isUltraShort ? 176 : vp.isShortLandscape ? 192 : 238,
+              display: 'flex',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 35,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 10.5,
+                color: isMyTurnDiscard ? '#fef08a' : '#d1fae5',
+                background: isMyTurnDiscard ? 'rgba(130, 52, 10, 0.86)' : 'rgba(12, 16, 14, 0.68)',
+                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.2)',
+                borderRadius: 999,
+                padding: '2.5px 13px',
+                fontWeight: 700,
+                maxWidth: '90vw',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.48)',
+              }}
+            >
+              {isMyTurnDiscard
+                ? '轮到您出牌：单击选中再点 / 双击 / 上滑即可出牌'
+                : state.spotlightTile
+                  ? `${spotlightOriginLabel}${state.lastActionNotice ? ` · ${state.lastActionNotice}` : ''}`
+                  : state.lastActionNotice ||
+                    `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
+            </div>
+          </div>
+        )}
+
       {/* Floating Drag-to-Discard Golden Zone (2D OR True 3D Hand) */}
       {(() => {
         const drag2DActive = Boolean(!isHand3D && dragState?.dragging && canPlayTile(dragState.tile.id));
@@ -2930,7 +3088,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               } as React.CSSProperties
             }
           >
-            {fp.symbol}
+            <img
+              src={resolvePropArt(undefined, fp.symbol, fp.label)}
+              alt={fp.label}
+              draggable={false}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                objectFit: 'cover',
+                display: 'block',
+                border: '1.5px solid #fde047',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+              }}
+            />
           </div>
         );
       })}
@@ -2957,10 +3128,23 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     setPropPopoverSeat(null);
                   }}
                   className="btn-wood"
-                  style={{ height: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}
+                  style={{ height: 62, padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}
                 >
-                  <span style={{ fontSize: 20 }}>{prop.symbol}</span>
-                  <span style={{ fontSize: 10, color: '#fde68a' }}>{prop.label}</span>
+                  <img
+                    src={resolvePropArt(prop.id, prop.symbol, prop.label)}
+                    alt={prop.label}
+                    draggable={false}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 8,
+                      objectFit: 'cover',
+                      display: 'block',
+                      border: '1px solid rgba(245,203,92,0.45)',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
+                    }}
+                  />
+                  <span style={{ fontSize: 10, color: '#fde68a', fontWeight: 700 }}>{prop.label}</span>
                 </button>
               ))}
             </div>

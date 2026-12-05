@@ -1,6 +1,25 @@
 import * as THREE from 'three';
 import type { CardBackId } from '../utils/themePrefs';
 import { createTeahouseEnvMap, type TeahouseEnvMapHandle } from './pbrEnvironment';
+import {
+  createAmberTeaTexture,
+  createAntiqueBronzeTextures,
+  createBoshanCenserGeometry,
+  createCeladonCupGeometry,
+  createCeladonGlazeTextures,
+  createLongquanTeapotGeometry,
+  createOctagonalLanternFrameGeometry,
+  createPalaceLanternSilkGeometry,
+  createPalaceLanternTextures,
+  createSilkTasselGeometry,
+  createSilkTasselTexture,
+  createTaperedTubeGeometry,
+  createWispySmokeShaderMaterial,
+  createWispySmokeTexture,
+  mergeStaticGeometries,
+  type BronzeTextureBundle,
+  type CeladonTextureBundle,
+} from './teahousePropsGeometry';
 import { createZipaiTileGeometry } from './tileGeometry';
 import { TileTextureCache } from './tileTextures';
 import {
@@ -50,88 +69,38 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
-function mergeStaticGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const list = inputs.map((g) => (g.index ? g.toNonIndexed() : g));
-  let total = 0;
-  for (const g of list) {
-    const p = g.getAttribute('position');
-    if (p) total += p.count;
-  }
-
-  const positions = new Float32Array(total * 3);
-  const normals = new Float32Array(total * 3);
-  const uvs = new Float32Array(total * 2);
-
-  let offset = 0;
-  for (const g of list) {
-    if (!g.getAttribute('normal')) g.computeVertexNormals();
-    const pos = g.getAttribute('position') as THREE.BufferAttribute;
-    const norm = g.getAttribute('normal') as THREE.BufferAttribute;
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
-    for (let i = 0; i < pos.count; i++) {
-      const i3 = (offset + i) * 3;
-      const i2 = (offset + i) * 2;
-      positions[i3] = pos.getX(i);
-      positions[i3 + 1] = pos.getY(i);
-      positions[i3 + 2] = pos.getZ(i);
-      normals[i3] = norm.getX(i);
-      normals[i3 + 1] = norm.getY(i);
-      normals[i3 + 2] = norm.getZ(i);
-      if (uv) {
-        uvs[i2] = uv.getX(i);
-        uvs[i2 + 1] = uv.getY(i);
-      }
-    }
-    offset += pos.count;
-  }
-
-  for (let i = 0; i < inputs.length; i++) {
-    if (list[i] !== inputs[i]) list[i].dispose();
-    inputs[i].dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-/** Procedural fallback landscape scroll while ./art/lobby_bg.webp decodes (zero black frame!) */
+/** Procedural misty sunrise karst fallback while ./art/lobby_vista_bg.webp loads (zero blank flash) */
 function createFallbackBackdropTexture(): THREE.CanvasTexture {
   const w = 512;
-  const h = 256;
+  const h = 288;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#4f2414');
-  sky.addColorStop(0.32, '#c67d38');
-  sky.addColorStop(0.58, '#f6cf7a');
-  sky.addColorStop(0.84, '#6e5c3e');
-  sky.addColorStop(1, '#1e0e08');
+  sky.addColorStop(0.0, '#7c431c');
+  sky.addColorStop(0.28, '#df9e48');
+  sky.addColorStop(0.50, '#fae09e');
+  sky.addColorStop(0.74, '#4e6b54');
+  sky.addColorStop(1.0, '#1e1009');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft warm sunrise orb
-  const sun = ctx.createRadialGradient(w * 0.56, h * 0.44, 6, w * 0.56, h * 0.44, w * 0.24);
-  sun.addColorStop(0, 'rgba(255, 250, 220, 0.95)');
-  sun.addColorStop(0.45, 'rgba(255, 212, 118, 0.45)');
-  sun.addColorStop(1, 'rgba(255, 168, 72, 0)');
+  const sun = ctx.createRadialGradient(w * 0.5, h * 0.24, 6, w * 0.5, h * 0.26, w * 0.28);
+  sun.addColorStop(0.0, 'rgba(255, 252, 232, 0.96)');
+  sun.addColorStop(0.42, 'rgba(255, 218, 130, 0.48)');
+  sun.addColorStop(1.0, 'rgba(255, 174, 72, 0)');
   ctx.fillStyle = sun;
   ctx.fillRect(0, 0, w, h);
 
-  // Misty Hunan karst mountain silhouettes
-  ctx.fillStyle = 'rgba(84, 96, 68, 0.55)';
+  ctx.fillStyle = 'rgba(46, 86, 62, 0.62)';
   ctx.beginPath();
   ctx.moveTo(0, h);
-  ctx.lineTo(0, h * 0.68);
-  ctx.quadraticCurveTo(w * 0.28, h * 0.36, w * 0.44, h * 0.62);
-  ctx.quadraticCurveTo(w * 0.54, h * 0.30, w * 0.66, h * 0.60);
-  ctx.quadraticCurveTo(w * 0.82, h * 0.42, w, h * 0.64);
+  ctx.lineTo(0, h * 0.66);
+  ctx.quadraticCurveTo(w * 0.22, h * 0.34, w * 0.38, h * 0.64);
+  ctx.quadraticCurveTo(w * 0.52, h * 0.48, w * 0.68, h * 0.36);
+  ctx.quadraticCurveTo(w * 0.84, h * 0.28, w, h * 0.58);
   ctx.lineTo(w, h);
   ctx.closePath();
   ctx.fill();
@@ -142,81 +111,260 @@ function createFallbackBackdropTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createLobbyFloorTexture(): THREE.CanvasTexture {
-  const size = 256;
+/**
+ * High-Resolution 1024x1024 Carved Rosewood Parquet + Song/Ming Auspicious Cloud Brocade Carpet Floor.
+ * Permanently replaces the blurry single tan oval ring!
+ */
+function createLuxuryLobbyFloorTexture(): THREE.CanvasTexture {
+  const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  const rand = mulberry32(90211);
 
-  ctx.fillStyle = '#1b0d07';
+  // 1. Dark lacquered rosewood parquet floorboards
+  ctx.fillStyle = '#180b06';
   ctx.fillRect(0, 0, size, size);
 
-  // Warm plank bands
-  for (let i = 0; i < 10; i++) {
-    const y = (i / 10) * size;
-    ctx.fillStyle = i % 2 === 0 ? '#241109' : '#1d0d07';
-    ctx.fillRect(0, y + 1, size, size / 10 - 2);
+  const plankRows = 16;
+  const plankH = size / plankRows;
+  for (let r = 0; r < plankRows; r++) {
+    const y = r * plankH;
+    const joints = [0, 260 + (r % 3) * 110, 620 + ((r + 1) % 3) * 95, size];
+    for (let j = 0; j < joints.length - 1; j++) {
+      const x0 = joints[j];
+      const w = joints[j + 1] - x0;
+      const shift = (rand() - 0.5) * 14;
+      const cr = Math.round(38 + shift);
+      const cg = Math.round(18 + shift * 0.52);
+      const cb = Math.round(10 + shift * 0.32);
+      ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
+      ctx.fillRect(x0 + 1, y + 1, w - 2, plankH - 2);
+
+      // Fine wood grain fibers
+      ctx.strokeStyle = 'rgba(98, 48, 22, 0.20)';
+      ctx.lineWidth = 1.2;
+      for (let f = 0; f < 5; f++) {
+        const fy = y + 6 + rand() * (plankH - 12);
+        ctx.beginPath();
+        ctx.moveTo(x0 + 2, fy);
+        ctx.bezierCurveTo(
+          x0 + w * 0.35,
+          fy + (rand() - 0.5) * 5,
+          x0 + w * 0.7,
+          fy + (rand() - 0.5) * 5,
+          x0 + w - 2,
+          fy,
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(6, 2, 1, 0.80)';
+    ctx.fillRect(0, y, size, 2);
   }
 
-  // Woven central rug motif beneath tea table
-  ctx.strokeStyle = 'rgba(218, 168, 86, 0.34)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(32, 46, size - 64, size - 92);
-  ctx.strokeStyle = 'rgba(218, 168, 86, 0.22)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, 42, 0, Math.PI * 2);
-  ctx.stroke();
+  // 2. Centered Woven Brocade Teahouse Carpet beneath the carved Ming tea table
+  const rx = 176;
+  const ry = 236;
+  const rw = size - rx * 2;
+  const rh = size - ry * 2;
 
-  // Warm golden sunlight stream spilled from moon gate
-  const sunPool = ctx.createRadialGradient(size / 2, size * 0.42, 10, size / 2, size * 0.46, size * 0.46);
-  sunPool.addColorStop(0, 'rgba(255, 204, 112, 0.28)');
-  sunPool.addColorStop(0.55, 'rgba(182, 108, 36, 0.08)');
-  sunPool.addColorStop(1, 'rgba(10, 4, 2, 0.55)');
-  ctx.fillStyle = sunPool;
+  // Deep imperial dark mahogany-umber woven wool carpet base
+  const rugGrad = ctx.createRadialGradient(size / 2, size / 2, 40, size / 2, size / 2, rw * 0.62);
+  rugGrad.addColorStop(0.0, '#2d160c');
+  rugGrad.addColorStop(0.65, '#211008');
+  rugGrad.addColorStop(1.0, '#160904');
+  ctx.fillStyle = rugGrad;
+  ctx.fillRect(rx, ry, rw, rh);
+
+  // Subtle woven diamond lattice inside carpet field
+  ctx.strokeStyle = 'rgba(188, 140, 68, 0.08)';
+  ctx.lineWidth = 1.2;
+  const tileStep = 36;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rx + 28, ry + 28, rw - 56, rh - 56);
+  ctx.clip();
+  for (let x = rx - rh; x < rx + rw + rh; x += tileStep) {
+    ctx.beginPath();
+    ctx.moveTo(x, ry);
+    ctx.lineTo(x + rh, ry + rh);
+    ctx.moveTo(x + rh, ry);
+    ctx.lineTo(x, ry + rh);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Outer crimson-brown trim band & double gilded key-fret (回字纹) carpet frame
+  ctx.strokeStyle = 'rgba(132, 34, 22, 0.55)';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(rx + 9, ry + 9, rw - 18, rh - 18);
+
+  ctx.strokeStyle = 'rgba(214, 166, 78, 0.48)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+  ctx.strokeRect(rx + 18, ry + 18, rw - 36, rh - 36);
+
+  // Key-fret ornamental border motifs along all 4 sides of the carpet
+  ctx.strokeStyle = 'rgba(222, 174, 86, 0.34)';
+  ctx.lineWidth = 2;
+  const fretSize = 22;
+  for (let x = rx + 26; x < rx + rw - 44; x += fretSize + 6) {
+    ctx.strokeRect(x, ry + 22, fretSize, 12);
+    ctx.strokeRect(x + 5, ry + 25, fretSize - 10, 6);
+    ctx.strokeRect(x, ry + rh - 34, fretSize, 12);
+    ctx.strokeRect(x + 5, ry + rh - 31, fretSize - 10, 6);
+  }
+  for (let y = ry + 40; y < ry + rh - 54; y += fretSize + 6) {
+    ctx.strokeRect(rx + 22, y, 12, fretSize);
+    ctx.strokeRect(rx + 25, y + 5, 6, fretSize - 10);
+    ctx.strokeRect(rx + rw - 34, y, 12, fretSize);
+    ctx.strokeRect(rx + rw - 31, y + 5, 6, fretSize - 10);
+  }
+
+  // Subtle woven auspicious cloud corner flourishes inside carpet
+  const corners: [number, number][] = [
+    [rx + 56, ry + 56],
+    [rx + rw - 56, ry + 56],
+    [rx + 56, ry + rh - 56],
+    [rx + rw - 56, ry + rh - 56],
+  ];
+  ctx.strokeStyle = 'rgba(228, 182, 92, 0.32)';
+  ctx.lineWidth = 2.4;
+  for (const [cx, cy] of corners) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Soft warm morning-sun golden spill streaming diagonally from Moon Gate onto carpet
+  const sunSpill = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.44,
+    24,
+    size * 0.5,
+    size * 0.48,
+    size * 0.34,
+  );
+  sunSpill.addColorStop(0.0, 'rgba(255, 206, 114, 0.24)');
+  sunSpill.addColorStop(0.55, 'rgba(218, 136, 44, 0.08)');
+  sunSpill.addColorStop(1.0, 'rgba(10, 4, 2, 0.0)');
+  ctx.fillStyle = sunSpill;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle edge vignette toward outer walls
+  const vig = ctx.createRadialGradient(size / 2, size / 2, size * 0.28, size / 2, size / 2, size * 0.65);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(8,3,1,0.58)');
+  ctx.fillStyle = vig;
   ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
 
-function createLanternSilkTexture(): THREE.CanvasTexture {
-  const w = 128;
-  const h = 128;
+/** Woven dark brocade tea runner with embroidered gilded cloud end borders */
+function createTeaRunnerTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#7c120a');
-  grad.addColorStop(0.24, '#cf2c14');
-  grad.addColorStop(0.52, '#f77328');
-  grad.addColorStop(0.78, '#cf2c14');
-  grad.addColorStop(1, '#751008');
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0.0, '#441612');
+  grad.addColorStop(0.12, '#2d120e');
+  grad.addColorStop(0.5, '#241410');
+  grad.addColorStop(0.88, '#2d120e');
+  grad.addColorStop(1.0, '#441612');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(72, 10, 6, 0.36)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 8; i++) {
-    const x = (i / 8) * w;
+  // Fine woven damask lattice
+  ctx.strokeStyle = 'rgba(218, 172, 82, 0.14)';
+  ctx.lineWidth = 1.2;
+  for (let x = -h; x < w + h; x += 22) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
+    ctx.lineTo(x + h, h);
+    ctx.moveTo(x + h, 0);
     ctx.lineTo(x, h);
     ctx.stroke();
   }
 
-  ctx.fillStyle = 'rgba(248, 206, 98, 0.78)';
-  ctx.fillRect(0, 6, w, 5);
-  ctx.fillRect(0, h - 11, w, 5);
+  // Gold embroidered silk border stripes along top/bottom & ends
+  ctx.fillStyle = 'rgba(226, 180, 88, 0.72)';
+  ctx.fillRect(0, 8, w, 4);
+  ctx.fillRect(0, h - 12, w, 4);
+  ctx.fillRect(14, 8, 5, h - 16);
+  ctx.fillRect(w - 19, 8, 5, h - 16);
+
+  ctx.strokeStyle = 'rgba(246, 206, 114, 0.62)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(26, 18, w - 52, h - 36);
+
+  // Center warm-gold glow echo from hovering 贰/柒/拾 tiles
+  const glow = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.36);
+  glow.addColorStop(0, 'rgba(255, 224, 134, 0.28)');
+  glow.addColorStop(0.55, 'rgba(245, 180, 62, 0.08)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Soft longitudinal & transverse faded volumetric sunrise light-shaft (God-Rays) texture */
+function createGodRaysTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Horizontal Gaussian-like soft rays across width
+  const shafts = [
+    { cx: 0.30, hw: 0.14, a: 0.34 },
+    { cx: 0.50, hw: 0.22, a: 0.52 },
+    { cx: 0.70, hw: 0.14, a: 0.32 },
+  ];
+  for (const s of shafts) {
+    const g = ctx.createLinearGradient((s.cx - s.hw) * w, 0, (s.cx + s.hw) * w, 0);
+    g.addColorStop(0.0, 'rgba(255, 224, 138, 0)');
+    g.addColorStop(0.5, `rgba(255, 232, 156, ${s.a})`);
+    g.addColorStop(1.0, 'rgba(255, 224, 138, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect((s.cx - s.hw) * w, 0, s.hw * 2 * w, h);
+  }
+
+  // Multiply vertical falloff mask (soft top entrance -> luminous mid -> seamless floor dissolve)
+  ctx.globalCompositeOperation = 'destination-in';
+  const vMask = ctx.createLinearGradient(0, 0, 0, h);
+  vMask.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+  vMask.addColorStop(0.18, 'rgba(255,255,255,0.88)');
+  vMask.addColorStop(0.62, 'rgba(255,255,255,0.52)');
+  vMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = vMask;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -234,7 +382,7 @@ function createRadialGlowTexture(
   const c = size / 2;
   const g = ctx.createRadialGradient(c, c, 0, c, c, c);
   g.addColorStop(0, inner);
-  g.addColorStop(0.4, mid);
+  g.addColorStop(0.42, mid);
   g.addColorStop(1, outer);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
@@ -244,99 +392,276 @@ function createRadialGlowTexture(
   return tex;
 }
 
-/** True 3D Carved Mahogany Moon-Gate Frame with circular portal cutout (1 drawCall!) */
-function createMoonGateGeometry(): THREE.BufferGeometry {
-  const outerW = 6.2;
-  const outerH = 5.0;
-  const hw = outerW / 2;
+/**
+ * Builds a single carved open-work Ruyi-Cloud corner spandrel (透雕如意云花牙)
+ * for one quadrant around the circular Moon Gate opening.
+ */
+function createRuyiSpandrelGeometry(sx: number, sy: number): THREE.BufferGeometry {
   const shape = new THREE.Shape();
-  shape.moveTo(-hw, -0.78);
-  shape.lineTo(hw, -0.78);
-  shape.lineTo(hw, outerH - 0.78);
-  shape.lineTo(-hw, outerH - 0.78);
+  // Spandrel fills the concave corner outside circle r=2.04 around (0, 1.50)
+  const rInner = 2.02;
+  const outerX = 2.74;
+  const outerY = 2.22;
+
+  shape.moveTo(sx * rInner, 0);
+  // Arc along Moon Gate inner curve from 0 to 90 deg
+  const arcSteps = 12;
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = (i / arcSteps) * (Math.PI / 2);
+    shape.lineTo(sx * Math.cos(a) * rInner, sy * Math.sin(a) * rInner);
+  }
+  shape.lineTo(sx * 0.25, sy * outerY);
+  shape.lineTo(sx * outerX, sy * outerY);
+  shape.lineTo(sx * outerX, sy * 0.22);
   shape.closePath();
 
-  // Circular Moon-Gate opening centered at (0, 1.50), radius 2.02
-  const moonHole = new THREE.Path();
-  moonHole.absarc(0, 1.50, 2.02, 0, Math.PI * 2, true);
-  shape.holes.push(moonHole);
+  // Pierced decorative Ruyi cloud lobe cutout inside corner spandrel
+  const hole = new THREE.Path();
+  hole.absarc(sx * 1.92, sy * 1.66, 0.30, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const hole2 = new THREE.Path();
+  hole2.absarc(sx * 2.36, sy * 1.05, 0.20, 0, Math.PI * 2, true);
+  shape.holes.push(hole2);
+
+  const hole3 = new THREE.Path();
+  hole3.absarc(sx * 1.24, sy * 1.94, 0.16, 0, Math.PI * 2, true);
+  shape.holes.push(hole3);
 
   const geom = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.28,
+    depth: 0.12,
     bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.055,
+    bevelThickness: 0.025,
+    bevelSize: 0.022,
     bevelSegments: 2,
-    curveSegments: 32,
+    curveSegments: 14,
   });
-  geom.translate(0, 0, -0.14);
+  geom.translate(0, 1.50, -0.06);
   return geom;
 }
 
-/** Sculpted merged Song celadon teapot (body + spout + handle + lid = 1 drawCall) */
-function createLobbyTeapotGeometry(): THREE.BufferGeometry {
+/**
+ * Merges the ENTIRE carved mahogany architecture into 1 static BufferGeometry (1 DrawCall!):
+ * - Moon Gate wall with circular cutout + TorusGeometry(2.04, 0.11, 14, 48) molded rim + inner bead
+ * - 4 pierced carved Ruyi-cloud corner spandrels (四角透雕如意云花牙)
+ * - Flanking veranda pillars + Chinese key-fret / ice-crackle side window lattices
+ * - Midground Ming-style carved tea table with ice-tray beveled top (冰盘沿),
+ *   curved pierced apron spandrels (弧形透雕牙条), and 4 cabriole horse-hoof legs (马蹄足)!
+ */
+function createMergedLobbyMahoganyGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const profile: THREE.Vector2[] = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(0.14, 0),
-    new THREE.Vector2(0.16, 0.03),
-    new THREE.Vector2(0.24, 0.11),
-    new THREE.Vector2(0.26, 0.20),
-    new THREE.Vector2(0.22, 0.29),
-    new THREE.Vector2(0.14, 0.34),
-    new THREE.Vector2(0.15, 0.36),
-    new THREE.Vector2(0.09, 0.40),
-    new THREE.Vector2(0.04, 0.43),
-    new THREE.Vector2(0.05, 0.455),
-    new THREE.Vector2(0, 0.48),
-  ];
-  parts.push(new THREE.LatheGeometry(profile, 16));
+  const moonZ = -2.55;
 
-  const spoutCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.19, 0.14, 0),
-    new THREE.Vector3(0.32, 0.19, 0),
-    new THREE.Vector3(0.39, 0.31, 0),
-    new THREE.Vector3(0.44, 0.36, 0),
-  ]);
-  parts.push(new THREE.TubeGeometry(spoutCurve, 10, 0.036, 7, false));
+  // 1. Moon-Gate partition wall with circular opening
+  const outerW = 6.2;
+  const outerH = 5.0;
+  const hw = outerW / 2;
+  const wallShape = new THREE.Shape();
+  wallShape.moveTo(-hw, -0.78);
+  wallShape.lineTo(hw, -0.78);
+  wallShape.lineTo(hw, outerH - 0.78);
+  wallShape.lineTo(-hw, outerH - 0.78);
+  wallShape.closePath();
 
-  const handleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.18, 0.31, 0),
-    new THREE.Vector3(-0.36, 0.33, 0),
-    new THREE.Vector3(-0.38, 0.18, 0),
-    new THREE.Vector3(-0.21, 0.10, 0),
-  ]);
-  parts.push(new THREE.TubeGeometry(handleCurve, 10, 0.03, 7, false));
+  const moonHole = new THREE.Path();
+  moonHole.absarc(0, 1.50, 2.04, 0, Math.PI * 2, true);
+  wallShape.holes.push(moonHole);
+
+  const wallGeom = new THREE.ExtrudeGeometry(wallShape, {
+    depth: 0.26,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.045,
+    bevelSegments: 2,
+    curveSegments: 40,
+  });
+  wallGeom.translate(0, 0, moonZ - 0.13);
+  parts.push(wallGeom);
+
+  // 2. Sculpted 3D circular Moon-Gate molded rim (TorusGeometry(2.04, 0.11, 14, 48)) + inner bead
+  const rimTorus = new THREE.TorusGeometry(2.04, 0.11, 14, 48);
+  rimTorus.translate(0, 1.50, moonZ + 0.04);
+  parts.push(rimTorus);
+
+  const innerBead = new THREE.TorusGeometry(1.95, 0.036, 10, 48);
+  innerBead.translate(0, 1.50, moonZ + 0.12);
+  parts.push(innerBead);
+
+  // 3. Four carved pierced Ruyi-cloud corner spandrels framing the Moon Gate
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const spandrel = createRuyiSpandrelGeometry(sx, sy);
+      spandrel.translate(0, 0, moonZ + 0.08);
+      parts.push(spandrel);
+    }
+  }
+
+  // Helper to push a positioned box part
+  const addBox = (x: number, y: number, z: number, w: number, h: number, d: number, rz = 0) => {
+    const b = new THREE.BoxGeometry(w, h, d);
+    if (rz !== 0) b.rotateZ(rz);
+    b.translate(x, y, z);
+    parts.push(b);
+  };
+
+  // 4. Flanking cylindrical mahogany veranda columns + side Chinese key-fret / ice-crackle window bays
+  for (const sx of [-1, 1]) {
+    // Sculpted round veranda columns with molded plinth bases
+    const col1 = new THREE.CylinderGeometry(0.18, 0.20, 5.2, 16);
+    col1.translate(sx * 3.24, 1.78, -2.32);
+    parts.push(col1);
+
+    const col2 = new THREE.CylinderGeometry(0.21, 0.23, 5.5, 16);
+    col2.translate(sx * 5.28, 1.82, -0.68);
+    parts.push(col2);
+
+    // Side lattice window frame rails
+    const bx = sx * 4.26;
+    const bz = -1.55;
+    addBox(bx, 3.48, bz, 2.15, 0.20, 0.20);
+    addBox(bx, 0.22, bz, 2.15, 0.18, 0.20);
+    addBox(bx, -0.30, bz, 2.15, 0.96, 0.16); // lower carved wainscoting panel
+    // Key-fret / ice-crackle decorative side lattice mullions
+    addBox(bx, 1.85, bz, 0.075, 3.18, 0.09);
+    addBox(bx - sx * 0.52, 1.85, bz, 0.06, 3.18, 0.08);
+    addBox(bx + sx * 0.52, 1.85, bz, 0.06, 3.18, 0.08);
+    addBox(bx, 1.85, bz, 2.05, 0.075, 0.09);
+    addBox(bx, 2.68, bz, 2.05, 0.06, 0.08);
+    addBox(bx, 1.02, bz, 2.05, 0.06, 0.08);
+    // Diagonal ice-crackle accents in upper & lower side panes
+    addBox(bx - sx * 0.26, 2.26, bz, 0.64, 0.045, 0.07, sx * 0.62);
+    addBox(bx + sx * 0.26, 1.44, bz, 0.64, 0.045, 0.07, -sx * 0.62);
+  }
+
+  // Carved overhead eaves lintel beam
+  addBox(0, 4.18, -2.25, 11.4, 0.36, 0.44);
+  addBox(0, 3.90, -1.70, 10.2, 0.15, 0.24);
+
+  // 5. Sculpted Ming-Style Carved Tea Table (冰盘沿 + 束腰 + 弧形透雕牙条 + 马蹄足)
+  const tblZ = -0.58;
+  const tblW = 2.98;
+  const tblD = 1.48;
+  const tblTopY = 0.04;
+  const floorY = -0.78;
+
+  // 5a. Rounded "Ice-Tray" beveled tabletop (冰盘沿) via ExtrudeGeometry
+  const topShape = new THREE.Shape();
+  const tw = tblW / 2 - 0.06;
+  const td = tblD / 2 - 0.06;
+  const tr = 0.06;
+  topShape.moveTo(-tw + tr, -td);
+  topShape.lineTo(tw - tr, -td);
+  topShape.quadraticCurveTo(tw, -td, tw, -td + tr);
+  topShape.lineTo(tw, td - tr);
+  topShape.quadraticCurveTo(tw, td, tw - tr, td);
+  topShape.lineTo(-tw + tr, td);
+  topShape.quadraticCurveTo(-tw, td, -tw, td - tr);
+  topShape.lineTo(-tw, -td + tr);
+  topShape.quadraticCurveTo(-tw, -td, -tw + tr, -td);
+
+  const topSlab = new THREE.ExtrudeGeometry(topShape, {
+    depth: 0.055,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.048,
+    bevelSegments: 3,
+    curveSegments: 6,
+  });
+  topSlab.rotateX(-Math.PI / 2);
+  topSlab.translate(0, tblTopY - 0.088, tblZ);
+  parts.push(topSlab);
+
+  // Recessed waist groove (束腰)
+  addBox(0, tblTopY - 0.125, tblZ, tblW - 0.22, 0.055, tblD - 0.22);
+
+  // 5b. Arched pierced Ming apron spandrel along front & back (弧形透雕牙条)
+  const apronShape = new THREE.Shape();
+  const aw = tblW * 0.5 - 0.22;
+  apronShape.moveTo(-aw, 0);
+  apronShape.lineTo(aw, 0);
+  apronShape.lineTo(aw, -0.22);
+  apronShape.quadraticCurveTo(aw - 0.18, -0.14, aw - 0.45, -0.13);
+  apronShape.lineTo(-aw + 0.45, -0.13);
+  apronShape.quadraticCurveTo(-aw + 0.18, -0.14, -aw, -0.22);
+  apronShape.closePath();
+
+  // Pierced central auspicious cloud slot on front apron
+  const apronHole = new THREE.Path();
+  apronHole.moveTo(-0.36, -0.04);
+  apronHole.lineTo(0.36, -0.04);
+  apronHole.quadraticCurveTo(0.42, -0.065, 0.36, -0.095);
+  apronHole.lineTo(-0.36, -0.095);
+  apronHole.quadraticCurveTo(-0.42, -0.065, -0.36, -0.04);
+  apronShape.holes.push(apronHole);
+
+  for (const sz of [-1, 1]) {
+    const apron = new THREE.ExtrudeGeometry(apronShape, {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    });
+    apron.translate(0, tblTopY - 0.14, tblZ + sz * (tblD * 0.5 - 0.18) - 0.027);
+    parts.push(apron);
+  }
+
+  // Side curved apron spandrels
+  for (const sx of [-1, 1]) {
+    addBox(sx * (tblW * 0.5 - 0.18), tblTopY - 0.19, tblZ, 0.06, 0.11, tblD - 0.36);
+  }
+
+  // 5c. 4 Sculpted Ming Horse-Hoof Cabriole Legs (马蹄足) via createTaperedTubeGeometry
+  const lxOff = tblW * 0.5 - 0.19;
+  const lzOff = tblD * 0.5 - 0.19;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const legCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * lxOff, tblTopY - 0.12, tblZ + sz * lzOff),
+        new THREE.Vector3(sx * (lxOff + 0.035), tblTopY - 0.32, tblZ + sz * (lzOff + 0.025)),
+        new THREE.Vector3(sx * (lxOff - 0.015), floorY + 0.16, tblZ + sz * (lzOff - 0.01)),
+        new THREE.Vector3(sx * (lxOff - 0.065), floorY + 0.055, tblZ + sz * (lzOff - 0.045)),
+        new THREE.Vector3(sx * (lxOff - 0.035), floorY + 0.008, tblZ + sz * (lzOff - 0.025)),
+      ]);
+      const leg = createTaperedTubeGeometry(
+        legCurve,
+        14,
+        10,
+        (t) => (t < 0.78 ? 0.088 * (1 - t * 0.34) : 0.058 + (t - 0.78) * 0.095),
+        { capEnd: true },
+      );
+      parts.push(leg);
+    }
+
+    // Arched side stretcher rail (罗锅枨) connecting front & back legs
+    const stretchCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * lxOff, floorY + 0.24, tblZ - lzOff + 0.06),
+      new THREE.Vector3(sx * lxOff, floorY + 0.28, tblZ),
+      new THREE.Vector3(sx * lxOff, floorY + 0.24, tblZ + lzOff - 0.06),
+    ]);
+    parts.push(createTaperedTubeGeometry(stretchCurve, 8, 6, () => 0.032));
+  }
 
   return mergeStaticGeometries(parts);
 }
 
-function createLobbyCupGeometry(): THREE.BufferGeometry {
-  const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(0.06, 0),
-    new THREE.Vector2(0.07, 0.025),
-    new THREE.Vector2(0.11, 0.085),
-    new THREE.Vector2(0.13, 0.145),
-    new THREE.Vector2(0.12, 0.152),
-    new THREE.Vector2(0.095, 0.09),
-    new THREE.Vector2(0.065, 0.035),
-    new THREE.Vector2(0, 0.03),
+/** Creates 3 layered slanted volumetric morning sunbeam planes merged into 1 DrawCall */
+function createVolumetricGodRaysGeometry(): THREE.BufferGeometry {
+  const planes: THREE.BufferGeometry[] = [];
+  const configs = [
+    { w: 3.1, h: 4.8, x: -0.15, y: 1.62, z: -1.35, rx: -0.44, ry: 0.12, rz: -0.10 },
+    { w: 2.6, h: 4.5, x: 0.22, y: 1.56, z: -0.95, rx: -0.46, ry: -0.14, rz: -0.06 },
+    { w: 2.2, h: 4.2, x: 0.0, y: 1.52, z: -0.52, rx: -0.48, ry: 0.0, rz: 0.04 },
   ];
-  return new THREE.LatheGeometry(pts, 12);
-}
-
-function createLanternBodyGeometry(): THREE.BufferGeometry {
-  const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.11, -0.38),
-    new THREE.Vector2(0.24, -0.28),
-    new THREE.Vector2(0.31, -0.11),
-    new THREE.Vector2(0.32, 0.0),
-    new THREE.Vector2(0.31, 0.11),
-    new THREE.Vector2(0.24, 0.28),
-    new THREE.Vector2(0.11, 0.38),
-  ];
-  return new THREE.LatheGeometry(pts, 14);
+  for (const c of configs) {
+    const p = new THREE.PlaneGeometry(c.w, c.h);
+    p.rotateX(c.rx);
+    p.rotateY(c.ry);
+    p.rotateZ(c.rz);
+    p.translate(c.x, c.y, c.z);
+    planes.push(p);
+  }
+  return mergeStaticGeometries(planes);
 }
 
 interface LanternRig {
@@ -355,6 +680,7 @@ interface SmokeWisp {
   speedY: number;
   driftAmp: number;
   phase: number;
+  baseSize: number;
   originX: number;
   originY: number;
   originZ: number;
@@ -370,7 +696,7 @@ interface OrbitDust {
   phase: number;
 }
 
-const SMOKE_COUNT = 18;
+const SMOKE_COUNT = 22;
 const ORBIT_DUST_COUNT = 34;
 
 const BASE_CAM_POS = new THREE.Vector3(0, 1.56, 7.65);
@@ -379,20 +705,19 @@ const DIVE_DELTA_Z = -2.4;
 const DIVE_DURATION = 0.32;
 
 /**
- * Phase 3 Live 3D Hunan Teahouse Roaming Lobby Scene (< 24 drawCalls, dpr <= 2).
+ * Phase 3 Sculptural 3D Hunan Teahouse Roaming Lobby Scene (<= 25 drawCalls, dpr <= 2).
  *
- * Composition aligned with #165 [full-3d-art-spec]:
- * - Backdrop: ./art/lobby_bg.webp misty sunrise karst scroll with vertex-colored side vignette
- *   keeping left/right floating UI plaques ultra-legible while center Moon-Gate glows warmly.
- * - Central Open Moon-Gate Arena:
- *   * True 3D carved mahogany Moon-Gate portal + flanking lattice alcove pillars
- *   * Gently swaying (+-4 deg) glowing crimson-silk palace lanterns
- *   * Midground 3D carved mahogany tea table + Song celadon teapot/cups + brass incense burner
- *     with curling 3D sandalwood smoke (Points)
- *   * Center-stage hovering slow-rotating fan of 3 high-precision PBR Hetian-Jade Big Zipai Tiles
- *     (贰, 柒, 拾) with real clearcoat specular highlights & orbiting golden dust motes
- * - Restrained damped mouse/touch 3D parallax (max +-0.45 X / +-0.20 Y)
- * - triggerEnterDive(): 320ms smooth forward camera dive (Δz = -2.4) seamlessly into the 3D table!
+ * Upgraded per @illustrator art_audit_blueprint (#193 / #194):
+ * - Decouples 2D/3D ghosting by loading pure mountain vista ./art/lobby_vista_bg.webp
+ *   (graceful fallback to ./art/lobby_bg.webp).
+ * - Sculpted 3D carved Moon Gate with TorusGeometry molded rim + 4 pierced Ruyi corner spandrels
+ *   + side Chinese ice-crackle/key-fret lattices + Ming ice-tray horse-hoof tea table (merged 1 DrawCall).
+ * - 1024x1024 carved rosewood parquet + woven auspicious-cloud brocade carpet floor.
+ * - Volumetric morning sunrise God-Rays streaming through the Moon Gate (AdditiveBlending, 1 DrawCall).
+ * - Shared sculptural assets: Longquan ice-crackle celadon teapot (tapered spout) & gold-rimmed cups
+ *   with radial amber tea, tripod twin-ear Boshan brass censer with pulsing ember core,
+ *   4 octagonal upturned-eaves palace lanterns with delayed-phase (phase - 0.55) silk tassels & dual glow halos,
+ *   ShaderMaterial multi-lobe curling wispy smoke, and 0.90x refined PBR Hetian-Jade 贰/柒/拾 hero tiles.
  */
 export class Lobby3DScene {
   private readonly container: HTMLElement;
@@ -404,6 +729,8 @@ export class Lobby3DScene {
   private camera!: THREE.PerspectiveCamera;
   private envMapHandle: TeahouseEnvMapHandle | null = null;
   private tileTextures!: TileTextureCache;
+  private celadonBundle!: CeladonTextureBundle;
+  private bronzeBundle!: BronzeTextureBundle;
 
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -413,13 +740,16 @@ export class Lobby3DScene {
 
   // Dynamic scene references
   private backdropMat!: THREE.MeshBasicMaterial;
-  private moonGateMesh!: THREE.Mesh;
-  private woodInstanced!: THREE.InstancedMesh;
+  private mahoganyArchMesh!: THREE.Mesh;
   private celadonMat!: THREE.MeshPhysicalMaterial;
+  private bronzeMat!: THREE.MeshStandardMaterial;
   private lanternMat!: THREE.MeshStandardMaterial;
+  private lanternFrameInstanced!: THREE.InstancedMesh;
   private lanternSilkInstanced!: THREE.InstancedMesh;
+  private lanternTasselInstanced!: THREE.InstancedMesh;
   private lanternHaloInstanced!: THREE.InstancedMesh;
-  private brassInstanced!: THREE.InstancedMesh;
+  private godRaysMesh!: THREE.Mesh;
+  private godRaysMat!: THREE.MeshBasicMaterial;
   private readonly lanterns: LanternRig[] = [];
 
   // Hero 3D floating Hetian-Jade Big Tiles (贰 / 柒 / 拾)
@@ -434,16 +764,15 @@ export class Lobby3DScene {
     baseRotZ: number;
     bobPhase: number;
   }[] = [];
-  private plinthHaloMat!: THREE.MeshBasicMaterial;
-  private plinthHaloMesh!: THREE.Mesh;
 
-  // Smoke & Golden Orbit Dust Points
+  // ShaderMaterial Multi-Lobe Wispy Smoke & Golden Orbit Dust
   private readonly smokeWisps: SmokeWisp[] = [];
   private smokePositions!: Float32Array;
-  private smokeColors!: Float32Array;
+  private smokeLives!: Float32Array;
   private smokePosAttr!: THREE.BufferAttribute;
-  private smokeColAttr!: THREE.BufferAttribute;
+  private smokeLifeAttr!: THREE.BufferAttribute;
   private smokePoints!: THREE.Points;
+  private smokeMat!: THREE.ShaderMaterial;
 
   private readonly orbitDust: OrbitDust[] = [];
   private dustPositions!: Float32Array;
@@ -573,7 +902,7 @@ export class Lobby3DScene {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    renderer.shadowMap.enabled = false; // Lightweight lobby scene uses baked/warm lighting (< 24 drawCalls!)
+    renderer.shadowMap.enabled = false;
 
     const dom = renderer.domElement;
     dom.style.width = '100%';
@@ -590,7 +919,6 @@ export class Lobby3DScene {
     this.camera = new THREE.PerspectiveCamera(38, w / h, 0.2, 42);
     renderer.setSize(w, h, false);
 
-    // Reusable warm Hunan teahouse PMREM IBL environment map (0 external files!)
     if (this.effectiveQuality !== 'low') {
       try {
         this.envMapHandle = createTeahouseEnvMap(renderer);
@@ -605,12 +933,15 @@ export class Lobby3DScene {
       this.effectiveQuality,
       this.envMapHandle?.texture ?? null,
     );
+    this.celadonBundle = createCeladonGlazeTextures();
+    this.bronzeBundle = createAntiqueBronzeTextures();
 
     this.buildLights();
     this.buildBackdropAndFloor();
-    this.buildMoonGateAndTeahouse();
-    this.buildLanterns();
-    this.buildTeaTableProps();
+    this.buildSculptedArchitectureAndTable();
+    this.buildOctagonalLanterns();
+    this.buildSculptedTeaTableVessels();
+    this.buildVolumetricGodRays();
     this.buildHeroFloatingTiles();
     this.buildSmokeAndDust();
 
@@ -621,7 +952,6 @@ export class Lobby3DScene {
     this.updateOrbitDust(0);
     this.updateCamera(0.016);
 
-    // Passive parallax roaming listeners (never interfere with foreground button clicks)
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     window.addEventListener('touchstart', this.handleTouchStart, { passive: true });
     window.addEventListener('touchmove', this.handleTouchMove, { passive: true });
@@ -635,25 +965,21 @@ export class Lobby3DScene {
   }
 
   private buildLights(): void {
-    // 1. Warm ivory-sunrise / dark-mahogany hemisphere fill
-    const hemi = new THREE.HemisphereLight(0xfff0cf, 0x241109, 0.88);
+    const hemi = new THREE.HemisphereLight(0xfff1d4, 0x261209, 0.90);
     hemi.position.set(0, 10, 0);
     this.scene.add(hemi);
 
-    // 2. Warm key light catching the floating Hetian-jade 贰/柒/拾 tiles & carved mahogany
-    const key = new THREE.DirectionalLight(0xffe5b4, 1.48);
-    key.position.set(2.4, 5.2, 6.4);
+    const key = new THREE.DirectionalLight(0xffe6b8, 1.50);
+    key.position.set(2.4, 5.4, 6.4);
     this.scene.add(key);
 
-    // 3. Golden sunrise rim backlight streaming through the Moon Gate
-    const rim = new THREE.DirectionalLight(0xffba5c, 1.05);
-    rim.position.set(0.6, 3.4, -6.5);
+    const rim = new THREE.DirectionalLight(0xffbe5e, 1.15);
+    rim.position.set(0.3, 3.8, -6.8);
     this.scene.add(rim);
   }
 
   private buildBackdropAndFloor(): void {
-    // 1. Backdrop landscape scroll plane (./art/lobby_bg.webp) with vertex-colored side vignette
-    //    darkening outer left/right 30% so foreground lobby plaques remain ultra-crisp!
+    // 1. Pure Hunan landscape vista plane (./art/lobby_vista_bg.webp -> fallback ./art/lobby_bg.webp) [1 DrawCall]
     const bgGeom = new THREE.PlaneGeometry(24.5, 13.8, 12, 4);
     const pos = bgGeom.getAttribute('position') as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
@@ -662,13 +988,12 @@ export class Lobby3DScene {
       const y = pos.getY(i);
       const ax = Math.abs(x) / 12.25;
       const ay = Math.abs(y) / 6.9;
-      // Bright luminous sunrise in central Moon-Gate (ax < 0.28); softly darkened flanks for UI contrast
-      const sideDark = ax <= 0.26 ? 1.0 : Math.max(0.42, 1.0 - (ax - 0.26) * 0.86);
-      const vertDark = ay <= 0.58 ? 1.0 : Math.max(0.54, 1.0 - (ay - 0.58) * 1.05);
+      const sideDark = ax <= 0.28 ? 1.0 : Math.max(0.42, 1.0 - (ax - 0.28) * 0.86);
+      const vertDark = ay <= 0.60 ? 1.0 : Math.max(0.56, 1.0 - (ay - 0.60) * 1.0);
       const lum = sideDark * vertDark;
       colors[i * 3] = lum;
-      colors[i * 3 + 1] = lum * (0.94 + 0.06 * sideDark);
-      colors[i * 3 + 2] = lum * (0.88 + 0.12 * sideDark);
+      colors[i * 3 + 1] = lum * (0.95 + 0.05 * sideDark);
+      colors[i * 3 + 2] = lum * (0.90 + 0.10 * sideDark);
     }
     bgGeom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     this.ownedGeometries.push(bgGeom);
@@ -683,40 +1008,45 @@ export class Lobby3DScene {
     this.ownedMaterials.push(this.backdropMat);
 
     const bgMesh = new THREE.Mesh(bgGeom, this.backdropMat);
-    bgMesh.position.set(0, 1.65, -7.8);
+    bgMesh.position.set(0, 1.68, -7.8);
     this.scene.add(bgMesh);
 
-    // Async load real painted landscape ./art/lobby_bg.webp and swap smoothly
     const loader = new THREE.TextureLoader();
+    const bindLoadedBackdrop = (tex: THREE.Texture) => {
+      if (this.disposed) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      this.ownedTextures.push(tex);
+      this.backdropMat.map = tex;
+      this.backdropMat.needsUpdate = true;
+    };
+
+    // Prefer dedicated ghost-free mountain vista scroll; gracefully fall back to lobby_bg.webp
     loader.load(
-      './art/lobby_bg.webp',
-      (loadedTex) => {
-        if (this.disposed) {
-          loadedTex.dispose();
-          return;
-        }
-        loadedTex.colorSpace = THREE.SRGBColorSpace;
-        loadedTex.needsUpdate = true;
-        this.ownedTextures.push(loadedTex);
-        this.backdropMat.map = loadedTex;
-        this.backdropMat.needsUpdate = true;
-      },
+      './art/lobby_vista_bg.webp',
+      bindLoadedBackdrop,
       undefined,
       () => {
-        // Keep clean procedural sunrise karst fallback on network/offline asset error
+        if (this.disposed) return;
+        loader.load('./art/lobby_bg.webp', bindLoadedBackdrop, undefined, () => {
+          // Keep procedural fallback
+        });
       },
     );
 
-    // 2. Carved teahouse floor plane (y = -0.78)
-    const floorTex = createLobbyFloorTexture();
+    // 2. 1024x1024 Rosewood Parquet + Song/Ming Auspicious-Cloud Brocade Carpet Floor [1 DrawCall]
+    const floorTex = createLuxuryLobbyFloorTexture();
     this.ownedTextures.push(floorTex);
     const floorGeom = new THREE.PlaneGeometry(18, 12);
     floorGeom.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.84,
+      roughness: 0.82,
       metalness: 0.04,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.30,
     });
     this.ownedGeometries.push(floorGeom);
     this.ownedMaterials.push(floorMat);
@@ -726,114 +1056,86 @@ export class Lobby3DScene {
     this.scene.add(floorMesh);
   }
 
-  private buildMoonGateAndTeahouse(): void {
-    // 1. True 3D Carved Mahogany Moon-Gate Portal Frame [1 drawCall]
-    const moonGateGeom = createMoonGateGeometry();
-    this.ownedGeometries.push(moonGateGeom);
-    this.moonGateMesh = new THREE.Mesh(moonGateGeom, this.tileTextures.mahoganyMaterial);
-    this.moonGateMesh.position.set(0, 0, -2.55);
-    this.scene.add(this.moonGateMesh);
+  private buildSculptedArchitectureAndTable(): void {
+    // 1. Merged sculpted Moon Gate + Torus rim + 4 Ruyi corner spandrels + columns/lattice + Ming horse-hoof tea table [1 DrawCall]
+    const archGeom = createMergedLobbyMahoganyGeometry();
+    this.ownedGeometries.push(archGeom);
+    this.mahoganyArchMesh = new THREE.Mesh(archGeom, this.tileTextures.mahoganyMaterial);
+    this.scene.add(this.mahoganyArchMesh);
 
-    // 2. Batched Carved Mahogany Teahouse Architecture + Midground Tea Table [1 drawCall]
-    const unitBox = new THREE.BoxGeometry(1, 1, 1);
-    this.ownedGeometries.push(unitBox);
-
-    const woodBoxes: { x: number; y: number; z: number; w: number; h: number; d: number }[] = [];
-
-    // Left & Right structural veranda pillars framing Moon Gate
-    for (const sx of [-1, 1]) {
-      woodBoxes.push({ x: sx * 3.25, y: 1.75, z: -2.35, w: 0.34, h: 5.2, d: 0.36 });
-      woodBoxes.push({ x: sx * 5.25, y: 1.75, z: -0.65, w: 0.40, h: 5.5, d: 0.40 });
-      // Side carved lattice rails flanking the Moon Gate
-      woodBoxes.push({ x: sx * 4.25, y: 3.45, z: -1.55, w: 2.1, h: 0.20, d: 0.20 });
-      woodBoxes.push({ x: sx * 4.25, y: 0.22, z: -1.55, w: 2.1, h: 0.16, d: 0.18 });
-      woodBoxes.push({ x: sx * 4.25, y: 1.85, z: -1.55, w: 0.08, h: 3.2, d: 0.10 });
-      woodBoxes.push({ x: sx * 4.25, y: 1.85, z: -1.55, w: 2.0, h: 0.08, d: 0.10 });
-    }
-    // Overhead carved eaves beam across top
-    woodBoxes.push({ x: 0, y: 4.18, z: -2.25, w: 11.4, h: 0.36, d: 0.46 });
-    woodBoxes.push({ x: 0, y: 3.92, z: -1.65, w: 9.8, h: 0.16, d: 0.24 });
-
-    // Midground True 3D Carved Mahogany Tea Table centered at (0, topY = 0.04, z = -0.58)
-    const tblZ = -0.58;
-    const tblW = 2.92;
-    const tblD = 1.46;
-    const tblTopY = 0.04;
-    const tblH = tblTopY - -0.78;
-    // Main tabletop + stepped carved apron
-    woodBoxes.push({ x: 0, y: tblTopY - 0.055, z: tblZ, w: tblW, h: 0.11, d: tblD });
-    woodBoxes.push({ x: 0, y: tblTopY - 0.16, z: tblZ, w: tblW - 0.20, h: 0.10, d: tblD - 0.20 });
-    // Carved center waist plaque ornament
-    woodBoxes.push({ x: 0, y: tblTopY - 0.24, z: tblZ + tblD * 0.42, w: 0.96, h: 0.12, d: 0.06 });
-    // 4 sturdy Ming-style table legs
-    const lxOff = tblW * 0.5 - 0.18;
-    const lzOff = tblD * 0.5 - 0.18;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        woodBoxes.push({
-          x: sx * lxOff,
-          y: -0.78 + tblH * 0.5,
-          z: tblZ + sz * lzOff,
-          w: 0.15,
-          h: tblH,
-          d: 0.15,
-        });
-      }
-    }
-    // Side stretchers connecting front & back legs
-    for (const sx of [-1, 1]) {
-      woodBoxes.push({ x: sx * lxOff, y: -0.56, z: tblZ, w: 0.08, h: 0.07, d: tblD - 0.36 });
-    }
-
-    this.woodInstanced = new THREE.InstancedMesh(
-      unitBox,
-      this.tileTextures.mahoganyMaterial,
-      woodBoxes.length,
-    );
-    woodBoxes.forEach((b, i) => {
-      this.dummy.position.set(b.x, b.y, b.z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(b.w, b.h, b.d);
-      this.dummy.updateMatrix();
-      this.woodInstanced.setMatrixAt(i, this.dummy.matrix);
+    // 2. Woven dark-brocade tea runner draped on the Ming tabletop [1 DrawCall]
+    const runnerTex = createTeaRunnerTexture();
+    this.ownedTextures.push(runnerTex);
+    const runnerGeom = new THREE.PlaneGeometry(2.42, 0.92);
+    runnerGeom.rotateX(-Math.PI / 2);
+    const runnerMat = new THREE.MeshStandardMaterial({
+      map: runnerTex,
+      roughness: 0.86,
+      metalness: 0.06,
+      envMapIntensity: 0.22,
     });
-    this.woodInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstanced.push(this.woodInstanced);
-    this.scene.add(this.woodInstanced);
+    this.ownedGeometries.push(runnerGeom);
+    this.ownedMaterials.push(runnerMat);
+
+    const runnerMesh = new THREE.Mesh(runnerGeom, runnerMat);
+    runnerMesh.position.set(0, 0.044, -0.58);
+    this.scene.add(runnerMesh);
   }
 
-  private buildLanterns(): void {
-    // 4 swaying palace lanterns: 2 flanking Moon Gate + 2 outer alcove for rich depth parallax
+  private buildOctagonalLanterns(): void {
+    // 4 octagonal upturned-eaves palace lanterns: 2 flanking Moon Gate + 2 outer veranda alcoves
     this.lanterns.push(
-      { pivotX: -2.02, pivotY: 3.72, pivotZ: -1.85, cordLen: 0.62, scale: 0.92, phase: 0.3, speed: 1.15 },
-      { pivotX: 2.02, pivotY: 3.72, pivotZ: -1.85, cordLen: 0.62, scale: 0.92, phase: 1.9, speed: 1.05 },
-      { pivotX: -4.25, pivotY: 3.82, pivotZ: 0.15, cordLen: 0.54, scale: 1.08, phase: 2.7, speed: 0.98 },
-      { pivotX: 4.25, pivotY: 3.82, pivotZ: 0.15, cordLen: 0.54, scale: 1.08, phase: 4.1, speed: 1.12 },
+      { pivotX: -2.06, pivotY: 3.74, pivotZ: -1.85, cordLen: 0.56, scale: 0.72, phase: 0.3, speed: 1.15 },
+      { pivotX: 2.06, pivotY: 3.74, pivotZ: -1.85, cordLen: 0.56, scale: 0.72, phase: 1.9, speed: 1.05 },
+      { pivotX: -4.25, pivotY: 3.84, pivotZ: 0.15, cordLen: 0.48, scale: 0.84, phase: 2.7, speed: 0.98 },
+      { pivotX: 4.25, pivotY: 3.84, pivotZ: 0.15, cordLen: 0.48, scale: 0.84, phase: 4.1, speed: 1.12 },
     );
 
-    const lanternTex = createLanternSilkTexture();
-    const haloTex = createRadialGlowTexture(
-      'rgba(255, 212, 126, 0.90)',
-      'rgba(246, 132, 38, 0.34)',
-      'rgba(210, 62, 12, 0)',
-      64,
-    );
-    this.ownedTextures.push(lanternTex, haloTex);
-
-    const lanternGeom = createLanternBodyGeometry();
-    this.lanternMat = new THREE.MeshStandardMaterial({
-      map: lanternTex,
-      emissive: new THREE.Color(0xe64816),
-      emissiveMap: lanternTex,
-      emissiveIntensity: 0.92,
-      roughness: 0.52,
-      metalness: 0.04,
+    // Shared antique bronze material (used by censer & lantern octagonal upturned-eaves frames)
+    this.bronzeMat = new THREE.MeshStandardMaterial({
+      map: this.bronzeBundle.map,
+      bumpMap: this.bronzeBundle.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: this.bronzeBundle.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.68,
+      emissive: new THREE.Color(0x281604),
+      emissiveIntensity: 0.22,
+      envMap: this.envMapHandle?.texture ?? null,
+      envMapIntensity: 0.88,
     });
-    this.ownedGeometries.push(lanternGeom);
+    this.ownedMaterials.push(this.bronzeMat);
+
+    // 1. Octagonal Upturned-Eaves Carved Palace Lantern Frames [1 DrawCall]
+    const frameGeom = createOctagonalLanternFrameGeometry();
+    this.ownedGeometries.push(frameGeom);
+    this.lanternFrameInstanced = new THREE.InstancedMesh(
+      frameGeom,
+      this.bronzeMat,
+      this.lanterns.length,
+    );
+    this.lanternFrameInstanced.frustumCulled = false;
+    this.ownedInstanced.push(this.lanternFrameInstanced);
+    this.scene.add(this.lanternFrameInstanced);
+
+    // 2. Gilded Cloud Crimson Silk Lantern Bodies with Candle-Core EmissiveMap [1 DrawCall]
+    const lanternTex = createPalaceLanternTextures();
+    this.ownedTextures.push(lanternTex.map, lanternTex.emissiveMap);
+
+    const silkGeom = createPalaceLanternSilkGeometry();
+    this.lanternMat = new THREE.MeshStandardMaterial({
+      map: lanternTex.map,
+      emissive: new THREE.Color(0xff7c2e),
+      emissiveMap: lanternTex.emissiveMap,
+      emissiveIntensity: 1.02,
+      roughness: 0.48,
+      metalness: 0.05,
+    });
+    this.ownedGeometries.push(silkGeom);
     this.ownedMaterials.push(this.lanternMat);
 
     this.lanternSilkInstanced = new THREE.InstancedMesh(
-      lanternGeom,
+      silkGeom,
       this.lanternMat,
       this.lanterns.length,
     );
@@ -841,13 +1143,44 @@ export class Lobby3DScene {
     this.ownedInstanced.push(this.lanternSilkInstanced);
     this.scene.add(this.lanternSilkInstanced);
 
-    // Warm amber radial glow halos around the lanterns [1 drawCall]
-    const haloGeom = new THREE.PlaneGeometry(2.15, 2.15);
+    // 3. Jade-Bead Chinese Knot + Flared Draped Silk Tassels (Secondary Delayed-Phase Sway!) [1 DrawCall]
+    const tasselGeom = createSilkTasselGeometry();
+    const tasselTex = createSilkTasselTexture();
+    const tasselMat = new THREE.MeshStandardMaterial({
+      map: tasselTex,
+      emissive: new THREE.Color(0x3a0c06),
+      emissiveIntensity: 0.22,
+      roughness: 0.52,
+      metalness: 0.12,
+    });
+    this.ownedGeometries.push(tasselGeom);
+    this.ownedTextures.push(tasselTex);
+    this.ownedMaterials.push(tasselMat);
+
+    this.lanternTasselInstanced = new THREE.InstancedMesh(
+      tasselGeom,
+      tasselMat,
+      this.lanterns.length,
+    );
+    this.lanternTasselInstanced.frustumCulled = false;
+    this.ownedInstanced.push(this.lanternTasselInstanced);
+    this.scene.add(this.lanternTasselInstanced);
+
+    // 4. Dual-Layer Lantern Warm Glow Halos (4 candle-core + 4 wide amber aura + 1 censer ember core = 9) [1 DrawCall]
+    const haloTex = createRadialGlowTexture(
+      'rgba(255, 224, 140, 0.94)',
+      'rgba(248, 134, 38, 0.34)',
+      'rgba(204, 54, 10, 0)',
+      64,
+    );
+    this.ownedTextures.push(haloTex);
+
+    const haloGeom = new THREE.PlaneGeometry(1, 1);
     const haloMat = new THREE.MeshBasicMaterial({
       map: haloTex,
-      color: 0xffb354,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.30,
+      opacity: 0.36,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -855,79 +1188,73 @@ export class Lobby3DScene {
     this.ownedGeometries.push(haloGeom);
     this.ownedMaterials.push(haloMat);
 
-    this.lanternHaloInstanced = new THREE.InstancedMesh(haloGeom, haloMat, this.lanterns.length);
+    this.lanternHaloInstanced = new THREE.InstancedMesh(
+      haloGeom,
+      haloMat,
+      this.lanterns.length * 2 + 1,
+    );
     this.lanternHaloInstanced.frustumCulled = false;
+    const coreCol = new THREE.Color(0xffe084);
+    const outerCol = new THREE.Color(0xff9232);
+    const emberCol = new THREE.Color(0xff4c18);
+    for (let i = 0; i < this.lanterns.length; i++) {
+      this.lanternHaloInstanced.setColorAt(i * 2, coreCol);
+      this.lanternHaloInstanced.setColorAt(i * 2 + 1, outerCol);
+    }
+    this.lanternHaloInstanced.setColorAt(this.lanterns.length * 2, emberCol);
+    if (this.lanternHaloInstanced.instanceColor) {
+      this.lanternHaloInstanced.instanceColor.needsUpdate = true;
+    }
     this.ownedInstanced.push(this.lanternHaloInstanced);
     this.scene.add(this.lanternHaloInstanced);
-
-    // Antique brass fittings: 4 per lantern (16) + 4 static incense burner parts on tea table = 20 [1 drawCall]
-    const unitCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
-    this.ownedGeometries.push(unitCyl);
-    this.brassInstanced = new THREE.InstancedMesh(unitCyl, this.tileTextures.bronzeMaterial, 20);
-    this.brassInstanced.frustumCulled = false;
-    this.ownedInstanced.push(this.brassInstanced);
-    this.scene.add(this.brassInstanced);
-
-    // Static brass tripod incense burner (香炉) on right side of midground tea table
-    const cx = 0.88;
-    const cy = 0.04;
-    const cz = -0.44;
-    // Foot base
-    this.dummy.position.set(cx, cy + 0.03, cz);
-    this.dummy.rotation.set(0, 0, 0);
-    this.dummy.scale.set(0.22, 0.06, 0.22);
-    this.dummy.updateMatrix();
-    this.brassInstanced.setMatrixAt(16, this.dummy.matrix);
-    // Belly bowl
-    this.dummy.position.set(cx, cy + 0.125, cz);
-    this.dummy.scale.set(0.30, 0.14, 0.30);
-    this.dummy.updateMatrix();
-    this.brassInstanced.setMatrixAt(17, this.dummy.matrix);
-    // Pierced lotus lid
-    this.dummy.position.set(cx, cy + 0.22, cz);
-    this.dummy.scale.set(0.22, 0.075, 0.22);
-    this.dummy.updateMatrix();
-    this.brassInstanced.setMatrixAt(18, this.dummy.matrix);
-    // Top finial pearl
-    this.dummy.position.set(cx, cy + 0.275, cz);
-    this.dummy.scale.set(0.065, 0.055, 0.065);
-    this.dummy.updateMatrix();
-    this.brassInstanced.setMatrixAt(19, this.dummy.matrix);
   }
 
-  private buildTeaTableProps(): void {
-    // 1. Sculpted Song Celadon Teapot on left side of midground tea table [1 drawCall]
-    const teapotGeom = createLobbyTeapotGeometry();
+  private buildSculptedTeaTableVessels(): void {
+    // 1. Tripod Twin-Ear Boshan Brass Incense Burner on right side of tea table [1 DrawCall]
+    const censerGeom = createBoshanCenserGeometry();
+    this.ownedGeometries.push(censerGeom);
+    const censerMesh = new THREE.Mesh(censerGeom, this.bronzeMat);
+    censerMesh.position.set(0.88, 0.045, -0.44);
+    censerMesh.rotation.y = -0.35;
+    censerMesh.scale.setScalar(0.95);
+    this.scene.add(censerMesh);
+
+    // 2. Song Longquan Ice-Crackle Glaze Celadon Teapot (tapered oblique spout!) [1 DrawCall]
+    const teapotGeom = createLongquanTeapotGeometry();
     this.celadonMat = new THREE.MeshPhysicalMaterial({
-      color: 0x7cb89e,
-      roughness: 0.22,
+      map: this.celadonBundle.map,
+      bumpMap: this.celadonBundle.bumpMap,
+      bumpScale: 0.012,
+      roughnessMap: this.celadonBundle.roughnessMap,
+      roughness: 0.34,
       metalness: 0.02,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.16,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.14,
       envMap: this.envMapHandle?.texture ?? null,
-      envMapIntensity: 0.68,
+      envMapIntensity: 0.72,
     });
     this.ownedGeometries.push(teapotGeom);
     this.ownedMaterials.push(this.celadonMat);
 
     const teapotMesh = new THREE.Mesh(teapotGeom, this.celadonMat);
-    teapotMesh.position.set(-0.78, 0.04, -0.56);
+    teapotMesh.position.set(-0.78, 0.045, -0.56);
     teapotMesh.rotation.y = 0.42;
+    teapotMesh.scale.setScalar(0.84);
     this.scene.add(teapotMesh);
 
-    // 2. Three Song Celadon Teacups [1 drawCall]
-    const cupGeom = createLobbyCupGeometry();
+    // 3. Three Sculpted Gold-Rimmed Song Celadon Teacups [1 DrawCall]
+    const cupGeom = createCeladonCupGeometry();
     this.ownedGeometries.push(cupGeom);
     const cupsInstanced = new THREE.InstancedMesh(cupGeom, this.celadonMat, 3);
     const cupPositions: [number, number, number][] = [
-      [-0.36, 0.04, -0.34],
-      [-1.08, 0.04, -0.26],
-      [-0.12, 0.04, -0.62],
+      [-0.36, 0.045, -0.34],
+      [-1.08, 0.045, -0.26],
+      [-0.12, 0.045, -0.62],
     ];
     cupPositions.forEach(([x, y, z], idx) => {
       this.dummy.position.set(x, y, z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(1.0);
+      this.dummy.rotation.set(0, idx * 1.1, 0);
+      this.dummy.scale.setScalar(0.88);
       this.dummy.updateMatrix();
       cupsInstanced.setMatrixAt(idx, this.dummy.matrix);
     });
@@ -935,14 +1262,16 @@ export class Lobby3DScene {
     this.ownedInstanced.push(cupsInstanced);
     this.scene.add(cupsInstanced);
 
-    // 3. Warm Amber Tea Liquid Surfaces inside the 3 cups [1 drawCall]
-    const teaDiskGeom = new THREE.CircleGeometry(0.10, 10);
+    // 4. Radial-Gradient Amber Tea Soup Surfaces inside the 3 cups [1 DrawCall]
+    const teaTex = createAmberTeaTexture();
+    this.ownedTextures.push(teaTex);
+    const teaDiskGeom = new THREE.CircleGeometry(0.114, 16);
     teaDiskGeom.rotateX(-Math.PI / 2);
     const teaMat = new THREE.MeshStandardMaterial({
-      color: 0xe08d22,
-      emissive: 0x5c2d04,
-      emissiveIntensity: 0.35,
-      roughness: 0.14,
+      map: teaTex,
+      emissive: new THREE.Color(0x5a2a04),
+      emissiveIntensity: 0.34,
+      roughness: 0.12,
       metalness: 0.04,
     });
     this.ownedGeometries.push(teaDiskGeom);
@@ -950,9 +1279,9 @@ export class Lobby3DScene {
 
     const teaInstanced = new THREE.InstancedMesh(teaDiskGeom, teaMat, 3);
     cupPositions.forEach(([x, y, z], idx) => {
-      this.dummy.position.set(x, y + 0.11, z);
+      this.dummy.position.set(x, y + 0.125, z);
       this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(1.0);
+      this.dummy.scale.setScalar(0.88);
       this.dummy.updateMatrix();
       teaInstanced.setMatrixAt(idx, this.dummy.matrix);
     });
@@ -961,8 +1290,31 @@ export class Lobby3DScene {
     this.scene.add(teaInstanced);
   }
 
+  private buildVolumetricGodRays(): void {
+    // Diagonal warm golden morning light shafts streaming through the Moon Gate [1 DrawCall]
+    const raysTex = createGodRaysTexture();
+    this.ownedTextures.push(raysTex);
+
+    const raysGeom = createVolumetricGodRaysGeometry();
+    this.godRaysMat = new THREE.MeshBasicMaterial({
+      map: raysTex,
+      color: 0xffdf8e,
+      transparent: true,
+      opacity: 0.18,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedGeometries.push(raysGeom);
+    this.ownedMaterials.push(this.godRaysMat);
+
+    this.godRaysMesh = new THREE.Mesh(raysGeom, this.godRaysMat);
+    this.scene.add(this.godRaysMesh);
+  }
+
   private buildHeroFloatingTiles(): void {
     // Center-stage fan of 3 cinema-grade PBR Hetian-Jade Big Zipai Tiles: 贰 (2), 柒 (7), 拾 (10)
+    // Preserves @designer #171 0.90x scale & y=1.44 refined framing inside the Moon Gate!
     const tileGeom = createZipaiTileGeometry();
     this.ownedGeometries.push(tileGeom);
 
@@ -995,44 +1347,13 @@ export class Lobby3DScene {
         bobPhase: s.phase,
       });
     }
-
-    // Subtle warm-gold tabletop aura plinth directly beneath the floating 贰柒拾 tiles [1 drawCall]
-    const haloTex = createRadialGlowTexture(
-      'rgba(255, 232, 146, 0.62)',
-      'rgba(248, 186, 62, 0.24)',
-      'rgba(240, 150, 28, 0)',
-      64,
-    );
-    this.ownedTextures.push(haloTex);
-    const plinthGeom = new THREE.PlaneGeometry(2.35, 1.25);
-    plinthGeom.rotateX(-Math.PI / 2);
-    this.plinthHaloMat = new THREE.MeshBasicMaterial({
-      map: haloTex,
-      color: 0xffd978,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.ownedGeometries.push(plinthGeom);
-    this.ownedMaterials.push(this.plinthHaloMat);
-
-    this.plinthHaloMesh = new THREE.Mesh(plinthGeom, this.plinthHaloMat);
-    this.plinthHaloMesh.position.set(0, 0.055, -0.32);
-    this.scene.add(this.plinthHaloMesh);
   }
 
   private buildSmokeAndDust(): void {
     const rand = mulberry32(88619);
 
-    // 1. Rising curling 3D Sandalwood Incense & Tea Smoke (Points, 1 drawCall)
-    const smokeTex = createRadialGlowTexture(
-      'rgba(255, 248, 234, 0.72)',
-      'rgba(242, 228, 200, 0.26)',
-      'rgba(220, 204, 178, 0)',
-      64,
-    );
+    // 1. Multi-Lobe ShaderMaterial Curling Sandalwood Incense & Tea Smoke (zero circular bubbles!) [1 DrawCall]
+    const smokeTex = createWispySmokeTexture();
     const dustTex = createRadialGlowTexture(
       'rgba(255, 248, 214, 1.0)',
       'rgba(255, 208, 92, 0.48)',
@@ -1042,55 +1363,60 @@ export class Lobby3DScene {
     this.ownedTextures.push(smokeTex, dustTex);
 
     this.smokePositions = new Float32Array(SMOKE_COUNT * 3);
-    this.smokeColors = new Float32Array(SMOKE_COUNT * 3);
+    this.smokeLives = new Float32Array(SMOKE_COUNT);
+    const smokePhases = new Float32Array(SMOKE_COUNT);
+    const smokeBaseSizes = new Float32Array(SMOKE_COUNT);
+
     for (let i = 0; i < SMOKE_COUNT; i++) {
-      const isTea = i >= 12;
-      const life = 2.6 + rand() * 1.4;
+      const isTea = i >= 15;
+      const life = 2.8 + rand() * 1.5;
+      const phase = rand() * Math.PI * 2;
+      const baseSize = isTea ? 0.34 + rand() * 0.14 : 0.42 + rand() * 0.18;
       this.smokeWisps.push({
         age: rand() * life,
         life,
-        speedY: isTea ? 0.24 + rand() * 0.12 : 0.36 + rand() * 0.16,
-        driftAmp: isTea ? 0.08 + rand() * 0.06 : 0.14 + rand() * 0.09,
-        phase: rand() * Math.PI * 2,
-        originX: isTea ? -0.46 + (rand() - 0.5) * 0.18 : 0.88 + (rand() - 0.5) * 0.04,
-        originY: isTea ? 0.38 : 0.32,
-        originZ: isTea ? -0.42 + (rand() - 0.5) * 0.14 : -0.44 + (rand() - 0.5) * 0.04,
+        speedY: isTea ? 0.24 + rand() * 0.10 : 0.36 + rand() * 0.14,
+        driftAmp: isTea ? 0.08 + rand() * 0.05 : 0.15 + rand() * 0.09,
+        phase,
+        baseSize,
+        originX: isTea ? -0.42 + (rand() - 0.5) * 0.16 : 0.88 + (rand() - 0.5) * 0.025,
+        originY: isTea ? 0.42 : 0.44,
+        originZ: isTea ? -0.42 + (rand() - 0.5) * 0.12 : -0.44 + (rand() - 0.5) * 0.025,
       });
+      smokePhases[i] = phase;
+      smokeBaseSizes[i] = baseSize;
     }
 
     const smokeGeom = new THREE.BufferGeometry();
     this.smokePosAttr = new THREE.BufferAttribute(this.smokePositions, 3);
-    this.smokeColAttr = new THREE.BufferAttribute(this.smokeColors, 3);
+    this.smokeLifeAttr = new THREE.BufferAttribute(this.smokeLives, 1);
     this.smokePosAttr.setUsage(THREE.DynamicDrawUsage);
-    this.smokeColAttr.setUsage(THREE.DynamicDrawUsage);
+    this.smokeLifeAttr.setUsage(THREE.DynamicDrawUsage);
     smokeGeom.setAttribute('position', this.smokePosAttr);
-    smokeGeom.setAttribute('color', this.smokeColAttr);
+    smokeGeom.setAttribute('aLife', this.smokeLifeAttr);
+    smokeGeom.setAttribute('aPhase', new THREE.BufferAttribute(smokePhases, 1));
+    smokeGeom.setAttribute('aBaseSize', new THREE.BufferAttribute(smokeBaseSizes, 1));
     this.ownedGeometries.push(smokeGeom);
 
-    const smokeMat = new THREE.PointsMaterial({
-      map: smokeTex,
-      size: 0.48,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.32,
-      vertexColors: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
+    this.smokeMat = createWispySmokeShaderMaterial(smokeTex, {
+      color: 0xfff4df,
+      opacity: 0.44,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
-    this.ownedMaterials.push(smokeMat);
+    this.ownedMaterials.push(this.smokeMat);
 
-    this.smokePoints = new THREE.Points(smokeGeom, smokeMat);
+    this.smokePoints = new THREE.Points(smokeGeom, this.smokeMat);
     this.smokePoints.frustumCulled = false;
     this.scene.add(this.smokePoints);
 
-    // 2. Orbiting Warm Golden Dust Motes surrounding the 贰柒拾 tiles & Moon Gate (Points, 1 drawCall)
+    // 2. Orbiting Warm Golden Dust Motes surrounding the 贰柒拾 tiles & Moon Gate [1 DrawCall]
     this.dustPositions = new Float32Array(ORBIT_DUST_COUNT * 3);
     this.dustColors = new Float32Array(ORBIT_DUST_COUNT * 3);
     for (let i = 0; i < ORBIT_DUST_COUNT; i++) {
       const inner = i < 20;
       this.orbitDust.push({
         angle: (i / (inner ? 20 : ORBIT_DUST_COUNT - 20)) * Math.PI * 2 + rand() * 0.5,
-        radius: inner ? 1.05 + rand() * 0.85 : 2.1 + rand() * 1.9,
+        radius: inner ? 1.02 + rand() * 0.85 : 2.1 + rand() * 1.9,
         baseY: inner ? 0.55 + rand() * 1.65 : 0.45 + rand() * 2.85,
         speed: (inner ? 0.24 : 0.12) + rand() * 0.16,
         bobAmp: 0.12 + rand() * 0.18,
@@ -1113,7 +1439,7 @@ export class Lobby3DScene {
       size: 0.24,
       sizeAttenuation: true,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.58,
       vertexColors: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -1130,7 +1456,7 @@ export class Lobby3DScene {
   private updateLanterns(elapsed: number): void {
     for (let i = 0; i < this.lanterns.length; i++) {
       const l = this.lanterns[i];
-      // Restrained +-4 deg (+-0.07 rad) palace lantern sway
+      // Primary +-4 deg (+-0.07 rad) lantern body pendulum sway
       const swayZ = this.reducedMotion ? 0 : Math.sin(elapsed * l.speed + l.phase) * 0.07;
       const swayX = this.reducedMotion ? 0 : Math.cos(elapsed * l.speed * 0.78 + l.phase) * 0.03;
 
@@ -1138,77 +1464,67 @@ export class Lobby3DScene {
       const cosZ = Math.cos(swayZ);
       const sinX = Math.sin(swayX);
 
-      const cordMid = l.cordLen * 0.5;
-      this.dummy.position.set(
-        l.pivotX + sinZ * cordMid,
-        l.pivotY - cosZ * cordMid,
-        l.pivotZ + sinX * cordMid,
-      );
-      this.dummy.rotation.set(swayX, 0, swayZ);
-      this.dummy.scale.set(0.024 * l.scale, l.cordLen, 0.024 * l.scale);
-      this.dummy.updateMatrix();
-      this.brassInstanced.setMatrixAt(i * 4, this.dummy.matrix);
-
-      const bodyDist = l.cordLen + 0.36 * l.scale;
+      const bodyDist = l.cordLen + 0.50 * l.scale;
       const bx = l.pivotX + sinZ * bodyDist;
       const by = l.pivotY - cosZ * bodyDist;
       const bz = l.pivotZ + sinX * bodyDist;
 
+      // Octagonal upturned-eaves frame + silk body move together
       this.dummy.position.set(bx, by, bz);
       this.dummy.rotation.set(swayX, 0, swayZ);
       this.dummy.scale.setScalar(l.scale);
       this.dummy.updateMatrix();
+      this.lanternFrameInstanced.setMatrixAt(i, this.dummy.matrix);
       this.lanternSilkInstanced.setMatrixAt(i, this.dummy.matrix);
 
-      // Top & bottom brass caps
-      const topDist = l.cordLen + 0.02;
-      this.dummy.position.set(
-        l.pivotX + sinZ * topDist,
-        l.pivotY - cosZ * topDist,
-        l.pivotZ + sinX * topDist,
-      );
-      this.dummy.scale.set(0.28 * l.scale, 0.075 * l.scale, 0.28 * l.scale);
-      this.dummy.updateMatrix();
-      this.brassInstanced.setMatrixAt(i * 4 + 1, this.dummy.matrix);
+      // Jade-bead Chinese knot + flared draped silk tassel swings with delayed secondary physics phase (phase - 0.55)!
+      const attachDist = bodyDist + 0.55 * l.scale;
+      const tx = l.pivotX + sinZ * attachDist;
+      const ty = l.pivotY - cosZ * attachDist;
+      const tz = l.pivotZ + sinX * attachDist;
+      const tasselSwayZ = this.reducedMotion ? 0 : Math.sin(elapsed * l.speed + l.phase - 0.55) * 0.11;
+      const tasselSwayX = this.reducedMotion ? 0 : Math.cos(elapsed * l.speed * 0.78 + l.phase - 0.55) * 0.05;
 
-      const botDist = bodyDist + 0.39 * l.scale;
-      this.dummy.position.set(
-        l.pivotX + sinZ * botDist,
-        l.pivotY - cosZ * botDist,
-        l.pivotZ + sinX * botDist,
-      );
-      this.dummy.scale.set(0.24 * l.scale, 0.07 * l.scale, 0.24 * l.scale);
+      this.dummy.position.set(tx, ty, tz);
+      this.dummy.rotation.set(tasselSwayX, 0, tasselSwayZ);
+      this.dummy.scale.setScalar(l.scale);
       this.dummy.updateMatrix();
-      this.brassInstanced.setMatrixAt(i * 4 + 2, this.dummy.matrix);
+      this.lanternTasselInstanced.setMatrixAt(i, this.dummy.matrix);
 
-      // Hanging gold silk tassel
-      const tasselDist = botDist + 0.24 * l.scale;
-      this.dummy.position.set(
-        l.pivotX + sinZ * tasselDist,
-        l.pivotY - cosZ * tasselDist,
-        l.pivotZ + sinX * tasselDist,
-      );
-      this.dummy.scale.set(0.06 * l.scale, 0.36 * l.scale, 0.06 * l.scale);
-      this.dummy.updateMatrix();
-      this.brassInstanced.setMatrixAt(i * 4 + 3, this.dummy.matrix);
-
-      // Warm amber glow halo
+      // Dual-layer warm glow halos: inner golden candle heart + wide soft amber lantern aura
+      const pulse = this.reducedMotion ? 1.0 : 0.96 + 0.06 * Math.sin(elapsed * 2.2 + l.phase);
       this.dummy.position.set(bx, by, bz + 0.08);
       this.dummy.rotation.set(0, 0, 0);
-      const pulse = this.reducedMotion ? l.scale : l.scale * (0.96 + 0.05 * Math.sin(elapsed * 2.2 + l.phase));
-      this.dummy.scale.set(pulse, pulse, 1);
+      this.dummy.scale.set(1.15 * l.scale * pulse, 1.15 * l.scale * pulse, 1);
       this.dummy.updateMatrix();
-      this.lanternHaloInstanced.setMatrixAt(i, this.dummy.matrix);
+      this.lanternHaloInstanced.setMatrixAt(i * 2, this.dummy.matrix);
+
+      this.dummy.position.set(bx, by, bz + 0.04);
+      this.dummy.scale.set(2.45 * l.scale * pulse, 2.45 * l.scale * pulse, 1);
+      this.dummy.updateMatrix();
+      this.lanternHaloInstanced.setMatrixAt(i * 2 + 1, this.dummy.matrix);
     }
 
+    // Pulsing dark-crimson ember glow nestled inside Boshan incense burner vents (instance 8)
+    const emberPulse = this.reducedMotion ? 0.24 : 0.20 + 0.06 * Math.sin(elapsed * 3.4);
+    this.dummy.position.set(0.88, 0.34, -0.34);
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(emberPulse, emberPulse, 1);
+    this.dummy.updateMatrix();
+    this.lanternHaloInstanced.setMatrixAt(this.lanterns.length * 2, this.dummy.matrix);
+
+    this.lanternFrameInstanced.instanceMatrix.needsUpdate = true;
     this.lanternSilkInstanced.instanceMatrix.needsUpdate = true;
-    this.brassInstanced.instanceMatrix.needsUpdate = true;
+    this.lanternTasselInstanced.instanceMatrix.needsUpdate = true;
     this.lanternHaloInstanced.instanceMatrix.needsUpdate = true;
-    this.lanternMat.emissiveIntensity = this.reducedMotion ? 0.9 : 0.88 + 0.09 * Math.sin(elapsed * 2.3);
+    this.lanternMat.emissiveIntensity = this.reducedMotion ? 1.0 : 0.96 + 0.10 * Math.sin(elapsed * 2.3);
+
+    if (this.godRaysMesh.visible) {
+      this.godRaysMat.opacity = this.reducedMotion ? 0.16 : 0.15 + 0.045 * Math.sin(elapsed * 0.95);
+    }
   }
 
   private updateHeroTiles(elapsed: number): void {
-    // Graceful slow showcase yaw oscillation so clearcoat specular sheen glides across the jade faces!
     const showcaseYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.28;
     this.heroTilesGroup.rotation.y = showcaseYaw;
 
@@ -1216,14 +1532,8 @@ export class Lobby3DScene {
       const t = this.heroTiles[i];
       const bob = this.reducedMotion ? 0 : Math.sin(elapsed * 1.45 + t.bobPhase) * 0.065;
       const microYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.95 + t.bobPhase) * 0.08;
-      // Rotate +PI/2 around X so the +Y jade calligraphy face stands upright facing the viewer,
-      // with subtle -0.10 tilt to catch the overhead PMREM silk softbox clearcoat highlight!
       t.mesh.position.set(t.baseX, t.baseY + bob, t.baseZ);
       t.mesh.rotation.set(Math.PI / 2 - 0.10, t.baseRotY + microYaw, t.baseRotZ);
-    }
-
-    if (this.plinthHaloMesh.visible) {
-      this.plinthHaloMat.opacity = this.reducedMotion ? 0.38 : 0.36 + 0.09 * Math.sin(elapsed * 2.1);
     }
   }
 
@@ -1234,21 +1544,18 @@ export class Lobby3DScene {
       w.age += dt;
       if (w.age >= w.life) w.age -= w.life;
       const frac = w.age / w.life;
-      const curlX = Math.sin(elapsed * 1.4 + w.phase + frac * 4.5) * w.driftAmp * (0.3 + frac);
-      const curlZ = Math.cos(elapsed * 1.1 + w.phase + frac * 3.8) * w.driftAmp * (0.3 + frac);
+      // Sinuous rising incense/tea ribbon curl widening softly with height
+      const curlX = Math.sin(elapsed * 1.35 + w.phase + frac * 5.2) * w.driftAmp * (0.22 + frac * 1.35);
+      const curlZ = Math.cos(elapsed * 1.08 + w.phase + frac * 4.4) * w.driftAmp * (0.22 + frac * 1.2);
 
       const i3 = i * 3;
       this.smokePositions[i3] = w.originX + curlX;
       this.smokePositions[i3 + 1] = w.originY + w.age * w.speedY;
       this.smokePositions[i3 + 2] = w.originZ + curlZ;
-
-      const fade = Math.sin(Math.min(1, frac) * Math.PI);
-      this.smokeColors[i3] = fade;
-      this.smokeColors[i3 + 1] = fade * 0.94;
-      this.smokeColors[i3 + 2] = fade * 0.84;
+      this.smokeLives[i] = frac;
     }
     this.smokePosAttr.needsUpdate = true;
-    this.smokeColAttr.needsUpdate = true;
+    this.smokeLifeAttr.needsUpdate = true;
   }
 
   private updateOrbitDust(elapsed: number): void {
@@ -1272,14 +1579,12 @@ export class Lobby3DScene {
   }
 
   private updateCamera(dt: number): void {
-    // Damped parallax roaming (strictly capped at +-0.45 X / +-0.20 Y)
     const damp = 1 - Math.exp(-dt * 5.2);
     const goalX = this.enteringTable || this.reducedMotion ? 0 : this.targetParallaxX;
     const goalY = this.enteringTable || this.reducedMotion ? 0 : this.targetParallaxY;
     this.curParallaxX += (goalX - this.curParallaxX) * damp;
     this.curParallaxY += (goalY - this.curParallaxY) * damp;
 
-    // 320ms smooth forward dive (Δz = -2.4) plunging through the Moon Gate toward the tea table
     if (this.enteringTable) {
       if (this.reducedMotion) {
         this.diveProgress = 1;
@@ -1333,6 +1638,7 @@ export class Lobby3DScene {
       this.effectiveQuality === 'medium' ? 20 : ORBIT_DUST_COUNT,
     );
     this.lanternHaloInstanced.visible = this.effectiveQuality !== 'low';
+    this.godRaysMesh.visible = this.effectiveQuality !== 'low';
 
     if (this.effectiveQuality !== 'low' && !this.envMapHandle && this.renderer) {
       try {
@@ -1344,16 +1650,26 @@ export class Lobby3DScene {
 
     const envTex = this.effectiveQuality === 'low' ? null : (this.envMapHandle?.texture ?? null);
     this.scene.environment = envTex;
+
     if (this.celadonMat) {
       this.celadonMat.envMap = envTex;
-      this.celadonMat.clearcoat = this.effectiveQuality === 'high' ? 0.72 : this.effectiveQuality === 'medium' ? 0.24 : 0;
-      this.celadonMat.envMapIntensity = this.effectiveQuality === 'high' ? 0.68 : this.effectiveQuality === 'medium' ? 0.42 : 0.12;
+      this.celadonMat.clearcoat = this.effectiveQuality === 'high' ? 0.78 : this.effectiveQuality === 'medium' ? 0.26 : 0;
+      this.celadonMat.envMapIntensity = this.effectiveQuality === 'high' ? 0.72 : this.effectiveQuality === 'medium' ? 0.44 : 0.14;
       this.celadonMat.needsUpdate = true;
+    }
+    if (this.bronzeMat) {
+      this.bronzeMat.envMap = envTex;
+      this.bronzeMat.envMapIntensity = this.effectiveQuality === 'high' ? 0.88 : this.effectiveQuality === 'medium' ? 0.56 : 0.16;
+      this.bronzeMat.needsUpdate = true;
     }
 
     if (this.renderer) {
       const cap = this.effectiveQuality === 'low' ? 1.25 : 2;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+      const dpr = Math.min(window.devicePixelRatio || 1, cap);
+      this.renderer.setPixelRatio(dpr);
+      if (this.smokeMat?.uniforms?.uPixelRatio) {
+        this.smokeMat.uniforms.uPixelRatio.value = dpr;
+      }
     }
 
     if (this.tileTextures.setQuality(this.effectiveQuality, envTex)) {
@@ -1362,14 +1678,8 @@ export class Lobby3DScene {
   }
 
   private rebindTierMaterials(): void {
-    if (this.moonGateMesh) {
-      this.moonGateMesh.material = this.tileTextures.mahoganyMaterial;
-    }
-    if (this.woodInstanced) {
-      this.woodInstanced.material = this.tileTextures.mahoganyMaterial;
-    }
-    if (this.brassInstanced) {
-      this.brassInstanced.material = this.tileTextures.bronzeMaterial;
+    if (this.mahoganyArchMesh) {
+      this.mahoganyArchMesh.material = this.tileTextures.mahoganyMaterial;
     }
     this.rebindHeroTileMaterials();
   }
@@ -1397,7 +1707,6 @@ export class Lobby3DScene {
       this.lastFrameMs = nowMs;
       this.elapsedSec += dt;
 
-      // Rolling FPS telemetry + smooth Auto-LOD downgrade guard (only after 3s sustained < 28fps)
       this.fpsFrames++;
       this.fpsAccumSec += dt;
       if (this.fpsAccumSec >= 0.6) {
@@ -1446,8 +1755,12 @@ export class Lobby3DScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const cap = this.effectiveQuality === 'low' ? 1.25 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    if (this.smokeMat?.uniforms?.uPixelRatio) {
+      this.smokeMat.uniforms.uPixelRatio.value = dpr;
+    }
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -1499,7 +1812,6 @@ export class Lobby3DScene {
     this.publishDebug();
   }
 
-  /** Triggers smooth 320ms camera dive (Δz = -2.4) toward the tea table and resolves on arrival */
   public triggerEnterDive(): Promise<void> {
     if (this.disposed || !this.active || this.reducedMotion) {
       this.enteringTable = true;
@@ -1563,6 +1875,12 @@ export class Lobby3DScene {
     }
     if (this.tileTextures) {
       this.tileTextures.dispose();
+    }
+    if (this.celadonBundle) {
+      this.celadonBundle.dispose();
+    }
+    if (this.bronzeBundle) {
+      this.bronzeBundle.dispose();
     }
 
     for (const im of this.ownedInstanced) im.dispose();

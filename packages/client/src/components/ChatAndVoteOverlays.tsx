@@ -11,6 +11,21 @@ import { soundEngine } from '../utils/audio';
 import { voicePlaybackQueue } from '../utils/voiceRecorder';
 import { BellIcon, ChatIcon, EmojiMaskIcon, GiftPropIcon, MicIcon, VoiceIcon } from './GuofengIcons';
 
+export const PROP_ART_MAP: Record<string, string> = {
+  p_flower: './art/prop_flower.webp',
+  p_tea: './art/prop_tea.webp',
+  p_firework: './art/prop_firework.webp',
+  p_egg: './art/prop_egg.webp',
+  p_tomato: './art/prop_tomato.webp',
+  p_slipper: './art/prop_slipper.webp',
+};
+
+export function resolvePropArt(propId?: string, symbol?: string, label?: string): string {
+  if (propId && PROP_ART_MAP[propId]) return PROP_ART_MAP[propId];
+  const matched = INTERACTIVE_PROPS.find((p) => p.symbol === symbol || p.label === label);
+  return (matched && PROP_ART_MAP[matched.id]) || './art/prop_flower.webp';
+}
+
 export const QuickChatDrawer: React.FC<{
   seats: SeatVM[];
   mySeat: number;
@@ -352,7 +367,8 @@ export const QuickChatDrawer: React.FC<{
                   }}
                   className="btn-wood"
                   style={{
-                    height: 50,
+                    height: 62,
+                    padding: '4px 4px',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -360,8 +376,21 @@ export const QuickChatDrawer: React.FC<{
                     gap: 2,
                   }}
                 >
-                  <span style={{ fontSize: 22, lineHeight: 1.1 }}>{prop.symbol}</span>
-                  <span style={{ fontSize: 10.5, color: '#fde68a' }}>{prop.label}</span>
+                  <img
+                    src={resolvePropArt(prop.id, prop.symbol, prop.label)}
+                    alt={prop.label}
+                    draggable={false}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 8,
+                      objectFit: 'cover',
+                      display: 'block',
+                      border: '1px solid rgba(245,203,92,0.42)',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
+                    }}
+                  />
+                  <span style={{ fontSize: 10, color: '#fde68a', fontWeight: 700 }}>{prop.label}</span>
                 </button>
               ))}
             </div>

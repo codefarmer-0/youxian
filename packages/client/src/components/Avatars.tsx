@@ -5,17 +5,19 @@ export const HAND_PAINTED_PORTRAITS = [
   { id: 'portrait-laotang', src: './art/avatar_laotang.webp', title: '攸县老汤', tag: '老茶客' },
   { id: 'portrait-ajiao', src: './art/avatar_ajiao.webp', title: '洣水阿娇', tag: '巧手娇娘' },
   { id: 'portrait-qinzai', src: './art/avatar_qinzai.webp', title: '大同桥琴仔', tag: '少年才俊' },
+  { id: 'portrait-lady', src: './art/avatar_lady_xiang.webp', title: '湘绣名媛·婉儿', tag: '名媛绣娘' },
+  { id: 'portrait-scholar', src: './art/avatar_scholar_mi.webp', title: '茶楼雅士·墨白', tag: '文人雅士' },
 ] as const;
 
 export const GUOFENG_AVATAR_PRESETS = [
-  { id: 'preset-xiang', bg1: '#991b1b', bg2: '#450a0a', ring: '#f5cb5c', label: '湘', title: '湘韵朱漆', accent: '#fde68a' },
-  { id: 'preset-you', bg1: '#0f766e', bg2: '#042f2e', ring: '#6ee7b7', label: '攸', title: '攸县翠玉', accent: '#a7f3d0' },
-  { id: 'preset-long', bg1: '#92400e', bg2: '#451a03', ring: '#fbbf24', label: '龙', title: '鎏金腾龙', accent: '#fef08a' },
-  { id: 'preset-que', bg1: '#1d4ed8', bg2: '#172554', ring: '#93c5fd', label: '雀', title: '青花雀神', accent: '#dbeafe' },
-  { id: 'preset-lan', bg1: '#6b21a8', bg2: '#2e1065', ring: '#d8b4fe', label: '兰', title: '幽兰紫韵', accent: '#f3e8ff' },
-  { id: 'preset-zhu', bg1: '#15803d', bg2: '#052e16', ring: '#86efac', label: '竹', title: '墨竹君子', accent: '#dcfce7' },
-  { id: 'preset-cha', bg1: '#9a3412', bg2: '#431407', ring: '#fdba74', label: '茶', title: '洣水清茶', accent: '#ffedd5' },
-  { id: 'preset-fu', bg1: '#be123c', bg2: '#4c0519', ring: '#fda4af', label: '福', title: '五福临门', accent: '#ffe4e6' },
+  { id: 'preset-xiang', bg1: '#8f1717', bg2: '#3b0707', ring: '#f5cb5c', label: '湘', title: '湘韵朱印', accent: '#fde68a', seal: 'baiwen' as const },
+  { id: 'preset-you', bg1: '#0f766e', bg2: '#042f2e', ring: '#6ee7b7', label: '攸', title: '攸县翠篆', accent: '#a7f3d0', seal: 'zhuwen' as const },
+  { id: 'preset-long', bg1: '#92400e', bg2: '#451a03', ring: '#fbbf24', label: '龙', title: '鎏金腾龙', accent: '#fef08a', seal: 'baiwen' as const },
+  { id: 'preset-que', bg1: '#1d4ed8', bg2: '#172554', ring: '#93c5fd', label: '雀', title: '青花雀神', accent: '#dbeafe', seal: 'zhuwen' as const },
+  { id: 'preset-lan', bg1: '#6b21a8', bg2: '#2e1065', ring: '#d8b4fe', label: '兰', title: '幽兰紫韵', accent: '#f3e8ff', seal: 'baiwen' as const },
+  { id: 'preset-zhu', bg1: '#15803d', bg2: '#052e16', ring: '#86efac', label: '竹', title: '墨竹君子', accent: '#dcfce7', seal: 'zhuwen' as const },
+  { id: 'preset-cha', bg1: '#9a3412', bg2: '#431407', ring: '#fdba74', label: '茶', title: '洣水清茶', accent: '#ffedd5', seal: 'baiwen' as const },
+  { id: 'preset-fu', bg1: '#be123c', bg2: '#4c0519', ring: '#fda4af', label: '福', title: '五福临门', accent: '#ffe4e6', seal: 'zhuwen' as const },
 ] as const;
 
 function hashSeed(input: string): number {
@@ -41,6 +43,8 @@ export function resolvePortraitSrc(seed?: string, name?: string): string | null 
   if (n.includes('老汤') || s.includes('laotang')) return './art/avatar_laotang.webp';
   if (n.includes('阿娇') || s.includes('ajiao')) return './art/avatar_ajiao.webp';
   if (n.includes('琴仔') || s.includes('qinzai')) return './art/avatar_qinzai.webp';
+  if (n.includes('婉儿') || s.includes('lady')) return './art/avatar_lady_xiang.webp';
+  if (n.includes('墨白') || s.includes('scholar')) return './art/avatar_scholar_mi.webp';
   return './art/avatar_player.webp';
 }
 
@@ -49,9 +53,10 @@ export const PlayerAvatar: React.FC<{
   name?: string;
   size?: number;
   isDealer?: boolean;
+  isGrandWinner?: boolean;
   online?: boolean;
   isAi?: boolean;
-}> = ({ seed = '0', name = '客', size = 40, isDealer = false, online = true, isAi = false }) => {
+}> = ({ seed = '0', name = '客', size = 40, isDealer = false, isGrandWinner = false, online = true, isAi = false }) => {
   const portraitSrc = resolvePortraitSrc(seed, name);
   const preset =
     GUOFENG_AVATAR_PRESETS.find((p) => p.id === seed) ||
@@ -61,6 +66,8 @@ export const PlayerAvatar: React.FC<{
       ? preset.label
       : name?.trim().slice(0, 1) || preset.label;
   const gradId = `av-${hashSeed(seed + name)}-${size}`;
+  const ornateGold = isDealer || isGrandWinner;
+  const isZhuwen = preset.seal === 'zhuwen';
 
   return (
     <div
@@ -81,11 +88,11 @@ export const PlayerAvatar: React.FC<{
             height: size,
             borderRadius: '50%',
             padding: size >= 40 ? 2.5 : 2,
-            background: isDealer
+            background: ornateGold
               ? 'linear-gradient(145deg, #fff9c4 0%, #f59e0b 45%, #b91c1c 100%)'
               : 'linear-gradient(145deg, #fef08a 0%, #d4942a 52%, #6e410d 100%)',
-            boxShadow: isDealer
-              ? '0 0 10px rgba(250, 204, 21, 0.72), 0 3px 8px rgba(0,0,0,0.65)'
+            boxShadow: ornateGold
+              ? '0 0 12px rgba(250, 204, 21, 0.78), 0 3px 8px rgba(0,0,0,0.68)'
               : '0 2px 7px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.5)',
           }}
         >
@@ -105,6 +112,7 @@ export const PlayerAvatar: React.FC<{
           />
         </div>
       ) : (
+        /* Authentic Chinese Zhuwen / Baiwen Carved Square Seal + Cloud Scroll Backdrop */
         <svg width={size} height={size} viewBox="0 0 48 48" style={{ display: 'block' }}>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
@@ -117,37 +125,105 @@ export const PlayerAvatar: React.FC<{
             cy="24"
             r="22"
             fill={`url(#${gradId})`}
-            stroke={isDealer ? '#ffe066' : preset.ring}
-            strokeWidth={isDealer ? '3.2' : '2'}
+            stroke={ornateGold ? '#ffe066' : preset.ring}
+            strokeWidth={ornateGold ? '3' : '2'}
             opacity={online ? 1 : 0.55}
+          />
+          {/* Subtle Cloud Scroll Relief Backdrop */}
+          <path
+            d="M8 18 Q14 13 20 17 T32 16 T40 19 M9 32 Q16 27 24 31 T39 30"
+            fill="none"
+            stroke={preset.accent}
+            strokeWidth="1"
+            strokeOpacity="0.28"
           />
           <circle
             cx="24"
             cy="24"
-            r="18"
+            r="19.2"
             fill="none"
             stroke={preset.accent}
-            strokeWidth="0.75"
-            strokeOpacity="0.45"
+            strokeWidth="0.6"
+            strokeDasharray="2.5 2"
+            strokeOpacity="0.42"
           />
-          <path
-            d="M11 33 Q24 27 37 33"
+          {/* Carved Square Seal Tablet (朱文 / 白文) */}
+          <rect
+            x="11.5"
+            y="11.5"
+            width="25"
+            height="25"
+            rx="4.2"
+            fill={isZhuwen ? '#fdf3db' : '#a81818'}
+            stroke={isZhuwen ? '#b91c1c' : '#fde68a'}
+            strokeWidth="1.6"
+            opacity={online ? 0.96 : 0.55}
+          />
+          <rect
+            x="14"
+            y="14"
+            width="20"
+            height="20"
+            rx="2.6"
             fill="none"
-            stroke={preset.accent}
-            strokeWidth="1.2"
-            strokeOpacity="0.38"
+            stroke={isZhuwen ? '#dc2626' : '#f5cb5c'}
+            strokeWidth="0.7"
+            strokeOpacity="0.72"
           />
           <text
             x="24"
-            y="30"
+            y="30.5"
             textAnchor="middle"
-            fontFamily="STKaiti, KaiTi, Noto Serif SC, serif"
-            fontSize="20"
+            fontFamily="var(--font-serif)"
+            fontSize="18.5"
             fontWeight="900"
-            fill="#fff9e8"
+            fill={isZhuwen ? '#b91c1c' : '#fff8e2'}
           >
             {glyph}
           </text>
+        </svg>
+      )}
+
+      {/* Auspicious Cloud Gilded Filigree Frame for Dealer / Grand Winner */}
+      {ornateGold && (
+        <svg
+          width={size + 8}
+          height={size + 8}
+          viewBox="0 0 56 56"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: -4,
+            left: -4,
+            pointerEvents: 'none',
+            filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.65))',
+          }}
+        >
+          <circle
+            cx="28"
+            cy="28"
+            r="25.5"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="1.15"
+            strokeDasharray="6 3 2 3"
+            strokeOpacity="0.88"
+          />
+          {/* Top Auspicious Cloud Crown Crest */}
+          <path
+            d="M21 5.5 C22.5 2.4 25.4 2 28 3.6 C30.6 2 33.5 2.4 35 5.5 C32.6 5.8 30.4 5.2 28 6.4 C25.6 5.2 23.4 5.8 21 5.5 Z"
+            fill="#fef08a"
+            stroke="#92400e"
+            strokeWidth="0.7"
+          />
+          {/* Bottom Symmetry Cloud Filigree */}
+          <path
+            d="M22.5 51.2 C24.5 53.5 31.5 53.5 33.5 51.2"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
         </svg>
       )}
 

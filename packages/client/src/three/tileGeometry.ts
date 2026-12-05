@@ -25,7 +25,10 @@ interface PartitionedTileData {
   botUv: number[];
 }
 
-function buildPartitionedTileData(): PartitionedTileData {
+function buildPartitionedTileData(
+  curveSegments: number,
+  bevelSegments: number,
+): PartitionedTileData {
   const innerW = TILE_WIDTH - BEVEL_SIZE * 2;
   const innerL = TILE_LENGTH - BEVEL_SIZE * 2;
   const hw = innerW / 2;
@@ -49,8 +52,8 @@ function buildPartitionedTileData(): PartitionedTileData {
     bevelEnabled: true,
     bevelThickness: BEVEL_THICKNESS,
     bevelSize: BEVEL_SIZE,
-    bevelSegments: 2,
-    curveSegments: 3,
+    bevelSegments,
+    curveSegments,
     steps: 1,
   });
 
@@ -162,14 +165,15 @@ function assembleGeometry(
 }
 
 /**
- * Full 3-group double-sided beveled 3D Zipai tile geometry:
- *   Group 0: Ivory bone sides & chamfered bevel rims
+ * Full 3-group sculpted double-sided jade-bone 3D Zipai tile geometry
+ * (curveSegments=8, bevelSegments=4 for silky close-up rounded corners):
+ *   Group 0: Ivory bone sides & smooth chamfered bevel rims
  *   Group 1: Top face (+Y)
  *   Group 2: Bottom back (-Y)
- * Used for the flying / 180-degree-flipping hero spotlight tile.
+ * Used for hero spotlight & 3D lobby showcase tiles.
  */
 export function createZipaiTileGeometry(): THREE.BufferGeometry {
-  const d = buildPartitionedTileData();
+  const d = buildPartitionedTileData(8, 4);
   return assembleGeometry([
     { pos: d.sidePos, norm: d.sideNorm, uv: d.sideUv, matIndex: 0 },
     { pos: d.topPos, norm: d.topNorm, uv: d.topUv, matIndex: 1 },
@@ -180,11 +184,12 @@ export function createZipaiTileGeometry(): THREE.BufferGeometry {
 /**
  * 2-group back-only geometry for InstancedMesh batching of ALL face-down tiles
  * (3 opponent standing rows + 2-column deck stack + dark-SAO hidden meld tiles).
- *   Group 0: Ivory bone sides + hidden top cap (merged -> 1 bone draw call!)
+ * Uses curveSegments=5, bevelSegments=3 to balance sculpted silhouette with mobile triangle budget.
+ *   Group 0: Ivory bone sides + hidden top cap
  *   Group 1: Brocade/celadon back cap (-Y)
  */
 export function createBackOnlyTileGeometry(): THREE.BufferGeometry {
-  const d = buildPartitionedTileData();
+  const d = buildPartitionedTileData(5, 3);
   return assembleGeometry([
     {
       pos: [...d.sidePos, ...d.topPos],
@@ -197,13 +202,13 @@ export function createBackOnlyTileGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * 2-group face-up geometry for flat lying melds & discard river tiles
- * (omits unseen -Y underside pressed against felt, cutting drawCalls by 33%).
- *   Group 0: Ivory bone sides & bevel rims
+ * 2-group sculpted face-up geometry (curveSegments=8, bevelSegments=4) for close-up
+ * foreground 3D interactive hand tiles, melds & discard rivers (omits unseen -Y underside).
+ *   Group 0: Ivory bone sides & smooth rounded bevel rims
  *   Group 1: Top face (+Y)
  */
 export function createFlatFaceTileGeometry(): THREE.BufferGeometry {
-  const d = buildPartitionedTileData();
+  const d = buildPartitionedTileData(8, 4);
   return assembleGeometry([
     { pos: d.sidePos, norm: d.sideNorm, uv: d.sideUv, matIndex: 0 },
     { pos: d.topPos, norm: d.topNorm, uv: d.topUv, matIndex: 1 },

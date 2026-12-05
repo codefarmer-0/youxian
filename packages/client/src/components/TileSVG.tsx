@@ -159,10 +159,14 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
             </linearGradient>
             {/* 3D Bottom Jade/Sandstone Thickness Edge */}
             <linearGradient id={`zp-bevel-${uid}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={faceDown ? '#2c0505' : '#9c7842'} />
-              <stop offset="50%" stopColor={faceDown ? '#470a0a' : '#c6a46c'} />
-              <stop offset="100%" stopColor={faceDown ? '#220303' : '#856231'} />
+              <stop offset="0%" stopColor={faceDown ? (isCeladon ? '#062623' : '#2c0505') : '#9c7842'} />
+              <stop offset="50%" stopColor={faceDown ? (isCeladon ? '#0e4d46' : '#470a0a') : '#c6a46c'} />
+              <stop offset="100%" stopColor={faceDown ? (isCeladon ? '#041d1a' : '#220303') : '#856231'} />
             </linearGradient>
+            {/* Rounded clip path for hand-painted Song Brocade / Celadon card-back artwork */}
+            <clipPath id={`zp-back-clip-${uid}`}>
+              <rect x="1.8" y="1.6" width="40.4" height="114.9" rx="5.2" />
+            </clipPath>
           </defs>
 
           {/* Grounded Soft Contact Drop Shadow (kept tight so selected tile lifts cleanly with shadow separation) */}
@@ -197,7 +201,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
           />
 
           {faceDown ? (
-            /* Song Brocade Back with Gilded Key-Fret Lattice & Embossed 湘 Seal */
+            /* Hand-Painted Song Brocade / Longquan Celadon Back Artwork (1:1 parity with 3D sculpted tile!) */
             <g>
               <rect
                 x="1"
@@ -206,84 +210,36 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 height="116.5"
                 rx="6"
                 fill={`url(#zp-back-${uid})`}
+              />
+              <image
+                href={isCeladon ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp'}
+                x="1.8"
+                y="1.6"
+                width="40.4"
+                height="114.9"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath={`url(#zp-back-clip-${uid})`}
+              />
+              {/* Subtle top jade/lacquer specular glaze & outer gilded frame */}
+              <rect
+                x="1.5"
+                y="1.3"
+                width="41"
+                height="115.5"
+                rx="5.5"
+                fill={`url(#zp-sheen-${uid})`}
+                opacity="0.34"
+              />
+              <rect
+                x="1"
+                y="0.8"
+                width="42"
+                height="116.5"
+                rx="6"
+                fill="none"
                 stroke={`url(#zp-gold-${uid})`}
                 strokeWidth="1.5"
               />
-              {/* Double gold inner frame */}
-              <rect
-                x="4.2"
-                y="4"
-                width="35.6"
-                height="110"
-                rx="3.6"
-                fill="none"
-                stroke="#f2c96c"
-                strokeWidth="0.95"
-                strokeOpacity="0.78"
-              />
-              <rect
-                x="6.2"
-                y="6"
-                width="31.6"
-                height="106"
-                rx="2.4"
-                fill="none"
-                stroke="#f2c96c"
-                strokeWidth="0.5"
-                strokeOpacity="0.42"
-              />
-              {/* Traditional key-fret corner flourishes */}
-              <path
-                d="M8 13 V8 H13 M36 13 V8 H31 M8 105 V110 H13 M36 105 V110 H31"
-                fill="none"
-                stroke="#ffe299"
-                strokeWidth="1.1"
-                strokeOpacity="0.82"
-              />
-              {/* Auspicious diamond lattice */}
-              <path
-                d="M22 14 L32 29 L22 44 L12 29 Z M22 74 L32 89 L22 104 L12 89 Z"
-                fill="rgba(245, 206, 116, 0.08)"
-                stroke="#f5ce74"
-                strokeWidth="0.95"
-                strokeOpacity="0.7"
-              />
-              <path
-                d="M22 20 L28 29 L22 38 L16 29 Z M22 80 L28 89 L22 98 L16 89 Z"
-                fill="none"
-                stroke="#ffe8a3"
-                strokeWidth="0.6"
-                strokeOpacity="0.45"
-              />
-              {/* Central Embossed Gold Seal Medallion */}
-              <circle
-                cx="22"
-                cy="59"
-                r="10.2"
-                fill={isCeladon ? '#063b36' : '#590c0c'}
-                stroke={`url(#zp-gold-${uid})`}
-                strokeWidth="1.35"
-              />
-              <circle
-                cx="22"
-                cy="59"
-                r="8"
-                fill="none"
-                stroke="#f7d57e"
-                strokeWidth="0.55"
-                strokeOpacity="0.65"
-              />
-              <text
-                x="22"
-                y="63.6"
-                textAnchor="middle"
-                fontFamily="STKaiti, KaiTi, Noto Serif SC, serif"
-                fontSize="12"
-                fontWeight="800"
-                fill="#ffecaa"
-              >
-                {isCeladon ? '攸' : '湘'}
-              </text>
             </g>
           ) : (
             /* Premium Ivory-Jade Hunan Zipai Face */
@@ -386,7 +342,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     x="22"
                     y="34.5"
                     textAnchor="middle"
-                    fontFamily="STKaiti, KaiTi, FangSong, Noto Serif SC, serif"
+                    fontFamily="var(--font-serif)"
                     fontSize="24.5"
                     fontWeight="900"
                     fill={inkFill}
@@ -399,7 +355,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                   x="22"
                   y="36.5"
                   textAnchor="middle"
-                  fontFamily="STKaiti, KaiTi, FangSong, Noto Serif SC, serif"
+                  fontFamily="var(--font-serif)"
                   fontSize="28.5"
                   fontWeight="900"
                   fill={inkFill}
@@ -477,7 +433,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                       x="22"
                       y="34.5"
                       textAnchor="middle"
-                      fontFamily="STKaiti, KaiTi, FangSong, Noto Serif SC, serif"
+                      fontFamily="var(--font-serif)"
                       fontSize="24.5"
                       fontWeight="900"
                       fill={inkFill}
@@ -490,7 +446,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     x="22"
                     y="36.5"
                     textAnchor="middle"
-                    fontFamily="STKaiti, KaiTi, FangSong, Noto Serif SC, serif"
+                    fontFamily="var(--font-serif)"
                     fontSize="28.5"
                     fontWeight="900"
                     fill={inkFill}

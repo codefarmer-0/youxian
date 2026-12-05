@@ -18,7 +18,7 @@
   --ink: #1a1614;
   --glass-dark: rgba(16, 9, 6, 0.8);
   --glass-panel: rgba(30, 13, 8, 0.94);
-  --font-serif: "STKaiti", "KaiTi", "Kaiti SC", "FangSong", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-serif: "STKaiti", "Kaiti SC", "KaiTi", "AR PL UKai CN", "BiauKai", "FangSong", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -585,10 +585,10 @@ select {
 @keyframes pulseGold {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(248, 212, 104, 0.62), 0 5px 16px rgba(0, 0, 0, 0.52);
+    box-shadow: 0 0 0 0 rgba(248, 212, 104, 0.36), 0 5px 16px rgba(0, 0, 0, 0.52);
   }
   50% {
-    box-shadow: 0 0 0 9px rgba(248, 212, 104, 0), 0 6px 22px rgba(248, 212, 104, 0.5);
+    box-shadow: 0 0 0 7px rgba(248, 212, 104, 0), 0 6px 20px rgba(248, 212, 104, 0.34);
   }
 }
 
@@ -628,11 +628,21 @@ select {
 
 .stamp-shockwave {
   position: absolute;
-  inset: -4px;
+  inset: -5px;
   border-radius: 50%;
-  border: 2.5px solid rgba(253, 224, 71, 0.85);
-  box-shadow: 0 0 18px rgba(239, 68, 68, 0.65);
-  animation: stampWave 0.65s ease-out forwards;
+  border: 2px solid rgba(253, 224, 71, 0.78);
+  box-shadow: 0 0 14px rgba(234, 150, 28, 0.45);
+  animation: stampWave 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+.stamp-shockwave-inner {
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 248, 210, 0.62);
+  animation: stampWave 0.54s 90ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -641,7 +651,7 @@ select {
 }
 
 .animate-pulse-gold {
-  animation: pulseGold 1.6s infinite;
+  animation: pulseGold 2.4s ease-in-out infinite;
 }
 
 .spotlight-halo {
@@ -893,18 +903,23 @@ select {
   transform: rotateY(180deg);
 }
 
-/* 6. 3D Action Seal Depth Slam (Chi / Peng / Sao / Pao / Ti / Hu) + Light Tabletop Shake */
+/* 6. 3D Action Seal Depth Slam with Authentic 45ms Calligraphy Ink Hitstop */
 @keyframes fxSealSlam3d {
   0% {
     opacity: 0;
-    transform: perspective(700px) translate3d(0, -14px, 160px) scale3d(2.05, 2.05, 1) rotateX(22deg) rotateZ(-12deg);
+    transform: perspective(700px) translate3d(0, -16px, 165px) scale3d(2.08, 2.08, 1) rotateX(22deg) rotateZ(-10deg);
   }
-  44% {
+  38% {
     opacity: 1;
-    transform: perspective(700px) translate3d(0, 2px, 0) scale3d(0.92, 0.92, 1) rotateX(-4deg) rotateZ(3deg);
+    transform: perspective(700px) translate3d(0, 2px, 0) scale3d(0.91, 0.91, 1) rotateX(-4deg) rotateZ(2.5deg);
   }
-  70% {
-    transform: perspective(700px) translate3d(0, -1px, 6px) scale3d(1.05, 1.05, 1) rotateX(0deg) rotateZ(-1deg);
+  /* 45ms impact hitstop hold for authentic weighted seal stamp feel */
+  48% {
+    opacity: 1;
+    transform: perspective(700px) translate3d(0, 2px, 0) scale3d(0.92, 0.92, 1) rotateX(-3deg) rotateZ(2deg);
+  }
+  74% {
+    transform: perspective(700px) translate3d(0, -1px, 6px) scale3d(1.04, 1.04, 1) rotateX(0deg) rotateZ(-0.8deg);
   }
   100% {
     opacity: 1;
@@ -913,7 +928,7 @@ select {
 }
 
 .fx-seal-slam-3d {
-  animation: fxSealSlam3d 460ms cubic-bezier(0.18, 0.89, 0.32, 1.24) both;
+  animation: fxSealSlam3d 480ms cubic-bezier(0.18, 0.89, 0.32, 1.2) both;
   will-change: transform, opacity;
 }
 
@@ -1026,31 +1041,43 @@ select {
 @keyframes dustFloat3d {
   0% {
     opacity: 0;
-    transform: translate3d(0, 18px, 0) scale3d(0.7, 0.7, 1);
+    transform: translate3d(0, 18px, 0) scale3d(0.68, 0.68, 1) rotate(0deg);
   }
-  25% {
-    opacity: var(--dust-opacity, 0.55);
+  26% {
+    opacity: var(--dust-opacity, 0.45);
+    transform: translate3d(var(--dust-sway-a, 12px), -4px, 0) scale3d(0.96, 0.96, 1) rotate(22deg);
   }
-  75% {
-    opacity: var(--dust-opacity, 0.55);
+  64% {
+    opacity: var(--dust-opacity, 0.45);
+    transform: translate3d(var(--dust-sway-b, -10px), -32px, 0) scale3d(1.08, 1.08, 1) rotate(-18deg);
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--dust-drift-x, 22px), -54px, 0) scale3d(1.15, 1.15, 1);
+    transform: translate3d(var(--dust-drift-x, 18px), -60px, 0) scale3d(0.85, 0.85, 1) rotate(36deg);
   }
 }
 
 .ambient-dust-mote {
   position: absolute;
   border-radius: 50%;
-  background: radial-gradient(circle, #fffbeb 0%, #fde047 45%, rgba(217, 119, 6, 0) 100%);
+  background: radial-gradient(circle, #fffbeb 0%, #fde047 42%, rgba(217, 119, 6, 0) 100%);
   pointer-events: none;
-  animation: dustFloat3d var(--dust-dur, 7s) ease-in-out var(--dust-delay, 0s) infinite;
+  animation: dustFloat3d var(--dust-dur, 8s) ease-in-out var(--dust-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.ambient-dust-star {
+  position: absolute;
+  background: radial-gradient(circle, #fffdf0 0%, #fde047 52%, rgba(234, 179, 8, 0.08) 100%);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  pointer-events: none;
+  animation: dustFloat3d var(--dust-dur, 8s) ease-in-out var(--dust-delay, 0s) infinite;
   will-change: transform, opacity;
 }
 
 /* Reduced 3D Motion (Low-Power Mode) — crisp 120ms fades, zero dust/shake/gloss */
 [data-reduced-motion="true"] .ambient-dust-mote,
+[data-reduced-motion="true"] .ambient-dust-star,
 [data-reduced-motion="true"] .tile-gloss-sweep,
 [data-reduced-motion="true"] .tile-impact-ring {
   display: none !important;

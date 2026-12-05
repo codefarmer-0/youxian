@@ -137,12 +137,12 @@ export const ProfileModal: React.FC<{
           </div>
         </div>
 
-        {/* 4 Hand-Painted Character Portraits */}
+        {/* 6 Hand-Painted Character Portraits */}
         <div>
           <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
-            手绘国风角色立绘肖像
+            手绘国风角色立绘肖像（6款）
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 7 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
             {HAND_PAINTED_PORTRAITS.map((p) => {
               const active = avatar === p.id || (!avatar && p.id === 'portrait-player');
               return (
@@ -164,7 +164,7 @@ export const ProfileModal: React.FC<{
                     background: active ? 'rgba(180,115,22,0.36)' : 'rgba(0,0,0,0.3)',
                   }}
                 >
-                  <PlayerAvatar seed={p.id} name={p.title} size={36} />
+                  <PlayerAvatar seed={p.id} name={p.title} size={38} />
                   <span style={{ fontSize: 11, fontWeight: 800, color: '#fff6df' }}>{p.title}</span>
                   <span style={{ fontSize: 9.5, color: '#d7c094' }}>{p.tag}</span>
                 </button>
@@ -216,6 +216,12 @@ export const ProfileModal: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {TABLE_THEMES.map((t) => {
                 const active = themePrefs.tableTheme === t.id;
+                const thumbSrc =
+                  t.id === 'mahogany'
+                    ? './art/table_bg_rosewood.webp'
+                    : t.id === 'porcelain'
+                      ? './art/table_bg_porcelain.webp'
+                      : './art/table_bg_jade.webp';
                 return (
                   <button
                     key={t.id}
@@ -228,20 +234,24 @@ export const ProfileModal: React.FC<{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
-                      padding: '6px 8px',
+                      padding: '5px 8px',
                       borderRadius: 9,
                       border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.26)',
                       background: active ? 'rgba(180,115,22,0.3)' : 'rgba(0,0,0,0.28)',
                       textAlign: 'left',
                     }}
                   >
-                    <span
+                    <img
+                      src={thumbSrc}
+                      alt={t.name}
+                      draggable={false}
                       style={{
-                        width: 22,
-                        height: 22,
+                        width: 44,
+                        height: 28,
                         borderRadius: 6,
-                        background: t.swatch,
-                        border: '1px solid #f5cb5c',
+                        objectFit: 'cover',
+                        border: active ? '1.5px solid #fde047' : '1px solid rgba(245,203,92,0.72)',
+                        boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
                         flexShrink: 0,
                       }}
                     />
@@ -262,6 +272,8 @@ export const ProfileModal: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {CARD_BACKS.map((b) => {
                 const active = themePrefs.cardBack === b.id;
+                const backThumb =
+                  b.id === 'celadon' ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp';
                 return (
                   <button
                     key={b.id}
@@ -274,20 +286,24 @@ export const ProfileModal: React.FC<{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
-                      padding: '6px 8px',
+                      padding: '5px 8px',
                       borderRadius: 9,
                       border: active ? '1.5px solid #6ee7b7' : '1px solid rgba(230,182,71,0.26)',
                       background: active ? 'rgba(16,104,68,0.32)' : 'rgba(0,0,0,0.28)',
                       textAlign: 'left',
                     }}
                   >
-                    <span
+                    <img
+                      src={backThumb}
+                      alt={b.name}
+                      draggable={false}
                       style={{
                         width: 22,
-                        height: 22,
-                        borderRadius: 6,
-                        background: b.swatch,
-                        border: '1px solid #f5cb5c',
+                        height: 42,
+                        borderRadius: 4,
+                        objectFit: 'cover',
+                        border: active ? '1.5px solid #6ee7b7' : '1px solid #f5cb5c',
+                        boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
                         flexShrink: 0,
                       }}
                     />

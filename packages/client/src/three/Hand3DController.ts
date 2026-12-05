@@ -121,7 +121,7 @@ export class Hand3DController {
   private selectionAuraMesh!: THREE.Mesh;
   private selectionAuraMat!: THREE.MeshBasicMaterial;
 
-  private kanPlinthGeom!: THREE.BoxGeometry;
+  private kanPlinthGeom!: THREE.BufferGeometry;
   private kanPlinthMat!: THREE.MeshStandardMaterial;
   private badgeGeom!: THREE.PlaneGeometry;
 
@@ -213,14 +213,38 @@ export class Hand3DController {
   }
 
   private buildHelpers(): void {
-    // Protected Kan warm gold plinth bar
-    this.kanPlinthGeom = new THREE.BoxGeometry(1, 0.08, 0.24);
+    // Sculpted upturned carved rosewood-and-gold scroll cradle for protected Kan columns
+    const cradleShape = new THREE.Shape();
+    cradleShape.moveTo(-0.56, 0.088);
+    cradleShape.quadraticCurveTo(-0.54, -0.025, -0.44, -0.044);
+    cradleShape.lineTo(0.44, -0.044);
+    cradleShape.quadraticCurveTo(0.54, -0.025, 0.56, 0.088);
+    cradleShape.quadraticCurveTo(0.51, 0.095, 0.46, 0.032);
+    cradleShape.quadraticCurveTo(0.41, 0.008, 0.34, 0.010);
+    cradleShape.lineTo(-0.34, 0.010);
+    cradleShape.quadraticCurveTo(-0.41, 0.008, -0.46, 0.032);
+    cradleShape.quadraticCurveTo(-0.51, 0.095, -0.56, 0.088);
+    cradleShape.closePath();
+
+    const cradleDepth = 0.22;
+    const cradleGeom = new THREE.ExtrudeGeometry(cradleShape, {
+      depth: cradleDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.010,
+      bevelSegments: 3,
+      curveSegments: 8,
+      steps: 1,
+    });
+    cradleGeom.translate(0, 0, -cradleDepth / 2);
+    cradleGeom.computeVertexNormals();
+    this.kanPlinthGeom = cradleGeom;
     this.kanPlinthMat = new THREE.MeshStandardMaterial({
-      color: 0xf5cb5c,
-      emissive: 0x7c5008,
-      emissiveIntensity: 0.48,
-      roughness: 0.30,
-      metalness: 0.55,
+      color: 0x612711,
+      emissive: 0x4a2406,
+      emissiveIntensity: 0.42,
+      roughness: 0.34,
+      metalness: 0.28,
     });
     this.ownedGeometries.push(this.kanPlinthGeom);
     this.ownedMaterials.push(this.kanPlinthMat);
@@ -244,10 +268,11 @@ export class Hand3DController {
     this.insertPillarMesh.visible = false;
     this.helperGroup.add(this.insertPillarMesh);
 
-    // 3D Horizontal Golden Discard Guide Line (appears while dragging a playable tile)
-    const guideGeom = new THREE.PlaneGeometry(9.0, 0.036);
+    // Fading Golden Cloud-Arc Discard Ribbon (replaces hard flat yellow bar!)
+    const guideGeom = new THREE.PlaneGeometry(9.2, 0.52);
     this.discardGuideMat = new THREE.MeshBasicMaterial({
-      color: 0xfde047,
+      map: this.textures.discardRibbonTex,
+      color: 0xfff0a6,
       transparent: true,
       opacity: 0.0,
       blending: THREE.AdditiveBlending,
@@ -273,30 +298,44 @@ export class Hand3DController {
     this.dragShadowMesh.visible = false;
     this.helperGroup.add(this.dragShadowMesh);
 
-    // Unmistakable 3D Luminous Imperial-Gold Selection Frame + Soft Glow Aura (P0-3)
-    const fw = HAND_TILE_W + 0.10;
-    const fh = HAND_TILE_H + 0.10;
-    const iw = HAND_TILE_W - 0.015;
-    const ih = HAND_TILE_H - 0.015;
+    // Sculpted Rounded-Corner 3D Selection Frame (exact match to rounded jade tile silhouette!)
+    const fw = HAND_TILE_W + 0.095;
+    const fh = HAND_TILE_H + 0.095;
+    const fr = 0.098;
+    const iw = HAND_TILE_W - 0.012;
+    const ih = HAND_TILE_H - 0.012;
+    const ir = 0.068;
+
     const frameShape = new THREE.Shape();
-    frameShape.moveTo(-fw / 2, -fh / 2);
-    frameShape.lineTo(fw / 2, -fh / 2);
-    frameShape.lineTo(fw / 2, fh / 2);
-    frameShape.lineTo(-fw / 2, fh / 2);
+    frameShape.moveTo(-fw / 2 + fr, -fh / 2);
+    frameShape.lineTo(fw / 2 - fr, -fh / 2);
+    frameShape.quadraticCurveTo(fw / 2, -fh / 2, fw / 2, -fh / 2 + fr);
+    frameShape.lineTo(fw / 2, fh / 2 - fr);
+    frameShape.quadraticCurveTo(fw / 2, fh / 2, fw / 2 - fr, fh / 2);
+    frameShape.lineTo(-fw / 2 + fr, fh / 2);
+    frameShape.quadraticCurveTo(-fw / 2, fh / 2, -fw / 2, fh / 2 - fr);
+    frameShape.lineTo(-fw / 2, -fh / 2 + fr);
+    frameShape.quadraticCurveTo(-fw / 2, -fh / 2, -fw / 2 + fr, -fh / 2);
     frameShape.closePath();
+
     const hole = new THREE.Path();
-    hole.moveTo(-iw / 2, -ih / 2);
-    hole.lineTo(iw / 2, -ih / 2);
-    hole.lineTo(iw / 2, ih / 2);
-    hole.lineTo(-iw / 2, ih / 2);
+    hole.moveTo(-iw / 2 + ir, -ih / 2);
+    hole.lineTo(iw / 2 - ir, -ih / 2);
+    hole.quadraticCurveTo(iw / 2, -ih / 2, iw / 2, -ih / 2 + ir);
+    hole.lineTo(iw / 2, ih / 2 - ir);
+    hole.quadraticCurveTo(iw / 2, ih / 2, iw / 2 - ir, ih / 2);
+    hole.lineTo(-iw / 2 + ir, ih / 2);
+    hole.quadraticCurveTo(-iw / 2, ih / 2, -iw / 2, ih / 2 - ir);
+    hole.lineTo(-iw / 2, -ih / 2 + ir);
+    hole.quadraticCurveTo(-iw / 2, -ih / 2, -iw / 2 + ir, -ih / 2);
     hole.closePath();
     frameShape.holes.push(hole);
 
-    const selFrameGeom = new THREE.ShapeGeometry(frameShape);
+    const selFrameGeom = new THREE.ShapeGeometry(frameShape, 10);
     this.selectionFrameMat = new THREE.MeshBasicMaterial({
-      color: 0xffe85c,
+      color: 0xffe86b,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.94,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -307,11 +346,13 @@ export class Hand3DController {
     this.selectionFrameMesh.visible = false;
     this.badgeGroup.add(this.selectionFrameMesh);
 
-    const selAuraGeom = new THREE.PlaneGeometry(HAND_TILE_W + 0.28, HAND_TILE_H + 0.28);
+    // Feathered Rounded-Rect Radial Golden Glow Aura (zero solid rectangular yellow block!)
+    const selAuraGeom = new THREE.PlaneGeometry(HAND_TILE_W + 0.44, HAND_TILE_H + 0.48);
     this.selectionAuraMat = new THREE.MeshBasicMaterial({
-      color: 0xffd54f,
+      map: this.textures.handSelectionAuraTex,
+      color: 0xffdc66,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.56,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -1077,6 +1118,12 @@ export class Hand3DController {
       slot.mesh.rotation.copy(slot.curRot);
       slot.mesh.scale.copy(slot.curScale);
 
+      // Gentle breathing levitation & clearcoat sheen glint on the selected 3D hand tile
+      if (slot.isSelected && !draggedThisTile && !this.reducedMotion) {
+        slot.mesh.position.y += Math.sin(this.elapsedSec * 3.4) * 0.022 * this.layoutScale;
+        slot.mesh.rotation.y += Math.sin(this.elapsedSec * 2.2) * 0.032;
+      }
+
       // Apply column-coherent 3D cascade wave on deal / one-click sort (zero intra-column Z collision!)
       if (this.waveElapsed >= 0 && !draggedThisTile) {
         const delay = slot.colIdx * 0.030;
@@ -1129,7 +1176,7 @@ export class Hand3DController {
       );
       this.selectionAuraMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
       this.selectionAuraMesh.scale.setScalar(sxRatio * (1.0 + (pulse - 0.88) * 0.35));
-      this.selectionAuraMat.opacity = 0.28 + 0.18 * pulse;
+      this.selectionAuraMat.opacity = 0.44 + 0.24 * pulse;
     } else {
       this.selectionFrameMesh.visible = false;
       this.selectionAuraMesh.visible = false;

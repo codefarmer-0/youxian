@@ -16,6 +16,34 @@ import { APP_VERSION } from '../services/updater';
 import { AudioSettings, soundEngine } from '../utils/audio';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 
+const BronzeCornerClasps: React.FC<{ color?: string }> = ({ color = '#fff2b2' }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 100 40"
+    preserveAspectRatio="none"
+    style={{
+      position: 'absolute',
+      inset: 3,
+      width: 'calc(100% - 6px)',
+      height: 'calc(100% - 6px)',
+      pointerEvents: 'none',
+      opacity: 0.78,
+    }}
+  >
+    <path
+      d="M1 11 V1 H9 M99 11 V1 H91 M1 29 V39 H9 M99 29 V39 H91"
+      fill="none"
+      stroke={color}
+      strokeWidth="1.35"
+      vectorEffect="non-scaling-stroke"
+    />
+    <circle cx="4.5" cy="4.5" r="1.2" fill={color} />
+    <circle cx="95.5" cy="4.5" r="1.2" fill={color} />
+    <circle cx="4.5" cy="35.5" r="1.2" fill={color} />
+    <circle cx="95.5" cy="35.5" r="1.2" fill={color} />
+  </svg>
+);
+
 interface LoginScreenProps {
   loading: boolean;
   error: string | null;
@@ -214,7 +242,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            maxWidth: vp.isUltraShort ? 270 : 350,
+            maxWidth: vp.isUltraShort ? 300 : 460,
           }}
         >
           {/* Floating Fan of Jade Zipai Tiles + Glowing Auspicious Cloud Pedestal */}
@@ -253,28 +281,61 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
             <div style={{ marginTop: -12, position: 'relative', zIndex: 1 }}>
+              {/* Luminous Cloud-Qi Light Array Pedestal Aura */}
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  transform: 'translate(-50%, -46%)',
+                  width: vp.isUltraShort ? 185 : 240,
+                  height: vp.isUltraShort ? 36 : 46,
+                  borderRadius: '50%',
+                  background:
+                    'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.34) 0%, rgba(234, 150, 28, 0.16) 46%, transparent 76%)',
+                  border: '1px solid rgba(253, 224, 71, 0.24)',
+                  pointerEvents: 'none',
+                }}
+              />
               <CloudPedestalHaloSVG width={vp.isUltraShort ? 165 : 210} />
             </div>
           </div>
 
-          {/* Embossed Imperial Calligraphy Title */}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {/* Embossed Imperial Gilded Calligraphy Brand Plaque */}
+          <div
+            style={{
+              position: 'relative',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 9,
+              padding: vp.isUltraShort ? '4px 16px 5px 12px' : '6px 20px 7px 14px',
+              borderRadius: 14,
+              background:
+                'linear-gradient(180deg, rgba(56, 20, 10, 0.74) 0%, rgba(24, 9, 5, 0.84) 100%)',
+              border: '1.5px solid rgba(245, 203, 92, 0.68)',
+              boxShadow:
+                '0 8px 24px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 245, 200, 0.35), 0 0 24px rgba(245, 190, 68, 0.22)',
+              backdropFilter: 'blur(4px)',
+            }}
+          >
+            <BronzeCornerClasps color="#fde68a" />
             <span
               style={{
-                width: 26,
-                height: 26,
+                width: vp.isUltraShort ? 26 : 30,
+                height: vp.isUltraShort ? 26 : 30,
                 borderRadius: 6,
                 background: 'linear-gradient(180deg, #dc2626, #7f1010)',
                 border: '1.5px solid #fef08a',
                 color: '#fff6d6',
                 fontFamily: 'var(--font-serif)',
-                fontSize: 15,
+                fontSize: vp.isUltraShort ? 15 : 17,
                 fontWeight: 900,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
-                transform: 'rotate(-6deg)',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.65), inset 0 0 0 1.5px rgba(254,240,138,0.45)',
+                transform: 'rotate(-5deg)',
               }}
             >
               湘
@@ -284,11 +345,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               style={{
                 margin: 0,
                 fontFamily: 'var(--font-serif)',
-                fontSize: vp.isUltraShort ? 28 : 'clamp(30px, 4.8vw, 46px)',
+                fontSize: vp.isUltraShort ? 24 : 'clamp(24px, 3.2vw, 38px)',
                 fontWeight: 900,
-                letterSpacing: 3.5,
-                lineHeight: 1.08,
-                filter: 'drop-shadow(0 3px 0 rgba(58, 18, 5, 0.92)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.92))',
+                letterSpacing: vp.isUltraShort ? 2 : 3,
+                lineHeight: 1.12,
+                whiteSpace: 'nowrap',
+                filter:
+                  'drop-shadow(0 3px 0 rgba(58, 18, 5, 0.94)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.92))',
               }}
             >
               湘韵·攸县碰胡
@@ -442,6 +505,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={handleGuestStart}
                 className="game-plaque-btn animate-pulse-gold"
                 style={{
+                  position: 'relative',
                   height: vp.isUltraShort ? 46 : 54,
                   background: 'linear-gradient(180deg, #fae89e 0%, #e5ae32 52%, #ab6a0a 100%)',
                   border: '1.5px solid #f7dc88',
@@ -453,6 +517,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   justifyContent: 'center',
                 }}
               >
+                <BronzeCornerClasps color="#6b3406" />
                 <span
                   style={{
                     fontFamily: 'var(--font-serif)',
@@ -539,6 +604,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }}
                 className="game-plaque-btn animate-pulse-gold"
                 style={{
+                  position: 'relative',
                   height: vp.isUltraShort ? 46 : 54,
                   background: 'linear-gradient(180deg, #22a86e 0%, #116c44 54%, #063d28 100%)',
                   border: '1.5px solid #d4b86a',
@@ -550,6 +616,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   justifyContent: 'center',
                 }}
               >
+                <BronzeCornerClasps color="#fef08a" />
                 <span
                   style={{
                     fontFamily: 'var(--font-serif)',

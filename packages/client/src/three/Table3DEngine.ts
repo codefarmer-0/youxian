@@ -39,14 +39,14 @@ const FELT_D = 9.2;
 const RAIL_W = 0.85;
 const RAIL_H = 0.38;
 
-// Low authentic 2-column Hunan deck stack (max 12 cards per column, total height <= 0.80)
+// Low authentic 2-column Hunan deck stack (DECK_TILE_SCALE_Y=0.58 eliminates side-stripe moire)
 const DECK_COL_LEFT_X = -1.48;
 const DECK_COL_RIGHT_X = -0.82;
 const DECK_Z = 0.08;
 const DECK_MAX_PER_COL = 12;
 const DECK_TILE_SCALE_XZ = 0.88;
-const DECK_TILE_SCALE_Y = 0.44;
-const DECK_STEP_Y = 0.062;
+const DECK_TILE_SCALE_Y = 0.58;
+const DECK_STEP_Y = 0.068;
 
 // Centered 3D hero spotlight anchor (clear of top avatar & bottom 3D hand)
 const SPOTLIGHT_POS = new THREE.Vector3(0.95, 0.24, 0.10);
@@ -76,6 +76,229 @@ function easeOutCubic(t: number): number {
 function easeInOutQuad(t: number): number {
   const x = Math.max(0, Math.min(1, t));
   return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+}
+
+/** Merges multiple BufferGeometries cleanly into 1 non-indexed BufferGeometry (1 DrawCall) */
+function mergeSimpleGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const list = inputs.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  for (const g of list) {
+    const p = g.getAttribute('position');
+    if (p) totalVerts += p.count;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+
+  let offset = 0;
+  for (const g of list) {
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const norm = g.getAttribute('normal') as THREE.BufferAttribute;
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    const count = pos.count;
+    for (let i = 0; i < count; i++) {
+      const i3 = (offset + i) * 3;
+      const i2 = (offset + i) * 2;
+      positions[i3] = pos.getX(i);
+      positions[i3 + 1] = pos.getY(i);
+      positions[i3 + 2] = pos.getZ(i);
+      normals[i3] = norm.getX(i);
+      normals[i3 + 1] = norm.getY(i);
+      normals[i3 + 2] = norm.getZ(i);
+      if (uv) {
+        uvs[i2] = uv.getX(i);
+        uvs[i2 + 1] = uv.getY(i);
+      }
+    }
+    offset += count;
+  }
+
+  for (let i = 0; i < inputs.length; i++) {
+    if (list[i] !== inputs[i]) list[i].dispose();
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/**
+ * Builds a single 45-degree mitered Ming-dynasty "Bingpanyan" (冰盘沿) curved rosewood table rail
+ * sweeping cleanly around all 4 sides of the recessed felt (1 Mesh = 1 DrawCall, zero corner overlap!).
+ */
+function createCarvedTableRailsGeometry(feltW: number, feltD: number, railW: number): THREE.BufferGeometry {
+  const hx = feltW / 2;
+  const hz = feltD / 2;
+
+  // 13-point sculpted Ming ice-tray molding profile: [outwardOffset, y]
+  const profile: [number, number][] = [
+    [0.0, -0.12],
+    [0.0, 0.015],
+    [0.028, 0.095],
+    [0.078, 0.195],
+    [0.145, 0.248],
+    [0.255, 0.272],
+    [0.425, 0.280],
+    [0.595, 0.272],
+    [0.715, 0.246],
+    [0.795, 0.192],
+    [0.842, 0.105],
+    [railW, -0.01],
+    [railW - 0.025, -0.12],
+  ];
+
+  // Cumulative arc-length V parameterization across profile so key-fret relief centers cleanly on top crown
+  const vCoords: number[] = [0];
+  let totalArc = 0;
+  for (let j = 1; j < profile.length; j++) {
+    totalArc += Math.hypot(profile[j][0] - profile[j - 1][0], profile[j][1] - profile[j - 1][1]);
+    vCoords.push(totalArc);
+  }
+  for (let j = 0; j < vCoords.length; j++) {
+    vCoords[j] /= Math.max(0.001, totalArc);
+  }
+
+  // 4 corners clockwise viewed from +Y: NW, NE, SE, SW
+  const cornerSigns: [number, number][] = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  const sideLengths = [feltW + railW, feltD + railW, feltW + railW, feltD + railW];
+
+  const posArr: number[] = [];
+  const uvArr: number[] = [];
+
+  for (let side = 0; side < 4; side++) {
+    const [sx0, sz0] = cornerSigns[side];
+    const [sx1, sz1] = cornerSigns[(side + 1) % 4];
+    const uMax = sideLengths[side] / 2.6;
+
+    for (let j = 0; j < profile.length - 1; j++) {
+      const [d0, y0] = profile[j];
+      const [d1, y1] = profile[j + 1];
+      const v0 = vCoords[j];
+      const v1 = vCoords[j + 1];
+
+      const ax = sx0 * (hx + d0);
+      const az = sz0 * (hz + d0);
+      const bx = sx1 * (hx + d0);
+      const bz = sz1 * (hz + d0);
+      const cx = sx1 * (hx + d1);
+      const cz = sz1 * (hz + d1);
+      const dx = sx0 * (hx + d1);
+      const dz = sz0 * (hz + d1);
+
+      // Triangle 1: A -> B -> C (outward CCW normal)
+      posArr.push(ax, y0, az, bx, y0, bz, cx, y1, cz);
+      uvArr.push(0, v0, uMax, v0, uMax, v1);
+
+      // Triangle 2: A -> C -> D (outward CCW normal)
+      posArr.push(ax, y0, az, cx, y1, cz, dx, y1, dz);
+      uvArr.push(0, v0, uMax, v1, 0, v1);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+  geom.computeVertexNormals();
+  geom.computeBoundingBox();
+  geom.computeBoundingSphere();
+  return geom;
+}
+
+/**
+ * Builds a sculpted Chinese Ruyi-Cloud ("如意云头") antique bronze corner mount
+ * merged with 3 hemispherical domed bronze rivet studs ("铜泡钉") into 1 BufferGeometry
+ * (4 corners rendered via 1 InstancedMesh = 1 DrawCall!).
+ * Local frame: (0, 0) = outer corner apex, arms extend along +X and +Z.
+ */
+function createRuyiBronzeCornerGeometry(): THREE.BufferGeometry {
+  // Construct 2D silhouette in (u in [0..1.34], v in [-1.34..0]) so rotateX(-PI/2) maps to (+X, +Z)
+  // Stays strictly within the curved Ming rail crown (d in [0.12..0.72]) with zero overhang over felt!
+  const s = new THREE.Shape();
+  s.moveTo(0.08, 0.0);
+  // Outer +X rail shoulder to sculpted bulbous Ruyi cloud-head tip
+  s.lineTo(1.08, 0.0);
+  s.bezierCurveTo(1.26, -0.02, 1.34, -0.13, 1.30, -0.26);
+  s.bezierCurveTo(1.26, -0.36, 1.12, -0.38, 1.00, -0.30);
+  // Inner waist along +X arm curving into central Ruyi lotus-cloud crest (stays on mitered corner wood!)
+  s.quadraticCurveTo(0.82, -0.26, 0.62, -0.30);
+  s.bezierCurveTo(0.68, -0.46, 0.62, -0.64, 0.48, -0.62);
+  s.bezierCurveTo(0.42, -0.60, 0.34, -0.52, 0.30, -0.62);
+  // Inner waist along +Z arm down to second sculpted Ruyi cloud-head tip
+  s.quadraticCurveTo(0.26, -0.82, 0.30, -1.00);
+  s.bezierCurveTo(0.38, -1.12, 0.36, -1.26, 0.26, -1.30);
+  s.bezierCurveTo(0.13, -1.34, 0.02, -1.26, 0.0, -1.08);
+  // Outer +Z rail shoulder back to gently rounded outer corner apex
+  s.lineTo(0.0, -0.08);
+  s.quadraticCurveTo(0.0, 0.0, 0.08, 0.0);
+  s.closePath();
+
+  const body = new THREE.ExtrudeGeometry(s, {
+    depth: 0.068,
+    bevelEnabled: true,
+    bevelThickness: 0.016,
+    bevelSize: 0.014,
+    bevelSegments: 3,
+    curveSegments: 8,
+    steps: 1,
+  });
+  body.rotateX(-Math.PI / 2);
+
+  // Normalize UVs onto [0..1] for brushed bronze + oxidized patina roughness mapping
+  const bPos = body.getAttribute('position') as THREE.BufferAttribute;
+  const bUv = body.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < bPos.count; i++) {
+    bUv.setXY(i, bPos.getX(i) / 1.35, bPos.getZ(i) / 1.35);
+  }
+  bUv.needsUpdate = true;
+
+  // 3 sculpted domed bronze rivet studs ("圆顶铜泡钉") merged directly into the corner bracket
+  const studTopY = 0.082;
+  const studPositions: [number, number, number][] = [
+    [0.24, studTopY, 0.24],
+    [1.06, studTopY, 0.19],
+    [0.19, studTopY, 1.06],
+  ];
+  const parts: THREE.BufferGeometry[] = [body];
+  for (const [sx, sy, sz] of studPositions) {
+    const dome = new THREE.SphereGeometry(0.060, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    dome.scale(1, 0.72, 1);
+    dome.translate(sx, sy, sz);
+    parts.push(dome);
+  }
+
+  const merged = mergeSimpleGeometries(parts);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+/** Merges the 4 thin inlaid antique bronze inner border fillets into 1 BufferGeometry (1 DrawCall) */
+function createInnerBronzeFilletGeometry(feltW: number, feltD: number): THREE.BufferGeometry {
+  const h = 0.045;
+  const t = 0.055;
+  const specs: [number, number, number, number, number, number][] = [
+    [feltW + 0.06, h, t, 0, h * 0.5, -feltD / 2 - 0.01],
+    [feltW + 0.06, h, t, 0, h * 0.5, feltD / 2 + 0.01],
+    [t, h, feltD + 0.06, -feltW / 2 - 0.01, h * 0.5, 0],
+    [t, h, feltD + 0.06, feltW / 2 + 0.01, h * 0.5, 0],
+  ];
+  const boxes = specs.map(([w, bh, d, x, y, z]) => {
+    const g = new THREE.BoxGeometry(w, bh, d);
+    g.translate(x, y, z);
+    return g;
+  });
+  const merged = mergeSimpleGeometries(boxes);
+  for (const b of boxes) b.dispose();
+  return merged;
 }
 
 interface SpotlightAnim {
@@ -186,9 +409,9 @@ export class Table3DEngine {
   private readonly ownedInstancedMeshes: THREE.InstancedMesh[] = [];
 
   private feltMesh!: THREE.Mesh;
-  private railInstanced!: THREE.InstancedMesh;
-  private bronzeInstanced!: THREE.InstancedMesh;
-  private studsInstanced!: THREE.InstancedMesh;
+  private railMesh!: THREE.Mesh;
+  private bronzeFilletMesh!: THREE.Mesh;
+  private bronzeCornersInstanced!: THREE.InstancedMesh;
   private turnGlowEntries: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
   private deckBaseRing!: THREE.Mesh;
   private deckBaseRingMat!: THREE.MeshBasicMaterial;
@@ -349,7 +572,7 @@ export class Table3DEngine {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = this.effectiveQuality !== 'low';
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.autoClear = false; // Supports independent foreground Hand3D depth-cleared pass
 
     const dom = renderer.domElement;
@@ -512,117 +735,51 @@ export class Table3DEngine {
     apron.position.y = -0.28;
     this.scene.add(apron);
 
-    // Batch all 8 carved mahogany rail & bevel-crown segments into 1 InstancedMesh
-    const outerW = FELT_W + RAIL_W * 2;
-    const outerD = FELT_D + RAIL_W * 2;
-    const railTransforms: { w: number; h: number; d: number; x: number; y: number; z: number }[] = [];
-    const pushRail = (w: number, d: number, x: number, z: number) => {
-      railTransforms.push({ w, h: RAIL_H, d, x, y: RAIL_H * 0.5 - 0.12, z });
-      railTransforms.push({
-        w: Math.max(0.2, w - 0.14),
-        h: 0.07,
-        d: Math.max(0.2, d - 0.14),
-        x,
-        y: RAIL_H - 0.11,
-        z,
-      });
-    };
-    pushRail(outerW, RAIL_W, 0, -(FELT_D / 2 + RAIL_W / 2));
-    pushRail(outerW, RAIL_W, 0, FELT_D / 2 + RAIL_W / 2);
-    pushRail(RAIL_W, FELT_D, -(FELT_W / 2 + RAIL_W / 2), 0);
-    pushRail(RAIL_W, FELT_D, FELT_W / 2 + RAIL_W / 2, 0);
+    // Sculpted Ming-style Ice-Tray curved carved rosewood rails (merged 1 Mesh = 1 DrawCall!)
+    const railGeom = createCarvedTableRailsGeometry(FELT_W, FELT_D, RAIL_W);
+    this.ownedGeometries.push(railGeom);
+    this.railMesh = new THREE.Mesh(railGeom, this.textures.mahoganyMaterial);
+    this.railMesh.castShadow = true;
+    this.railMesh.receiveShadow = true;
+    this.scene.add(this.railMesh);
 
-    this.railInstanced = new THREE.InstancedMesh(
-      unitBox,
-      this.textures.mahoganyMaterial,
-      railTransforms.length,
-    );
-    this.railInstanced.castShadow = true;
-    this.railInstanced.receiveShadow = true;
-    railTransforms.forEach((rt, idx) => {
-      this.dummyObj.position.set(rt.x, rt.y, rt.z);
-      this.dummyObj.rotation.set(0, 0, 0);
-      this.dummyObj.scale.set(rt.w, rt.h, rt.d);
-      this.dummyObj.updateMatrix();
-      this.railInstanced.setMatrixAt(idx, this.dummyObj.matrix);
-    });
-    this.railInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(this.railInstanced);
-    this.scene.add(this.railInstanced);
+    // Merged inlaid antique bronze inner border fillet (1 Mesh = 1 DrawCall!)
+    const filletGeom = createInnerBronzeFilletGeometry(FELT_W, FELT_D);
+    this.ownedGeometries.push(filletGeom);
+    this.bronzeFilletMesh = new THREE.Mesh(filletGeom, this.textures.bronzeMaterial);
+    this.bronzeFilletMesh.receiveShadow = true;
+    this.scene.add(this.bronzeFilletMesh);
 
-    // Batch all 4 inlaid fillets + 8 antique bronze L-corner arms into 1 InstancedMesh
-    const bronzeBoxes: { w: number; h: number; d: number; x: number; y: number; z: number }[] = [];
-    const filletH = 0.045;
-    const filletThick = 0.055;
-    bronzeBoxes.push(
-      { w: FELT_W + 0.06, h: filletH, d: filletThick, x: 0, y: filletH * 0.5, z: -FELT_D / 2 - 0.01 },
-      { w: FELT_W + 0.06, h: filletH, d: filletThick, x: 0, y: filletH * 0.5, z: FELT_D / 2 + 0.01 },
-      { w: filletThick, h: filletH, d: FELT_D + 0.06, x: -FELT_W / 2 - 0.01, y: filletH * 0.5, z: 0 },
-      { w: filletThick, h: filletH, d: FELT_D + 0.06, x: FELT_W / 2 + 0.01, y: filletH * 0.5, z: 0 },
-    );
-
-    const cornerArmLen = 1.18;
-    const cornerArmThick = 0.28;
-    const cornerH = 0.085;
-    const cornerY = RAIL_H - 0.075;
-    const cx = outerW / 2 - 0.14;
-    const cz = outerD / 2 - 0.14;
-    const corners: [number, number][] = [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ];
-    for (const [sx, sz] of corners) {
-      bronzeBoxes.push({
-        w: cornerArmLen,
-        h: cornerH,
-        d: cornerArmThick,
-        x: sx * (cx - cornerArmLen / 2 + cornerArmThick / 2),
-        y: cornerY,
-        z: sz * cz,
-      });
-      bronzeBoxes.push({
-        w: cornerArmThick,
-        h: cornerH,
-        d: cornerArmLen,
-        x: sx * cx,
-        y: cornerY,
-        z: sz * (cz - cornerArmLen / 2 + cornerArmThick / 2),
-      });
-    }
-
-    this.bronzeInstanced = new THREE.InstancedMesh(
-      unitBox,
+    // Sculpted Chinese Ruyi-Cloud ("如意云头") antique bronze corner mounts + 3 domed studs (1 InstancedMesh = 1 DrawCall!)
+    const ruyiCornerGeom = createRuyiBronzeCornerGeometry();
+    this.ownedGeometries.push(ruyiCornerGeom);
+    this.bronzeCornersInstanced = new THREE.InstancedMesh(
+      ruyiCornerGeom,
       this.textures.bronzeMaterial,
-      bronzeBoxes.length,
+      4,
     );
-    this.bronzeInstanced.receiveShadow = true;
-    bronzeBoxes.forEach((b, idx) => {
-      this.dummyObj.position.set(b.x, b.y, b.z);
-      this.dummyObj.rotation.set(0, 0, 0);
-      this.dummyObj.scale.set(b.w, b.h, b.d);
-      this.dummyObj.updateMatrix();
-      this.bronzeInstanced.setMatrixAt(idx, this.dummyObj.matrix);
-    });
-    this.bronzeInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(this.bronzeInstanced);
-    this.scene.add(this.bronzeInstanced);
+    this.bronzeCornersInstanced.receiveShadow = true;
 
-    // Batch 4 bronze corner rivet studs into 1 InstancedMesh
-    const studGeom = new THREE.CylinderGeometry(0.055, 0.065, 0.04, 10);
-    this.ownedGeometries.push(studGeom);
-    this.studsInstanced = new THREE.InstancedMesh(studGeom, this.textures.bronzeMaterial, 4);
-    corners.forEach(([sx, sz], idx) => {
-      this.dummyObj.position.set(sx * (cx - 0.08), cornerY + cornerH * 0.55, sz * (cz - 0.08));
-      this.dummyObj.rotation.set(0, 0, 0);
+    const outerHalfW = FELT_W / 2 + 0.73;
+    const outerHalfD = FELT_D / 2 + 0.73;
+    const cornerTopY = 0.214;
+    const cornerTransforms: { x: number; z: number; rotY: number }[] = [
+      { x: -outerHalfW, z: -outerHalfD, rotY: 0 }, // NW
+      { x: outerHalfW, z: -outerHalfD, rotY: -Math.PI / 2 }, // NE
+      { x: outerHalfW, z: outerHalfD, rotY: Math.PI }, // SE
+      { x: -outerHalfW, z: outerHalfD, rotY: Math.PI / 2 }, // SW
+    ];
+    cornerTransforms.forEach((ct, idx) => {
+      this.dummyObj.position.set(ct.x, cornerTopY, ct.z);
+      this.dummyObj.rotation.order = 'YXZ';
+      this.dummyObj.rotation.set(0, ct.rotY, 0);
       this.dummyObj.scale.set(1, 1, 1);
       this.dummyObj.updateMatrix();
-      this.studsInstanced.setMatrixAt(idx, this.dummyObj.matrix);
+      this.bronzeCornersInstanced.setMatrixAt(idx, this.dummyObj.matrix);
     });
-    this.studsInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(this.studsInstanced);
-    this.scene.add(this.studsInstanced);
+    this.bronzeCornersInstanced.instanceMatrix.needsUpdate = true;
+    this.ownedInstancedMeshes.push(this.bronzeCornersInstanced);
+    this.scene.add(this.bronzeCornersInstanced);
 
     // 4 subtle active-turn golden glow bars (only 1 visible at a time -> 1 drawCall)
     const glowConfigs: { w: number; d: number; x: number; z: number }[] = [
@@ -778,11 +935,13 @@ export class Table3DEngine {
   }
 
   private buildVfxPools(): void {
-    const ringGeom = new THREE.RingGeometry(0.90, 1.0, 48);
-    this.ownedGeometries.push(ringGeom);
+    // Soft water-ink golden ripple gradient planes (replaces hard-edged RingGeometry!)
+    const rippleGeom = new THREE.PlaneGeometry(2.3, 2.3);
+    this.ownedGeometries.push(rippleGeom);
     for (let i = 0; i < 6; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xffe082,
+        map: this.textures.inkShockwaveTex,
+        color: 0xffe494,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -790,7 +949,7 @@ export class Table3DEngine {
         depthWrite: false,
       });
       this.ownedMaterials.push(mat);
-      const mesh = new THREE.Mesh(ringGeom, mat);
+      const mesh = new THREE.Mesh(rippleGeom, mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
       this.fxGroup.add(mesh);
@@ -799,8 +958,8 @@ export class Table3DEngine {
         mat,
         active: false,
         elapsed: 0,
-        duration: 0.38,
-        maxScale: 2.1,
+        duration: 0.44,
+        maxScale: 2.0,
       });
     }
 
@@ -988,9 +1147,9 @@ export class Table3DEngine {
 
     // Re-bind updated materials on table & instanced meshes
     this.feltMesh.material = this.textures.getFeltMaterial(this.tableTheme);
-    this.railInstanced.material = this.textures.mahoganyMaterial;
-    this.bronzeInstanced.material = this.textures.bronzeMaterial;
-    this.studsInstanced.material = this.textures.bronzeMaterial;
+    this.railMesh.material = this.textures.mahoganyMaterial;
+    this.bronzeFilletMesh.material = this.textures.bronzeMaterial;
+    this.bronzeCornersInstanced.material = this.textures.bronzeMaterial;
 
     const backMats = this.textures.getBackOnlyMaterials(this.tileBack);
     this.backShadowInstanced.material = backMats;
@@ -1965,10 +2124,11 @@ export class Table3DEngine {
     this.camera.position.copy(this.curCamPos);
     if (this.shakeTimeLeft > 0 && !this.reducedMotion) {
       this.shakeTimeLeft = Math.max(0, this.shakeTimeLeft - dt);
-      const decay = this.shakeTimeLeft / this.shakeDuration;
-      const freq = t * 52;
-      this.camera.position.x += Math.sin(freq) * this.shakeAmplitude * decay;
-      this.camera.position.y += Math.cos(freq * 1.3) * this.shakeAmplitude * 0.7 * decay;
+      // Heavy carved rosewood table damped thud (low-frequency vertical impact + damped sway)
+      const tShake = Math.max(0, this.shakeDuration - this.shakeTimeLeft);
+      const env = Math.exp(-6.0 * tShake);
+      this.camera.position.y -= env * Math.sin(26.0 * tShake) * this.shakeAmplitude * 1.15;
+      this.camera.position.x += env * Math.cos(19.0 * tShake) * this.shakeAmplitude * 0.42;
     }
     this.camera.lookAt(this.curCamLook);
 
@@ -2071,9 +2231,21 @@ export class Table3DEngine {
         const raw = Math.min(1, a.elapsed / a.duration);
         const p = easeOutCubic(raw);
         if (!a.mesh.visible) continue;
+        // Tactile jade-on-felt landing micro-bounce in final 18% of settle trajectory
+        let yPos: number;
+        if (raw <= 0.82) {
+          const flightT = raw / 0.82;
+          const flightP = easeOutCubic(flightT);
+          yPos =
+            THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, flightP) +
+            Math.sin(flightT * Math.PI) * 0.48;
+        } else {
+          const bounceT = (raw - 0.82) / 0.18;
+          yPos = a.endPos.y + Math.sin(bounceT * Math.PI) * 0.06;
+        }
         a.mesh.position.set(
           THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, p),
-          THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, p) + Math.sin(raw * Math.PI) * 0.48,
+          yPos,
           THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, p),
         );
         a.mesh.rotation.set(
@@ -2117,9 +2289,9 @@ export class Table3DEngine {
         continue;
       }
       const p = easeOutCubic(raw);
-      const s = 0.55 + p * (ring.maxScale - 0.55);
+      const s = 0.48 + p * (ring.maxScale - 0.48);
       ring.mesh.scale.set(s, s, 1);
-      ring.mat.opacity = (1 - raw) * (1 - raw) * 0.44;
+      ring.mat.opacity = (1 - raw) * (1 - raw) * 0.56;
     }
 
     // 9. Batched spinning 3D luminous gold coins

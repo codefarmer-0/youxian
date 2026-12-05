@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { RoundSettlementVM } from '../types/viewModel';
 import { PlayerAvatar } from './Avatars';
 import { CrownIcon } from './GuofengIcons';
@@ -15,16 +15,19 @@ interface Particle3D {
   rotYSpeed: number;
   rotZ: number;
   rotZSpeed: number;
+  swayPhase: number;
+  swayAmp: number;
   alpha: number;
   color: string;
 }
 
 /**
- * Epic 1.45s Full-Screen 3D Hu Celebration Overlay:
- * - Layer 1: Dark vignette + counter-rotating gilded imperial light rays
- * - Layer 2: 60fps HTML5 Canvas 3D tumbling gold coins + silk petals + sparks (~55 particles, zero leak)
- * - Layer 3: 3D perspective slamming jade/crimson 「胡」 seal plaque + sweeping Hu pattern scroll + winner portrait
- * Tap anywhere to skip immediately into SettlementModal. Never renders on draw.
+ * Epic 1.5s Full-Screen 3D Hu Celebration Overlay (v2.1.0 Sculpted Imperial Edition):
+ * - High-transparency crimson aura scrim letting WebGL 3D Twin Golden Dragons shine through!
+ * - Dual soft-feathered warm golden breathing halos (zero mechanical conic windmill rays)
+ * - 60fps Canvas: glinting ancient square-hole gold coins + Bezier peach petals + diamond star sparks
+ * - Hand-painted transparent `hu_victory_crest.webp` 3D slamming seal + gilded calligraphy 「胡」
+ * - Silky 260ms fade-out into SettlementModal (tap anywhere to fade out immediately)
  */
 export const WinCelebration3D: React.FC<{
   result: RoundSettlementVM;
@@ -33,8 +36,12 @@ export const WinCelebration3D: React.FC<{
 }> = ({ result, mySeat, onComplete }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const completedRef = useRef(false);
+  const exitingRef = useRef(false);
+  const exitTimerRef = useRef<number | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+
+  const [isExiting, setIsExiting] = useState(false);
 
   const isMeWin = result.winnerSeat === mySeat;
   const winnerPlayer = result.playerDeltas.find((p) => p.seatIndex === result.winnerSeat);
@@ -49,9 +56,31 @@ export const WinCelebration3D: React.FC<{
     onCompleteRef.current();
   };
 
+  const triggerGracefulExit = (immediate = false) => {
+    if (completedRef.current) return;
+    if (immediate) {
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+      if (!exitingRef.current) {
+        exitingRef.current = true;
+        setIsExiting(true);
+        exitTimerRef.current = window.setTimeout(finishOnce, 220);
+      } else {
+        finishOnce();
+      }
+      return;
+    }
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setIsExiting(true);
+    exitTimerRef.current = window.setTimeout(finishOnce, 260);
+  };
+
   useEffect(() => {
-    const timer = window.setTimeout(finishOnce, 1450);
-    return () => window.clearTimeout(timer);
+    const startExitTimer = window.setTimeout(() => triggerGracefulExit(false), 1240);
+    return () => {
+      window.clearTimeout(startExitTimer);
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -68,37 +97,46 @@ export const WinCelebration3D: React.FC<{
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const cx = width * 0.5;
-    const cy = height * 0.44;
+    const cy = height * 0.42;
     const particles: Particle3D[] = [];
-    const total = 56;
+    const total = 54;
 
     for (let i = 0; i < total; i++) {
-      const kind: Particle3D['kind'] = i < 24 ? 'coin' : i < 42 ? 'petal' : 'spark';
-      const angle = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.45;
+      const kind: Particle3D['kind'] = i < 20 ? 'coin' : i < 40 ? 'petal' : 'spark';
+      const angle = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.42;
       const speed =
         kind === 'coin'
-          ? 2.8 + Math.random() * 5.2
+          ? 2.6 + Math.random() * 4.8
           : kind === 'petal'
-            ? 1.8 + Math.random() * 4.2
-            : 3.2 + Math.random() * 6.0;
+            ? 1.7 + Math.random() * 3.8
+            : 2.8 + Math.random() * 5.2;
       particles.push({
         kind,
-        x: cx + (Math.random() - 0.5) * 34,
-        y: cy + (Math.random() - 0.5) * 24,
+        x: cx + (Math.random() - 0.5) * 44,
+        y: cy + (Math.random() - 0.5) * 28,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - (kind === 'coin' ? 3.2 : 2.1),
-        gravity: kind === 'coin' ? 0.14 : kind === 'petal' ? 0.055 : 0.03,
-        size: kind === 'coin' ? 8 + Math.random() * 5 : kind === 'petal' ? 6 + Math.random() * 5 : 2.5 + Math.random() * 3,
+        vy: Math.sin(angle) * speed - (kind === 'coin' ? 3.1 : 1.9),
+        gravity: kind === 'coin' ? 0.135 : kind === 'petal' ? 0.042 : 0.025,
+        size:
+          kind === 'coin'
+            ? 8.5 + Math.random() * 4.8
+            : kind === 'petal'
+              ? 7 + Math.random() * 4.5
+              : 3.2 + Math.random() * 3.2,
         rotY: Math.random() * Math.PI * 2,
-        rotYSpeed: (Math.random() > 0.5 ? 1 : -1) * (0.14 + Math.random() * 0.18),
+        rotYSpeed: (Math.random() > 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.16),
         rotZ: Math.random() * Math.PI * 2,
-        rotZSpeed: (Math.random() - 0.5) * 0.14,
+        rotZSpeed: (Math.random() - 0.5) * 0.11,
+        swayPhase: Math.random() * Math.PI * 2,
+        swayAmp: kind === 'petal' ? 0.65 + Math.random() * 0.7 : 0,
         alpha: 1,
         color:
           kind === 'petal'
-            ? i % 2 === 0
-              ? '#ef4444'
-              : '#fb7185'
+            ? i % 3 === 0
+              ? '#fda4af'
+              : i % 3 === 1
+                ? '#fb7185'
+                : '#f43f5e'
             : i % 2 === 0
               ? '#fde047'
               : '#fffbeb',
@@ -110,14 +148,15 @@ export const WinCelebration3D: React.FC<{
 
     const drawFrame = (now: number) => {
       const elapsed = now - startAt;
-      const fade = elapsed > 1050 ? Math.max(0, 1 - (elapsed - 1050) / 400) : 1;
+      const fade = elapsed > 1120 ? Math.max(0, 1 - (elapsed - 1120) / 380) : 1;
       ctx.clearRect(0, 0, width, height);
 
       for (const p of particles) {
-        p.x += p.vx;
+        p.swayPhase += 0.08;
+        p.x += p.vx + (p.swayAmp ? Math.sin(p.swayPhase) * p.swayAmp : 0);
         p.y += p.vy;
         p.vy += p.gravity;
-        p.vx *= 0.992;
+        p.vx *= 0.991;
         p.rotY += p.rotYSpeed;
         p.rotZ += p.rotZSpeed;
 
@@ -131,37 +170,78 @@ export const WinCelebration3D: React.FC<{
 
         if (p.kind === 'coin') {
           const cosY = Math.cos(p.rotY);
-          const scaleX = Math.max(0.14, Math.abs(cosY));
+          const scaleX = Math.max(0.15, Math.abs(cosY));
           ctx.scale(scaleX, 1);
           const bright = cosY >= 0;
+          const r = p.size;
+
+          // Warm metallic radial coin body
+          const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+          grad.addColorStop(0, bright ? '#fffbeb' : '#fde047');
+          grad.addColorStop(0.55, bright ? '#f5b82e' : '#b4690e');
+          grad.addColorStop(1, bright ? '#9a5808' : '#5e3104');
           ctx.beginPath();
-          ctx.arc(0, 0, p.size, 0, Math.PI * 2);
-          ctx.fillStyle = bright ? '#fde047' : '#ca8a04';
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
           ctx.fill();
-          ctx.lineWidth = 1.6;
-          ctx.strokeStyle = bright ? '#fffbeb' : '#92400e';
+
+          // Outer & inner rim rings
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = bright ? '#fff7cc' : '#854d0e';
           ctx.stroke();
+
+          // Animated diagonal specular sweep glint
+          const glint = Math.max(0, Math.sin(p.rotY * 2));
+          if (glint > 0.25) {
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.65, -r * 0.25);
+            ctx.lineTo(r * 0.25, -r * 0.7);
+            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = `rgba(255, 255, 240, ${glint * 0.78})`;
+            ctx.stroke();
+          }
+
           // Traditional square coin hole
-          const hole = p.size * 0.36;
-          ctx.fillStyle = '#5c2807';
+          const hole = r * 0.35;
+          ctx.fillStyle = '#471b05';
           ctx.fillRect(-hole / 2, -hole / 2, hole, hole);
+          ctx.strokeStyle = '#fde68a';
+          ctx.lineWidth = 0.7;
+          ctx.strokeRect(-hole / 2, -hole / 2, hole, hole);
         } else if (p.kind === 'petal') {
-          const scaleY = Math.max(0.25, Math.abs(Math.cos(p.rotY)));
+          // Authentic Cubic-Bezier Notched Peach Blossom Petal
+          const scaleY = Math.max(0.28, Math.abs(Math.cos(p.rotY)));
           ctx.scale(1, scaleY);
+          const s = p.size;
+          const pGrad = ctx.createLinearGradient(0, -s, 0, s);
+          pGrad.addColorStop(0, '#ffe4e6');
+          pGrad.addColorStop(0.5, p.color);
+          pGrad.addColorStop(1, '#be123c');
           ctx.beginPath();
-          ctx.ellipse(0, 0, p.size, p.size * 0.56, 0, 0, Math.PI * 2);
-          ctx.fillStyle = p.color;
+          ctx.moveTo(0, s * 0.85);
+          ctx.bezierCurveTo(-s * 0.95, s * 0.2, -s * 0.85, -s * 0.85, -s * 0.16, -s * 0.78);
+          ctx.quadraticCurveTo(0, -s * 0.45, s * 0.16, -s * 0.78);
+          ctx.bezierCurveTo(s * 0.85, -s * 0.85, s * 0.95, s * 0.2, 0, s * 0.85);
+          ctx.closePath();
+          ctx.fillStyle = pGrad;
           ctx.fill();
         } else {
+          // 4-Point Luminous Diamond Star Spark
+          const s = p.size;
           ctx.beginPath();
-          ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+          ctx.moveTo(0, -s * 1.45);
+          ctx.quadraticCurveTo(s * 0.2, -s * 0.2, s * 1.45, 0);
+          ctx.quadraticCurveTo(s * 0.2, s * 0.2, 0, s * 1.45);
+          ctx.quadraticCurveTo(-s * 0.2, s * 0.2, -s * 1.45, 0);
+          ctx.quadraticCurveTo(-s * 0.2, -s * 0.2, 0, -s * 1.45);
+          ctx.closePath();
           ctx.fillStyle = p.color;
           ctx.fill();
         }
         ctx.restore();
       }
 
-      if (elapsed < 1480) {
+      if (elapsed < 1520) {
         rafId = window.requestAnimationFrame(drawFrame);
       }
     };
@@ -175,46 +255,63 @@ export const WinCelebration3D: React.FC<{
 
   return (
     <div
-      onClick={finishOnce}
+      onClick={() => triggerGracefulExit(true)}
       role="button"
       aria-label="跳过胡牌庆典"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 92,
+        /* High-transparency warm aura scrim so underlying WebGL 3D Twin Golden Dragons shine vividly through! */
         background: isMeWin
-          ? 'radial-gradient(circle at 50% 44%, rgba(145, 22, 18, 0.42) 0%, rgba(12, 5, 4, 0.84) 72%)'
-          : 'radial-gradient(circle at 50% 44%, rgba(110, 68, 18, 0.36) 0%, rgba(10, 6, 4, 0.84) 72%)',
-        backdropFilter: 'blur(2px)',
+          ? 'radial-gradient(circle at 50% 42%, rgba(145, 22, 18, 0.16) 0%, rgba(36, 9, 6, 0.34) 48%, rgba(10, 4, 3, 0.56) 100%)'
+          : 'radial-gradient(circle at 50% 42%, rgba(120, 72, 18, 0.14) 0%, rgba(28, 12, 6, 0.32) 48%, rgba(10, 5, 3, 0.54) 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
         cursor: 'pointer',
+        opacity: isExiting ? 0 : 1,
+        transition: 'opacity 260ms ease-out',
       }}
     >
-      {/* Layer 1: Dual Counter-Rotating Imperial Golden Sunburst Rays */}
+      {/* Layer 1: Dual Soft-Feathered Warm Golden Radial Halos (replaces mechanical conic windmill rays!) */}
       <div
         aria-hidden="true"
-        className="hu-rays-spin"
         style={{
           position: 'absolute',
           left: '50%',
-          top: '44%',
-          width: 'min(520px, 90vmax)',
-          height: 'min(520px, 90vmax)',
+          top: '42%',
+          width: 'min(480px, 84vmax)',
+          height: 'min(340px, 60vmax)',
+          transform: 'translate(-50%, -50%)',
           borderRadius: '50%',
           background: isMeWin
-            ? 'repeating-conic-gradient(from 0deg, rgba(254, 240, 138, 0.24) 0deg 10deg, transparent 10deg 24deg)'
-            : 'repeating-conic-gradient(from 0deg, rgba(234, 179, 8, 0.18) 0deg 10deg, transparent 10deg 24deg)',
-          maskImage: 'radial-gradient(circle, #000 12%, transparent 68%)',
-          WebkitMaskImage: 'radial-gradient(circle, #000 12%, transparent 68%)',
+            ? 'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.28) 0%, rgba(234, 150, 28, 0.14) 38%, transparent 72%)'
+            : 'radial-gradient(ellipse at center, rgba(253, 224, 71, 0.22) 0%, rgba(202, 138, 4, 0.10) 40%, transparent 72%)',
           pointerEvents: 'none',
+          zIndex: 1,
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: '42%',
+          width: 'min(260px, 50vmax)',
+          height: 'min(260px, 50vmax)',
+          transform: 'translate(-50%, -50%)',
+          borderRadius: '50%',
+          background:
+            'radial-gradient(circle, rgba(255, 248, 200, 0.32) 0%, rgba(220, 38, 38, 0.12) 48%, transparent 74%)',
+          pointerEvents: 'none',
+          zIndex: 1,
         }}
       />
 
-      {/* Layer 2: 60fps 3D Tumbling Coins & Silk Petals Canvas */}
+      {/* Layer 2: 60fps Glinting Ancient Coins & Bezier Peach Petals Canvas */}
       <canvas
         ref={canvasRef}
         style={{
@@ -227,7 +324,7 @@ export const WinCelebration3D: React.FC<{
         }}
       />
 
-      {/* Layer 3: 3D Perspective Slamming Imperial 「胡」 Seal + Hu Pattern Scroll */}
+      {/* Layer 3: Sculpted Hand-Painted Twin-Dragon `hu_victory_crest.webp` + Gilded Calligraphy 「胡」 */}
       <div
         style={{
           position: 'relative',
@@ -235,50 +332,52 @@ export const WinCelebration3D: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 10,
+          gap: 6,
           pointerEvents: 'none',
         }}
       >
-        <div className="hu-seal-slam-3d" style={{ position: 'relative' }}>
+        <div
+          className="hu-seal-slam-3d"
+          style={{
+            position: 'relative',
+            width: 'clamp(260px, 50vw, 410px)',
+            aspectRatio: '16 / 9',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
           <span className="stamp-shockwave" />
-          <div
+          <img
+            src="./art/hu_victory_crest.webp"
+            alt="双龙胡牌玉印"
+            draggable={false}
             style={{
-              width: 112,
-              height: 112,
-              borderRadius: '50%',
-              background: isMeWin
-                ? 'radial-gradient(circle at 32% 26%, #ff6b57 0%, #c91818 52%, #630808 100%)'
-                : 'radial-gradient(circle at 32% 26%, #fde047 0%, #b46a10 55%, #5c2e06 100%)',
-              border: '4px solid #fef08a',
-              boxShadow:
-                '0 8px 0 rgba(58, 8, 6, 0.92), 0 0 42px rgba(253, 224, 71, 0.85), inset 0 2px 6px rgba(255, 250, 220, 0.72)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              position: 'relative',
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              display: 'block',
+              filter:
+                'drop-shadow(0 12px 26px rgba(0,0,0,0.72)) drop-shadow(0 0 22px rgba(253,224,71,0.48))',
+            }}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              fontFamily: 'var(--font-serif)',
+              fontSize: 'clamp(46px, 9.2vw, 72px)',
+              fontWeight: 900,
+              lineHeight: 1,
+              background: 'linear-gradient(180deg, #fffdf0 0%, #fde047 46%, #d97706 94%)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              filter:
+                'drop-shadow(0 3px 0 rgba(78, 8, 8, 0.94)) drop-shadow(0 0 14px rgba(254, 240, 138, 0.85))',
+              transform: 'translateY(-2%)',
             }}
           >
-            <span
-              style={{
-                position: 'absolute',
-                inset: 6,
-                borderRadius: '50%',
-                border: '1.5px dashed rgba(255, 245, 200, 0.75)',
-              }}
-            />
-            <span
-              style={{
-                fontFamily: 'var(--font-serif)',
-                fontSize: 60,
-                fontWeight: 900,
-                color: '#fffbeb',
-                textShadow: '0 4px 0 rgba(69, 10, 10, 0.85), 0 0 18px rgba(254, 240, 138, 0.9)',
-                lineHeight: 1,
-              }}
-            >
-              胡
-            </span>
-          </div>
+            胡
+          </span>
         </div>
 
         {/* Sweeping Golden Scroll Banner: Winner Portrait + Real Hu Pattern & Fan */}
@@ -291,10 +390,11 @@ export const WinCelebration3D: React.FC<{
             padding: '7px 20px 7px 10px',
             borderRadius: 999,
             background: isMeWin
-              ? 'linear-gradient(90deg, rgba(96,12,12,0.94), rgba(168,26,20,0.96), rgba(96,12,12,0.94))'
-              : 'linear-gradient(90deg, rgba(44,22,10,0.94), rgba(98,54,18,0.96), rgba(44,22,10,0.94))',
+              ? 'linear-gradient(90deg, rgba(96,12,12,0.92), rgba(168,26,20,0.95), rgba(96,12,12,0.92))'
+              : 'linear-gradient(90deg, rgba(44,22,10,0.92), rgba(98,54,18,0.95), rgba(44,22,10,0.92))',
             border: '2px solid #fde047',
             boxShadow: '0 6px 24px rgba(0,0,0,0.72), 0 0 22px rgba(253,224,71,0.42)',
+            marginTop: -6,
           }}
         >
           <PlayerAvatar
@@ -302,6 +402,7 @@ export const WinCelebration3D: React.FC<{
             name={result.winnerName}
             size={40}
             isDealer
+            isGrandWinner={isMeWin}
           />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -334,7 +435,7 @@ export const WinCelebration3D: React.FC<{
           </div>
         </div>
 
-        <div style={{ fontSize: 10.5, color: 'rgba(255, 244, 210, 0.72)', marginTop: 2 }}>
+        <div style={{ fontSize: 10.5, color: 'rgba(255, 244, 210, 0.78)', marginTop: 2 }}>
           轻触任意处立即查看结算
         </div>
       </div>
