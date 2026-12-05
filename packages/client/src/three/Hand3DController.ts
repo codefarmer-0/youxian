@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import type { TileVM } from '../types/viewModel';
+import type { CardBackId } from '../utils/themePrefs';
 import { TILE_LENGTH, TILE_THICKNESS, TILE_WIDTH } from './tileGeometry';
 import type { TileTextureCache } from './tileTextures';
 import type { Hand3DDragState } from './types';
 
-// Exact #165/#171 physical hand tile dimensions (world units in foreground handScene)
+// Physical hand tile dimensions (world units in foreground handScene)
 const HAND_TILE_W = 0.68;
 const HAND_TILE_H = 1.66;
 const HAND_TILE_D = 0.14;
-const COL_GAP = 0.082;
+// Generous inter-column breathing channel (>= 4px daylight across 4..12 cols on 844x390 / 667x375 / 1280x800!)
+const COL_GAP = 0.132;
 const STACK_STEP_Y = 0.58;
 // Strictly > HAND_TILE_D + STACK_STEP_Y * tan(0.10) (~0.20) so bottom tile sits cleanly in front with ZERO Z-fighting!
 const STACK_STEP_Z = 0.25;
+const MAX_KAN_COLUMNS = 6;
 
 const BASE_SX = HAND_TILE_W / TILE_WIDTH;
 const BASE_SY = HAND_TILE_D / TILE_THICKNESS;
@@ -64,19 +67,13 @@ interface Hand3DControllerOptions {
   flatFaceGeometry: THREE.BufferGeometry;
   textures: TileTextureCache;
   envMap: THREE.Texture | null;
+  tileBack?: CardBackId;
   reducedMotion: boolean;
   onSelectTile?: (tileId: number | null) => void;
   onDiscard?: (tileId: number) => void;
   onMoveTileToColumn?: (tileId: number, targetCol: number) => void;
   onSplitTileToNewColumn?: (tileId: number, insertIdx: number) => void;
   onDragStateChange?: (drag: Hand3DDragState) => void;
-}
-
-function easeOutBack(t: number): number {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  const x = Math.max(0, Math.min(1, t)) - 1;
-  return 1 + c3 * x * x * x + c1 * x * x;
 }
 
 /**
@@ -107,7 +104,6 @@ export class Hand3DController {
 
   private readonly tileSlots = new Map<number, HandTileSlot>();
   private readonly freeMeshPool: THREE.Mesh[] = [];
-  private readonly kanPlinthPool: THREE.Mesh[] = [];
   private readonly badgePool: THREE.Mesh[] = [];
 
   private insertPillarMesh!: THREE.Mesh;
@@ -120,18 +116,24 @@ export class Hand3DController {
   private selectionFrameMat!: THREE.MeshBasicMaterial;
   private selectionAuraMesh!: THREE.Mesh;
   private selectionAuraMat!: THREE.MeshBasicMaterial;
+  private selectionShadowMesh!: THREE.Mesh;
+  private selectionShadowMat!: THREE.MeshBasicMaterial;
 
-  private kanPlinthGeom!: THREE.BufferGeometry;
+  private kanPlinthInstanced!: THREE.InstancedMesh;
   private kanPlinthMat!: THREE.MeshStandardMaterial;
+  private kanLockAuraInstanced!: THREE.InstancedMesh;
+  private kanLockAuraMat!: THREE.MeshBasicMaterial;
   private badgeGeom!: THREE.PlaneGeometry;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.58);
+  private readonly dummyObj = new THREE.Object3D();
   private readonly tempVec2 = new THREE.Vector2();
   private readonly tempVec3 = new THREE.Vector3();
 
   // State inputs
   private enabled = false;
+  private tileBack: CardBackId;
   private reducedMotion: boolean;
   private columns: TileVM[][] = [];
   private selectedTileId: number | null = null;
@@ -168,6 +170,7 @@ export class Hand3DController {
     this.container = opts.container;
     this.flatFaceGeometry = opts.flatFaceGeometry;
     this.textures = opts.textures;
+    this.tileBack = opts.tileBack ?? 'brocade';
     this.reducedMotion = opts.reducedMotion;
     this.onSelectTile = opts.onSelectTile;
     this.onDiscard = opts.onDiscard;
@@ -213,20 +216,20 @@ export class Hand3DController {
   }
 
   private buildHelpers(): void {
-    // Sculpted upturned carved rosewood-and-gold scroll cradle for protected Kan columns
+    // 1. Batched Sculpted Carved Rosewood-and-Gold Scroll Cradle for protected Kan columns (1 DrawCall!)
     const cradleShape = new THREE.Shape();
-    cradleShape.moveTo(-0.56, 0.088);
-    cradleShape.quadraticCurveTo(-0.54, -0.025, -0.44, -0.044);
-    cradleShape.lineTo(0.44, -0.044);
-    cradleShape.quadraticCurveTo(0.54, -0.025, 0.56, 0.088);
-    cradleShape.quadraticCurveTo(0.51, 0.095, 0.46, 0.032);
+    cradleShape.moveTo(-0.56, 0.092);
+    cradleShape.quadraticCurveTo(-0.54, -0.025, -0.44, -0.046);
+    cradleShape.lineTo(0.44, -0.046);
+    cradleShape.quadraticCurveTo(0.54, -0.025, 0.56, 0.092);
+    cradleShape.quadraticCurveTo(0.51, 0.098, 0.46, 0.034);
     cradleShape.quadraticCurveTo(0.41, 0.008, 0.34, 0.010);
     cradleShape.lineTo(-0.34, 0.010);
-    cradleShape.quadraticCurveTo(-0.41, 0.008, -0.46, 0.032);
-    cradleShape.quadraticCurveTo(-0.51, 0.095, -0.56, 0.088);
+    cradleShape.quadraticCurveTo(-0.41, 0.008, -0.46, 0.034);
+    cradleShape.quadraticCurveTo(-0.51, 0.098, -0.56, 0.092);
     cradleShape.closePath();
 
-    const cradleDepth = 0.22;
+    const cradleDepth = 0.24;
     const cradleGeom = new THREE.ExtrudeGeometry(cradleShape, {
       depth: cradleDepth,
       bevelEnabled: true,
@@ -238,19 +241,45 @@ export class Hand3DController {
     });
     cradleGeom.translate(0, 0, -cradleDepth / 2);
     cradleGeom.computeVertexNormals();
-    this.kanPlinthGeom = cradleGeom;
     this.kanPlinthMat = new THREE.MeshStandardMaterial({
-      color: 0x612711,
-      emissive: 0x4a2406,
-      emissiveIntensity: 0.42,
-      roughness: 0.34,
-      metalness: 0.28,
+      color: 0x7c3412,
+      emissive: 0x623406,
+      emissiveIntensity: 0.52,
+      roughness: 0.30,
+      metalness: 0.36,
     });
-    this.ownedGeometries.push(this.kanPlinthGeom);
+    this.ownedGeometries.push(cradleGeom);
     this.ownedMaterials.push(this.kanPlinthMat);
+    this.kanPlinthInstanced = new THREE.InstancedMesh(cradleGeom, this.kanPlinthMat, MAX_KAN_COLUMNS);
+    this.kanPlinthInstanced.count = 0;
+    this.kanPlinthInstanced.visible = false;
+    this.kanPlinthInstanced.frustumCulled = false;
+    this.helperGroup.add(this.kanPlinthInstanced);
 
-    // Floating 3D seal badge plane ('坎' / '听')
-    this.badgeGeom = new THREE.PlaneGeometry(0.24, 0.24);
+    // 2. Batched Golden Lock-Edge Column Aura framing protected Kan stacks (1 DrawCall total!)
+    const kanAuraGeom = new THREE.PlaneGeometry(1, 1);
+    this.kanLockAuraMat = new THREE.MeshBasicMaterial({
+      map: this.textures.kanLockAuraTex,
+      color: 0xffdf72,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(kanAuraGeom);
+    this.ownedMaterials.push(this.kanLockAuraMat);
+    this.kanLockAuraInstanced = new THREE.InstancedMesh(
+      kanAuraGeom,
+      this.kanLockAuraMat,
+      MAX_KAN_COLUMNS,
+    );
+    this.kanLockAuraInstanced.count = 0;
+    this.kanLockAuraInstanced.visible = false;
+    this.kanLockAuraInstanced.frustumCulled = false;
+    this.helperGroup.add(this.kanLockAuraInstanced);
+
+    // Floating 3D imperial jade-gold clasp badge plane ('坎' / '听')
+    this.badgeGeom = new THREE.PlaneGeometry(0.28, 0.28);
     this.ownedGeometries.push(this.badgeGeom);
 
     // 3D Vertical Golden Insert Pillar (shown when dragging between columns)
@@ -268,7 +297,7 @@ export class Hand3DController {
     this.insertPillarMesh.visible = false;
     this.helperGroup.add(this.insertPillarMesh);
 
-    // Fading Golden Cloud-Arc Discard Ribbon (replaces hard flat yellow bar!)
+    // Fading Golden Cloud-Arc Discard Ribbon
     const guideGeom = new THREE.PlaneGeometry(9.2, 0.52);
     this.discardGuideMat = new THREE.MeshBasicMaterial({
       map: this.textures.discardRibbonTex,
@@ -298,12 +327,27 @@ export class Hand3DController {
     this.dragShadowMesh.visible = false;
     this.helperGroup.add(this.dragShadowMesh);
 
+    // Soft Warm Drop Shadow behind selected floating tile for unmistakable physical levitation depth
+    const selShadowGeom = new THREE.PlaneGeometry(HAND_TILE_W * 1.32, HAND_TILE_H * 1.18);
+    this.selectionShadowMat = new THREE.MeshBasicMaterial({
+      map: this.textures.contactShadowMaterial.map,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(selShadowGeom);
+    this.ownedMaterials.push(this.selectionShadowMat);
+    this.selectionShadowMesh = new THREE.Mesh(selShadowGeom, this.selectionShadowMat);
+    this.selectionShadowMesh.rotation.order = 'YXZ';
+    this.selectionShadowMesh.visible = false;
+    this.helperGroup.add(this.selectionShadowMesh);
+
     // Sculpted Rounded-Corner 3D Selection Frame (exact match to rounded jade tile silhouette!)
-    const fw = HAND_TILE_W + 0.095;
-    const fh = HAND_TILE_H + 0.095;
-    const fr = 0.098;
-    const iw = HAND_TILE_W - 0.012;
-    const ih = HAND_TILE_H - 0.012;
+    const fw = HAND_TILE_W + 0.088;
+    const fh = HAND_TILE_H + 0.088;
+    const fr = 0.095;
+    const iw = HAND_TILE_W - 0.010;
+    const ih = HAND_TILE_H - 0.010;
     const ir = 0.068;
 
     const frameShape = new THREE.Shape();
@@ -333,7 +377,7 @@ export class Hand3DController {
 
     const selFrameGeom = new THREE.ShapeGeometry(frameShape, 10);
     this.selectionFrameMat = new THREE.MeshBasicMaterial({
-      color: 0xffe86b,
+      color: 0xffeb7a,
       transparent: true,
       opacity: 0.94,
       side: THREE.DoubleSide,
@@ -347,7 +391,7 @@ export class Hand3DController {
     this.badgeGroup.add(this.selectionFrameMesh);
 
     // Feathered Rounded-Rect Radial Golden Glow Aura (zero solid rectangular yellow block!)
-    const selAuraGeom = new THREE.PlaneGeometry(HAND_TILE_W + 0.44, HAND_TILE_H + 0.48);
+    const selAuraGeom = new THREE.PlaneGeometry(HAND_TILE_W + 0.42, HAND_TILE_H + 0.46);
     this.selectionAuraMat = new THREE.MeshBasicMaterial({
       map: this.textures.handSelectionAuraTex,
       color: 0xffdc66,
@@ -381,6 +425,13 @@ export class Hand3DController {
 
   public setEnvMap(envMap: THREE.Texture | null): void {
     this.scene.environment = envMap;
+  }
+
+  public setTileBack(backId: CardBackId): void {
+    const resolved: CardBackId = backId === 'celadon' ? 'celadon' : 'brocade';
+    if (resolved === this.tileBack) return;
+    this.tileBack = resolved;
+    this.refreshMaterials();
   }
 
   public setReducedMotion(reduced: boolean): void {
@@ -539,6 +590,7 @@ export class Hand3DController {
       slot.tile.isBig,
       highlight,
       slot.isKan && !highlight,
+      this.tileBack,
     );
   }
 
@@ -557,7 +609,10 @@ export class Hand3DController {
     const colCount = this.columns.length;
     if (colCount === 0) {
       this.colCenterXs = [];
-      for (const p of this.kanPlinthPool) p.visible = false;
+      this.kanPlinthInstanced.count = 0;
+      this.kanPlinthInstanced.visible = false;
+      this.kanLockAuraInstanced.count = 0;
+      this.kanLockAuraInstanced.visible = false;
       for (const b of this.badgePool) b.visible = false;
       return;
     }
@@ -570,16 +625,16 @@ export class Hand3DController {
     const halfH = HAND_CAM_Z * Math.tan(THREE.MathUtils.degToRad(HAND_CAM_FOV / 2));
     const halfW = halfH * this.aspect;
 
-    // Landscape safe zone: screenX in [20%, 80%] (100% clear of bottom-left avatar & right-thumb seals!)
+    // Landscape safe zone: strictly clear of bottom-left avatar & right-thumb action buttons!
     // Portrait safe zone: screenX in [4%, 96%]
-    const safeSpanRatio = this.aspect < 1.0 ? 0.92 : 0.60;
+    const safeSpanRatio = this.aspect < 1.0 ? 0.92 : this.aspect >= 1.9 ? 0.62 : 0.63;
     const maxWorldW = halfW * 2 * safeSpanRatio;
     const rawW = colCount * HAND_TILE_W + Math.max(0, colCount - 1) * COL_GAP;
     const scaleW = rawW > 0 ? maxWorldW / rawW : 1;
 
-    // Vertical safe band (#171 P0-1):
+    // Vertical safe band:
     // - Bottom bevel anchored cleanly at screenY ~96.5% (~10-14px breathing margin, ZERO bottom cropping!)
-    // - 3-tile stack top stops cleanly around screenY ~62%, 4-tile stack around screenY ~56% (zero overlap with center notice/deck!)
+    // - 3-tile stack top stops cleanly around screenY ~62%, 4-tile stack around screenY ~56%
     const bottomY = HAND_CAM_Y - halfH * 0.922;
     const maxTopScreenY = maxColLen >= 4 ? 0.56 : 0.62;
     const maxTopY = HAND_CAM_Y + (1 - 2 * maxTopScreenY) * halfH;
@@ -609,16 +664,17 @@ export class Hand3DController {
     this.discardGuideMesh.position.set(0, discardLineY, 0.3);
     this.discardGuideMesh.scale.set(Math.max(0.6, (halfW * 1.15) / 9.0), 1, 1);
 
-    let usedPlinths = 0;
+    let usedKans = 0;
     let usedBadges = 0;
 
     for (let colIdx = 0; colIdx < colCount; colIdx++) {
       const col = this.columns[colIdx];
       const centerOffset = colIdx - (colCount - 1) / 2;
+      // Gentle fan curve keeping every side wall strictly inside its column channel (ZERO neighbor occlusion!)
       const arcRotY = this.reducedMotion
         ? 0
-        : THREE.MathUtils.clamp(-centerOffset * 0.022, -0.11, 0.11);
-      const arcDropY = this.reducedMotion ? 0 : -Math.abs(centerOffset) * 0.016 * s;
+        : THREE.MathUtils.clamp(-centerOffset * 0.014, -0.070, 0.070);
+      const arcDropY = this.reducedMotion ? 0 : -Math.abs(centerOffset) * 0.014 * s;
 
       // Spring parting offset when dragging over a column gap or merge target
       let dragPartOffsetX = 0;
@@ -641,21 +697,24 @@ export class Hand3DController {
 
         if (slot.isKan) colHasKan = true;
 
-        // Authentic Hunan Zipai stacking (#171 P0-1):
-        // rowIdx=col.length-1 (fromBottomIdx=0) is BOTTOM & CLOSEST to camera (z=0, 100% unoccluded).
-        // Each upper tile rises by STACK_STEP_Y and steps cleanly BACKWARD by STACK_STEP_Z >= depth + 0.08 (ZERO Z-fighting!).
+        // Authentic Hunan Zipai stacking with EXACT perspective parallax X-compensation:
+        // rowIdx=col.length-1 (fromBottomIdx=0) is BOTTOM & CLOSEST to camera (z=0).
+        // Each upper tile rises by STACK_STEP_Y, steps cleanly backward by STACK_STEP_Z, AND scales its X by
+        // (HAND_CAM_Z - baseZ) / HAND_CAM_Z so stacked cards project 100% vertically plumb with ZERO drift into neighbor gaps!
         const fromBottomIdx = col.length - 1 - rowIdx;
-        const baseX = colX;
-        const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
         const baseZ = -fromBottomIdx * STACK_STEP_Z * s;
+        const parallaxXFactor = (HAND_CAM_Z - baseZ) / HAND_CAM_Z;
+        const baseX = colX * parallaxXFactor;
+        const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
 
-        const selY = slot.isSelected ? 0.26 * s : 0;
-        // Selected tile always pops cleanly forward to z = 0.32 (strictly in front of entire column, zero collision!)
-        const targetZ = slot.isSelected ? 0.32 : baseZ;
-        const selScale = slot.isSelected ? 1.05 : 1.0;
-        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.04 : 0.10);
+        const selY = slot.isSelected ? 0.28 * s : 0;
+        // Selected tile pops cleanly forward to z = 0.34 with gentle forward presentation lean (-0.025 vs -0.10)!
+        const targetZ = slot.isSelected ? 0.34 : baseZ;
+        const targetX = slot.isSelected ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z) : baseX;
+        const selScale = slot.isSelected ? 1.045 : 1.0;
+        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.025 : 0.10);
 
-        slot.targetPos.set(baseX, baseY + selY, targetZ);
+        slot.targetPos.set(targetX, baseY + selY, targetZ);
         slot.targetRot.set(baseRotX, arcRotY, 0, 'YXZ');
         slot.targetScale.set(
           BASE_SX * s * selScale,
@@ -673,7 +732,7 @@ export class Hand3DController {
           slot.mesh.scale.copy(slot.curScale);
         }
 
-        // Floating 3D Badge ('坎' on top card of Kan column, or '听' on Ting-capable tile)
+        // Floating 3D Imperial Clasp Badge ('坎' on top card of Kan column, or '听' on Ting-capable tile)
         const showKanBadge = slot.isKan && rowIdx === 0;
         const showTingBadge = !showKanBadge && slot.isTing;
         if (showKanBadge || showTingBadge) {
@@ -681,43 +740,59 @@ export class Hand3DController {
           badge.material = showKanBadge
             ? this.textures.kanBadgeMaterial
             : this.textures.tingBadgeMaterial;
+          const badgeScale = showKanBadge ? s * 1.12 : s;
           badge.position.set(
-            slot.targetPos.x + tileW * 0.36,
-            slot.targetPos.y + tileH * 0.42,
-            slot.targetPos.z + HAND_TILE_D * s * 0.58 + 0.04,
+            slot.targetPos.x + tileW * 0.34,
+            slot.targetPos.y + tileH * 0.43,
+            slot.targetPos.z + HAND_TILE_D * s * 0.58 + 0.05,
           );
-          badge.scale.setScalar(s);
-          badge.userData = { tileId: tile.id, isTing: showTingBadge, baseY: badge.position.y };
+          badge.scale.setScalar(badgeScale);
+          badge.userData = {
+            tileId: tile.id,
+            isKan: showKanBadge,
+            isTing: showTingBadge,
+            baseY: badge.position.y,
+          };
           badge.visible = true;
         }
       }
 
-      // Warm golden pedestal plinth under protected Kan columns
-      if (colHasKan) {
-        const plinth = this.acquireKanPlinth(usedPlinths++);
-        plinth.scale.set(tileW * 1.06, s, s);
-        plinth.position.set(colX, bottomY - 0.02 * s + arcDropY, (col.length - 1) * 0.03);
-        plinth.rotation.set(0, arcRotY, 0);
-        plinth.visible = true;
+      // Batched carved rosewood-gold pedestal cradle + vertical golden lock-edge aura for protected Kan columns
+      if (colHasKan && usedKans < MAX_KAN_COLUMNS) {
+        const kanIdx = usedKans++;
+        const colTotalH = tileH + Math.max(0, col.length - 1) * STACK_STEP_Y * s;
+        const colMidY = bottomY + colTotalH * 0.5 + arcDropY;
+        const backZ = -(col.length - 1) * STACK_STEP_Z * s - HAND_TILE_D * s * 0.72 - 0.04;
+        const backParallax = (HAND_CAM_Z - backZ) / HAND_CAM_Z;
+
+        // 1) Carved upturned scroll cradle beneath the Kan stack
+        this.dummyObj.position.set(colX, bottomY - 0.018 * s + arcDropY, 0.04);
+        this.dummyObj.rotation.order = 'YXZ';
+        this.dummyObj.rotation.set(0, arcRotY, 0);
+        this.dummyObj.scale.set(tileW * 1.10, s * 1.06, s);
+        this.dummyObj.updateMatrix();
+        this.kanPlinthInstanced.setMatrixAt(kanIdx, this.dummyObj.matrix);
+
+        // 2) Vertical feathered golden lock-edge shimmer framing the Kan stack
+        this.dummyObj.position.set(colX * backParallax, colMidY, backZ);
+        this.dummyObj.rotation.set(-0.08, arcRotY, 0);
+        this.dummyObj.scale.set(tileW * 1.38, colTotalH + 0.28 * s, 1);
+        this.dummyObj.updateMatrix();
+        this.kanLockAuraInstanced.setMatrixAt(kanIdx, this.dummyObj.matrix);
       }
     }
 
-    for (let i = usedPlinths; i < this.kanPlinthPool.length; i++) {
-      this.kanPlinthPool[i].visible = false;
-    }
+    this.kanPlinthInstanced.count = usedKans;
+    this.kanPlinthInstanced.visible = usedKans > 0;
+    if (usedKans > 0) this.kanPlinthInstanced.instanceMatrix.needsUpdate = true;
+
+    this.kanLockAuraInstanced.count = usedKans;
+    this.kanLockAuraInstanced.visible = usedKans > 0;
+    if (usedKans > 0) this.kanLockAuraInstanced.instanceMatrix.needsUpdate = true;
+
     for (let i = usedBadges; i < this.badgePool.length; i++) {
       this.badgePool[i].visible = false;
     }
-  }
-
-  private acquireKanPlinth(idx: number): THREE.Mesh {
-    while (this.kanPlinthPool.length <= idx) {
-      const m = new THREE.Mesh(this.kanPlinthGeom, this.kanPlinthMat);
-      m.visible = false;
-      this.helperGroup.add(m);
-      this.kanPlinthPool.push(m);
-    }
-    return this.kanPlinthPool[idx];
   }
 
   private acquireBadge(idx: number): THREE.Mesh {
@@ -1071,7 +1146,14 @@ export class Hand3DController {
       this.dragShadowMesh.visible = false;
     }
 
-    const lerpFactor = this.reducedMotion ? 1 : Math.min(1, dt * 18);
+    const lerpFactor = this.reducedMotion ? 1 : Math.min(1, dt * 24);
+
+    // Subtle breathing shimmer on protected Kan column lock-edge auras
+    if (this.kanLockAuraInstanced.visible) {
+      this.kanLockAuraMat.opacity = this.reducedMotion
+        ? 0.62
+        : 0.54 + 0.18 * Math.sin(this.elapsedSec * 3.2);
+    }
 
     // Update every 3D hand tile transform
     this.tileSlots.forEach((slot) => {
@@ -1088,18 +1170,16 @@ export class Hand3DController {
         const kanZOffset = drag.isKan ? -fromBottomIdx * STACK_STEP_Z * this.layoutScale : 0;
         const rotZ = this.reducedMotion
           ? 0
-          : THREE.MathUtils.clamp(-drag.smoothVx * 0.014, -0.24, 0.24);
+          : THREE.MathUtils.clamp(-drag.smoothVx * 0.013, -0.22, 0.22);
         const rotY = this.reducedMotion
           ? 0
-          : THREE.MathUtils.clamp(drag.smoothVx * 0.022, -0.35, 0.35);
+          : THREE.MathUtils.clamp(drag.smoothVx * 0.020, -0.32, 0.32);
 
-        slot.curPos.lerp(
-          new THREE.Vector3(dragWorldPos.x, dragWorldPos.y + kanRowOffset, 0.66 + kanZOffset),
-          Math.min(1, dt * 28),
-        );
-        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, Math.PI / 2 - 0.05, Math.min(1, dt * 20));
-        slot.curRot.y = THREE.MathUtils.lerp(slot.curRot.y, rotY, Math.min(1, dt * 18));
-        slot.curRot.z = THREE.MathUtils.lerp(slot.curRot.z, rotZ, Math.min(1, dt * 18));
+        this.tempVec3.set(dragWorldPos.x, dragWorldPos.y + kanRowOffset, 0.68 + kanZOffset);
+        slot.curPos.lerp(this.tempVec3, Math.min(1, dt * 32));
+        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, Math.PI / 2 - 0.03, Math.min(1, dt * 24));
+        slot.curRot.y = THREE.MathUtils.lerp(slot.curRot.y, rotY, Math.min(1, dt * 20));
+        slot.curRot.z = THREE.MathUtils.lerp(slot.curRot.z, rotZ, Math.min(1, dt * 20));
         const boost = drag.overDiscardZone ? 1.12 : 1.07;
         slot.curScale.set(
           slot.targetScale.x * boost,
@@ -1118,22 +1198,29 @@ export class Hand3DController {
       slot.mesh.rotation.copy(slot.curRot);
       slot.mesh.scale.copy(slot.curScale);
 
-      // Gentle breathing levitation & clearcoat sheen glint on the selected 3D hand tile
-      if (slot.isSelected && !draggedThisTile && !this.reducedMotion) {
-        slot.mesh.position.y += Math.sin(this.elapsedSec * 3.4) * 0.022 * this.layoutScale;
-        slot.mesh.rotation.y += Math.sin(this.elapsedSec * 2.2) * 0.032;
+      // Smooth forward Z-hop when a tile glides across columns during Peng/re-sort (ZERO Z-clipping through neighbors!)
+      if (!draggedThisTile && !slot.isSelected && !this.reducedMotion) {
+        const horizDist = Math.abs(slot.curPos.x - slot.targetPos.x);
+        if (horizDist > this.colWorldW * 0.42) {
+          slot.mesh.position.z += Math.min(0.24, (horizDist / (this.colWorldW * 2.2)) * 0.24);
+        }
       }
 
-      // Apply column-coherent 3D cascade wave on deal / one-click sort (zero intra-column Z collision!)
+      // Gentle breathing levitation & subtle golden sheen tilt on the selected 3D hand tile
+      if (slot.isSelected && !draggedThisTile && !this.reducedMotion) {
+        slot.mesh.position.y += Math.sin(this.elapsedSec * 3.4) * 0.020 * this.layoutScale;
+        slot.mesh.rotation.y += Math.sin(this.elapsedSec * 2.2) * 0.024;
+      }
+
+      // Upward column-coherent golden ripple wave on deal / one-click sort (ZERO negative Y crop, ZERO neighbor Z-clash!)
       if (this.waveElapsed >= 0 && !draggedThisTile) {
-        const delay = slot.colIdx * 0.030;
-        const localT = (this.waveElapsed - delay) / 0.34;
+        const delay = slot.colIdx * 0.028;
+        const localT = (this.waveElapsed - delay) / 0.30;
         if (localT >= 0 && localT < 1) {
-          const ease = easeOutBack(localT);
-          const rem = 1 - ease;
-          slot.mesh.position.y -= rem * 0.30 * this.layoutScale;
-          slot.mesh.position.z += Math.sin(localT * Math.PI) * 0.07;
-          slot.mesh.rotation.y += rem * 0.32;
+          const arc = Math.sin(localT * Math.PI);
+          slot.mesh.position.y += arc * 0.12 * this.layoutScale;
+          slot.mesh.position.z += arc * 0.032;
+          slot.mesh.rotation.y += arc * 0.075;
         }
       }
 
@@ -1147,7 +1234,7 @@ export class Hand3DController {
       }
     });
 
-    // Update unmistakable 3D golden selection border frame & glow aura around selected tile (P0-3)
+    // Update unmistakable 3D golden selection border frame, feathered glow aura & floating drop-shadow
     const selectedSlot =
       this.selectedTileId !== null && !isDragging
         ? this.tileSlots.get(this.selectedTileId) ?? null
@@ -1155,46 +1242,57 @@ export class Hand3DController {
     if (selectedSlot && selectedSlot.mesh.visible) {
       const m = selectedSlot.mesh;
       const sxRatio = m.scale.x / BASE_SX;
-      const pulse = this.reducedMotion ? 1 : 0.88 + 0.12 * Math.sin(this.elapsedSec * 7.5);
+      const pulse = this.reducedMotion ? 1 : 0.88 + 0.12 * Math.sin(this.elapsedSec * 7.2);
       const tiltX = m.rotation.x - Math.PI / 2;
 
       this.selectionFrameMesh.visible = true;
       this.selectionFrameMesh.position.set(
         m.position.x,
         m.position.y,
-        m.position.z + HAND_TILE_D * sxRatio * 0.52 + 0.014,
+        m.position.z + HAND_TILE_D * sxRatio * 0.52 + 0.015,
       );
       this.selectionFrameMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
       this.selectionFrameMesh.scale.setScalar(sxRatio);
-      this.selectionFrameMat.opacity = 0.86 + 0.14 * pulse;
+      this.selectionFrameMat.opacity = 0.88 + 0.12 * pulse;
 
       this.selectionAuraMesh.visible = true;
       this.selectionAuraMesh.position.set(
         m.position.x,
         m.position.y,
-        m.position.z - HAND_TILE_D * sxRatio * 0.55 - 0.015,
+        m.position.z - HAND_TILE_D * sxRatio * 0.54 - 0.016,
       );
       this.selectionAuraMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
-      this.selectionAuraMesh.scale.setScalar(sxRatio * (1.0 + (pulse - 0.88) * 0.35));
-      this.selectionAuraMat.opacity = 0.44 + 0.24 * pulse;
+      this.selectionAuraMesh.scale.setScalar(sxRatio * (1.0 + (pulse - 0.88) * 0.30));
+      this.selectionAuraMat.opacity = 0.46 + 0.24 * pulse;
+
+      this.selectionShadowMesh.visible = true;
+      this.selectionShadowMesh.position.set(
+        m.position.x + 0.045 * sxRatio,
+        m.position.y - 0.075 * sxRatio,
+        m.position.z - HAND_TILE_D * sxRatio * 0.65 - 0.08,
+      );
+      this.selectionShadowMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
+      this.selectionShadowMesh.scale.setScalar(sxRatio * 0.96);
     } else {
       this.selectionFrameMesh.visible = false;
       this.selectionAuraMesh.visible = false;
+      this.selectionShadowMesh.visible = false;
     }
 
-    // Subtle luminous bob on 3D floating '听' badges
+    // Subtle luminous bob on 3D floating '听' badges & crisp tracking for '坎' clasps
     for (const badge of this.badgePool) {
       if (!badge.visible) continue;
       const tid = badge.userData?.tileId as number | undefined;
       const slot = tid !== undefined ? this.tileSlots.get(tid) : undefined;
       if (slot) {
-        const bob = badge.userData?.isTing && !this.reducedMotion
-          ? Math.sin(this.elapsedSec * 5.0) * 0.025
-          : 0;
+        const bob =
+          badge.userData?.isTing && !this.reducedMotion
+            ? Math.sin(this.elapsedSec * 5.0) * 0.025
+            : 0;
         badge.position.set(
-          slot.mesh.position.x + this.colWorldW * 0.36,
-          slot.mesh.position.y + HAND_TILE_H * this.layoutScale * 0.42 + bob,
-          slot.mesh.position.z + HAND_TILE_D * this.layoutScale * 0.58 + 0.05,
+          slot.mesh.position.x + this.colWorldW * 0.34,
+          slot.mesh.position.y + HAND_TILE_H * this.layoutScale * 0.43 + bob,
+          slot.mesh.position.z + HAND_TILE_D * this.layoutScale * 0.58 + 0.055,
         );
       }
     }
@@ -1212,6 +1310,9 @@ export class Hand3DController {
 
     this.cancelDrag();
 
+    this.kanPlinthInstanced?.dispose();
+    this.kanLockAuraInstanced?.dispose();
+
     for (const g of this.ownedGeometries) g.dispose();
     this.ownedGeometries.length = 0;
 
@@ -1220,7 +1321,6 @@ export class Hand3DController {
 
     this.tileSlots.clear();
     this.freeMeshPool.length = 0;
-    this.kanPlinthPool.length = 0;
     this.badgePool.length = 0;
     this.dropSpringMap.clear();
   }

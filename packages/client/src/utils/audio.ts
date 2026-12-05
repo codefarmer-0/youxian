@@ -718,14 +718,17 @@ class SoundEngine {
     }
     const set = new Set(huTypes);
     this.playAction('hu', true); // fanfare SFX
-    if (set.has('WU_FU')) this.playActionVoice('act_wufu');
+    if (set.has('WU_FU') || set.has('QI_XIAO_DUI') || set.has('SHUANG_LONG'))
+      this.playActionVoice('act_wufu');
     else if (set.has('TIAN_HU')) this.playActionVoice('act_tianhu');
     else if (set.has('DI_HU')) this.playActionVoice('act_dihu');
     else if (set.has('TI_HU')) this.playActionVoice('act_tihu');
     else if (set.has('PAO_HU') || set.has('PO_PAO_HU') || set.has('PAO_SHUANG'))
       this.playActionVoice('act_paohu');
-    else if (set.has('SAO_HU')) this.playActionVoice('act_saohu');
-    else if (set.has('PENG_HU')) this.playActionVoice('act_penghu');
+    else if (set.has('SAO_HU') || set.has('SAO_SAN_DA_HU') || set.has('SAO_SI_QING_HU'))
+      this.playActionVoice('act_saohu');
+    else if (set.has('PENG_HU') || set.has('PENG_SAN_DA_HU') || set.has('PENG_SI_QING_HU'))
+      this.playActionVoice('act_penghu');
     else if (set.has('ZI_MO')) this.playActionVoice('act_zimo');
     else if (set.has('DIAN_PAO')) this.playActionVoice('act_dianpao');
     else this.playActionVoice('act_hu');

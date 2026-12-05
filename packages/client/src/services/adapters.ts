@@ -57,6 +57,7 @@ export function tileIdToVM(tileId: TileId, fallbackIdx = 0): TileVM {
       value: 1,
       isBig: false,
       code: 'HIDDEN',
+      faceDown: true,
     };
   }
   const info = getTileInfo(tileId);
@@ -89,12 +90,13 @@ export function mapMeldType(t: string): MeldTypeVM {
 }
 
 export function meldToVM(m: PublicMeld | Meld): MeldVM {
-  const isMasked = Boolean(m.hidden) || m.tiles.some((id) => id === MASKED_TILE_ID);
+  const allMasked =
+    Boolean(m.hidden) || (m.tiles.length > 0 && m.tiles.every((id) => id === MASKED_TILE_ID));
   const labelMap: Record<string, string> = {
     CHI: '吃',
     PENG: '碰',
-    SAO: '扫',
-    CHOU_SAO: '臭扫',
+    SAO: '偎',
+    CHOU_SAO: '亮偎',
     PAO: '跑',
     TI: '提',
     KAN: '坎',
@@ -103,7 +105,7 @@ export function meldToVM(m: PublicMeld | Meld): MeldVM {
   return {
     type: mapMeldType(m.type),
     tiles: m.tiles.map((id, idx) => tileIdToVM(id, idx)),
-    faceDown: isMasked,
+    faceDown: allMasked,
     label,
   };
 }
@@ -135,7 +137,7 @@ export function roomConfigFromShared(c: RoomConfig): RoomConfigVM {
     biHu: c.mustHu,
     maxCap: c.scoreCap,
     aiFill: c.allowAiFill,
-    payMode: 'host',
+    payMode: c.payMode === 'aa' ? 'aa' : 'host',
     mode:
       c.roomMode === 'GOLD'
         ? 'gold'
@@ -159,6 +161,7 @@ export function roomConfigToShared(cfg: RoomConfigVM): Partial<RoomConfig> {
     mustHu: cfg.biHu,
     scoreCap: cfg.maxCap,
     allowAiFill: cfg.aiFill,
+    payMode: cfg.payMode === 'aa' ? 'aa' : 'owner',
     roomMode:
       cfg.mode === 'gold'
         ? 'GOLD'
@@ -181,8 +184,12 @@ function formatChiLabel(opt: ChiOption, targetTileId?: TileId): string {
     const c = tileIdToCode(id);
     return codeToLabel(c);
   });
+  const alreadyContainsTarget =
+    opt.tiles.length >= 3 || (targetTileId !== undefined && opt.tiles.includes(targetTileId));
   const targetStr =
-    targetTileId !== undefined && targetTileId >= 0 ? codeToLabel(tileIdToCode(targetTileId)) : '';
+    !alreadyContainsTarget && targetTileId !== undefined && targetTileId >= 0
+      ? codeToLabel(tileIdToCode(targetTileId))
+      : '';
   const main = targetStr ? `${targetStr}${parts.join('')}` : parts.join('');
   if (opt.biGroups.length > 0) {
     const bis = opt.biGroups
@@ -389,6 +396,8 @@ export function buildTableStateVM(params: {
           payMode: 'host' as const,
         };
 
+  const isOwner = mode === 'offline' ? true : Boolean(!room?.ownerUserId || room.ownerUserId === myUserId);
+
   return {
     roomId: room?.roomId || 'local-room',
     roomCode: room?.roomCode || '888888',
@@ -399,6 +408,7 @@ export function buildTableStateVM(params: {
     totalRounds: game?.totalRounds ?? config.rounds,
     deckRemaining: game?.deckCount ?? 23,
     mySeat,
+    isOwner,
     currentTurnSeat: game?.currentTurnSeat ?? 0,
     canDiscard,
     mustDiscardTileIds: discardableIds,

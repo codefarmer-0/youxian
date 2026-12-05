@@ -11,7 +11,8 @@ import { soundEngine } from '../utils/audio';
 
 export const ServerConfigControl: React.FC<{
   compact?: boolean;
-}> = ({ compact = false }) => {
+  embedded?: boolean;
+}> = ({ compact = false, embedded = false }) => {
   const [expanded, setExpanded] = useState(!compact || isNativeCapacitorApp() || Boolean(getCustomServerUrl()));
   const [urlInput, setUrlInput] = useState(() => getCustomServerUrl());
   const [testing, setTesting] = useState(false);
@@ -70,27 +71,35 @@ export const ServerConfigControl: React.FC<{
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 6,
-        padding: compact ? '7px 9px' : '8px 10px',
-        borderRadius: 9,
-        background: 'rgba(0,0,0,0.32)',
-        border: '1px solid rgba(230,182,71,0.3)',
+        gap: 8,
+        padding: embedded ? 0 : compact ? '7px 9px' : '8px 10px',
+        borderRadius: embedded ? 0 : 9,
+        background: embedded ? 'transparent' : 'rgba(0,0,0,0.32)',
+        border: embedded ? 'none' : '1px solid rgba(230,182,71,0.3)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f5cb5c' }}>
-          联机服务器地址 {isNativeCapacitorApp() ? '(APK 必填联机后端)' : '(留空默认同源)'}
-        </span>
-        {compact && (
-          <button
-            type="button"
-            onClick={() => setExpanded(false)}
-            style={{ fontSize: 10.5, color: '#cbb78e' }}
-          >
-            收起
-          </button>
-        )}
-      </div>
+      {!embedded ? (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f5cb5c' }}>
+            联机服务器地址 {isNativeCapacitorApp() ? '(APK 必填联机后端)' : '(留空默认同源)'}
+          </span>
+          {compact && (
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              style={{ fontSize: 10.5, color: '#cbb78e' }}
+            >
+              收起
+            </button>
+          )}
+        </div>
+      ) : (
+        <div style={{ fontSize: 11, color: '#d7c094' }}>
+          {isNativeCapacitorApp()
+            ? 'APK 客户端请输入可访问的联机后端地址'
+            : '留空将默认连接当前浏览器同源服务器'}
+        </div>
+      )}
 
       <input
         type="text"

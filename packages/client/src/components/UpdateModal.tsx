@@ -10,6 +10,7 @@ import {
 } from '../services/updater';
 import { soundEngine } from '../utils/audio';
 import { PackageUpdateIcon } from './GuofengIcons';
+import { ModalShell } from './Modals';
 
 export const UpdateModal: React.FC<{
   info: UpdateCheckResult;
@@ -55,7 +56,6 @@ export const UpdateModal: React.FC<{
       return;
     }
 
-    // Browser / H5: if SW update ready -> reload, or trigger direct APK download
     if (info.webUpdateReady && (!remote || remote.versionCode <= info.currentVersionCode)) {
       await applyWebUpdateReload();
       return;
@@ -74,233 +74,199 @@ export const UpdateModal: React.FC<{
   };
 
   return (
-    <div className="modal-backdrop" onClick={force ? undefined : handleDismiss}>
-      <div
-        className="wood-panel animate-pop"
-        style={{
-          width: 'min(460px, 94vw)',
-          maxHeight: '90dvh',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Imperial Gold Header */}
-        <div
-          style={{
-            padding: '11px 16px',
-            background:
-              'linear-gradient(95deg, #7f1010 0%, #c82424 45%, #b4620b 100%)',
-            borderBottom: '2px solid #f8d468',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <PackageUpdateIcon size={24} />
-            <div>
-              <div
-                className="gold-text"
-                style={{ fontFamily: 'var(--font-serif)', fontSize: 20, fontWeight: 900, letterSpacing: 1.5 }}
-              >
-                发现新版本
-              </div>
-              <div style={{ fontSize: 11, color: '#fef08a' }}>
-                v{info.currentVersion} (Build {info.currentVersionCode}) →{' '}
-                <strong>
-                  v{remote?.version || info.currentVersion} (Build {remote?.versionCode || info.currentVersionCode})
-                </strong>
-              </div>
-            </div>
-          </div>
-          {force ? (
-            <span
-              style={{
-                background: '#fef08a',
-                color: '#7f1d1d',
-                fontSize: 10.5,
-                fontWeight: 900,
-                padding: '2px 8px',
-                borderRadius: 999,
-              }}
-            >
-              重要必更
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="关闭"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                background: 'rgba(0,0,0,0.45)',
-                border: '1px solid #f5cb5c',
-                color: '#fff3c4',
-                fontSize: 15,
-              }}
-            >
-              ✕
-            </button>
-          )}
-        </div>
-
-        {/* Body */}
-        <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 11.5,
-              color: '#e6d3ad',
-              background: 'rgba(0,0,0,0.3)',
-              padding: '6px 10px',
-              borderRadius: 8,
-            }}
-          >
-            <span>安装包大小：{formatFileSize(remote?.sizeBytes)}</span>
-            {remote?.sha256 && <span>校验：{remote.sha256.slice(0, 12)}...</span>}
-          </div>
-
-          {/* Release notes */}
-          <div
-            style={{
-              background: 'rgba(8, 46, 30, 0.5)',
-              border: '1px solid rgba(52,211,153,0.35)',
-              borderRadius: 10,
-              padding: '9px 12px',
-            }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 800, color: '#6ee7b7', marginBottom: 4 }}>
-              本次更新内容：
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#f3e5c8', lineHeight: 1.6 }}>
-              {(remote?.releaseNotes && remote.releaseNotes.length > 0
-                ? remote.releaseNotes
-                : ['新增精美视觉与功能升级，推荐立即更新体验！']
-              ).map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Real-time Native Download / Verify / Install Progress Bar */}
-          {progress && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#fef08a', fontWeight: 700 }}>
-                <span>
-                  {progress.phase === 'downloading'
-                    ? `正在下载安装包... ${Math.round(progress.percent)}%`
-                    : progress.phase === 'verifying'
-                      ? '正在执行 SHA-256 安全校验...'
-                      : '正在拉起系统安装器...'}
-                </span>
-                <span>{Math.round(progress.percent)}%</span>
-              </div>
-              <div
-                style={{
-                  width: '100%',
-                  height: 10,
-                  borderRadius: 999,
-                  background: 'rgba(0,0,0,0.5)',
-                  border: '1px solid rgba(245,203,92,0.5)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${Math.min(100, Math.max(2, progress.percent))}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, #dc2626 0%, #f59e0b 55%, #fef08a 100%)',
-                    transition: 'width 0.16s ease',
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {statusMsg && (
-            <div
-              style={{
-                fontSize: 12,
-                color: phaseState === 'error' ? '#fecaca' : '#fef08a',
-                background:
-                  phaseState === 'error' ? 'rgba(185,28,28,0.35)' : 'rgba(180,115,22,0.28)',
-                border:
-                  phaseState === 'error'
-                    ? '1px solid rgba(248,113,113,0.5)'
-                    : '1px solid rgba(253,224,71,0.5)',
-                borderRadius: 8,
-                padding: '7px 10px',
-                lineHeight: 1.5,
-              }}
-            >
-              {statusMsg}
-            </div>
-          )}
-        </div>
-
-        {/* Footer Buttons */}
-        <div
-          style={{
-            padding: '10px 16px',
-            borderTop: '1px solid rgba(230,182,71,0.28)',
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
+    <ModalShell
+      title="发现新版本"
+      subtitle={`湘韵茶楼焕新升级 · v${remote?.version || info.currentVersion}${force ? '（重要必更）' : ''}`}
+      onClose={handleDismiss}
+      hideClose={force}
+      width={460}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
           {!force && (
             <button
               type="button"
               disabled={phaseState === 'working'}
               onClick={handleDismiss}
               className="btn-wood"
-              style={{ padding: '8px 18px', fontSize: 13, minHeight: 36 }}
+              style={{ padding: '7px 16px', fontSize: 12.5 }}
             >
               暂不更新
             </button>
           )}
-          {info.webUpdateReady && !info.isNative && (
-            <button
-              type="button"
-              onClick={() => applyWebUpdateReload()}
-              className="btn-jade"
-              style={{ padding: '8px 18px', fontSize: 13, minHeight: 36 }}
-            >
-              刷新 Web 新版
-            </button>
-          )}
-          {phaseState === 'permission' ? (
+          {phaseState === 'permission' && (
             <button
               type="button"
               onClick={handleRetryInstall}
-              className="btn-gold animate-pulse-gold"
-              style={{ padding: '8px 24px', fontSize: 13.5, minHeight: 36 }}
+              className="btn-jade"
+              style={{ padding: '7px 18px', fontSize: 13 }}
             >
-              继续安装
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={phaseState === 'working'}
-              onClick={handleStartUpdate}
-              className="btn-gold animate-pulse-gold"
-              style={{ padding: '8px 24px', fontSize: 13.5, minHeight: 36 }}
-            >
-              {phaseState === 'working'
-                ? '更新中...'
-                : info.isNative
-                  ? '立即下载并安装'
-                  : '下载最新 Android APK'}
+              已授权，继续安装
             </button>
           )}
+          {phaseState === 'error' && remote?.downloadUrl && (
+            <button
+              type="button"
+              onClick={() => window.open(remote.downloadUrl, '_blank', 'noopener')}
+              className="btn-wood"
+              style={{ padding: '7px 16px', fontSize: 12.5 }}
+            >
+              浏览器下载 APK
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={phaseState === 'working'}
+            onClick={handleStartUpdate}
+            className="btn-gold"
+            style={{ padding: '7px 24px', fontSize: 13.5 }}
+          >
+            {phaseState === 'working'
+              ? '更新中...'
+              : info.isNative
+                ? '立即更新'
+                : info.webUpdateReady && (!remote || remote.versionCode <= info.currentVersionCode)
+                  ? '立即刷新体验'
+                  : '下载最新 APK'}
+          </button>
+        </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* Version Banner Card */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            background: 'linear-gradient(95deg, rgba(145, 24, 20, 0.36), rgba(168, 98, 16, 0.28))',
+            border: '1px solid rgba(245, 203, 92, 0.45)',
+            borderRadius: 10,
+            padding: '8px 12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <PackageUpdateIcon size={22} />
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 900, color: '#fef08a' }}>
+                v{info.currentVersion} → v{remote?.version || info.currentVersion}
+              </div>
+              <div style={{ fontSize: 10.5, color: '#e6d3ad' }}>
+                安装包大小：{formatFileSize(remote?.sizeBytes)}
+              </div>
+            </div>
+          </div>
+          {force && (
+            <span
+              style={{
+                background: 'linear-gradient(180deg, #fde047, #d97706)',
+                color: '#450a0a',
+                fontSize: 10,
+                fontWeight: 900,
+                padding: '2px 9px',
+                borderRadius: 999,
+              }}
+            >
+              重要必更
+            </span>
+          )}
+        </div>
+
+        {/* Release notes */}
+        <div
+          style={{
+            background: 'rgba(8, 46, 30, 0.48)',
+            border: '1px solid rgba(52,211,153,0.35)',
+            borderRadius: 10,
+            padding: '9px 12px',
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 800, color: '#6ee7b7', marginBottom: 4 }}>
+            本次更新内容：
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#f3e5c8', lineHeight: 1.6 }}>
+            {(remote?.releaseNotes && remote.releaseNotes.length > 0
+              ? remote.releaseNotes
+              : ['新增精美视觉与功能升级，推荐立即更新体验！']
+            ).map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Real-time Native Download / Verify / Install Progress Bar */}
+        {progress && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#fef08a', fontWeight: 700 }}>
+              <span>
+                {progress.phase === 'downloading'
+                  ? `正在下载安装包... ${Math.round(progress.percent)}%`
+                  : progress.phase === 'verifying'
+                    ? '正在执行 SHA-256 安全校验...'
+                    : '正在拉起系统安装器...'}
+              </span>
+              <span>{Math.round(progress.percent)}%</span>
+            </div>
+            <div
+              style={{
+                width: '100%',
+                height: 10,
+                borderRadius: 999,
+                background: 'rgba(0,0,0,0.5)',
+                border: '1px solid rgba(245,203,92,0.5)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.min(100, Math.max(2, progress.percent))}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, #dc2626 0%, #f59e0b 55%, #fef08a 100%)',
+                  transition: 'width 0.16s ease',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {statusMsg && (
+          <div
+            style={{
+              fontSize: 12,
+              color: phaseState === 'error' ? '#fecaca' : '#fef08a',
+              background:
+                phaseState === 'error' ? 'rgba(185,28,28,0.35)' : 'rgba(180,115,22,0.28)',
+              border:
+                phaseState === 'error'
+                  ? '1px solid rgba(248,113,113,0.5)'
+                  : '1px solid rgba(253,224,71,0.5)',
+              borderRadius: 8,
+              padding: '7px 10px',
+              lineHeight: 1.5,
+            }}
+          >
+            {statusMsg}
+          </div>
+        )}
+
+        {/* Quiet Technical Footnote (Build & SHA-256) */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            fontSize: 10,
+            color: 'rgba(203, 183, 142, 0.72)',
+            paddingTop: 2,
+          }}
+        >
+          <span>
+            Build {info.currentVersionCode} → Build {remote?.versionCode || info.currentVersionCode}
+          </span>
+          {remote?.sha256 && <span>SHA-256: {remote.sha256.slice(0, 12)}...</span>}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

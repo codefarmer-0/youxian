@@ -32,6 +32,7 @@ export interface RoomApiHooks {
     matchmakingQueued: number;
   };
   kickUserIfConnected(userId: string, reason: string): void;
+  syncUserProfile(user: UserRow): void;
   broadcastAnnouncement(announcement: unknown): void;
 }
 
@@ -371,6 +372,15 @@ export function createApiHandler(ctx: ApiContext) {
         return;
       }
 
+      if (method === 'PATCH' && pathname === '/api/me') {
+        const user = requireAuth(req);
+        const body = await readJsonBody<{ nickname?: unknown; avatar?: unknown }>(req);
+        const updated = ctx.auth.updateProfile(user.id, body);
+        ctx.rooms.syncUserProfile(updated);
+        sendJson(res, 200, { ok: true, data: toUserProfile(updated) }, ctx.config.corsOrigin);
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/compliance/status') {
         const user = requireAuth(req);
         sendJson(
@@ -571,6 +581,7 @@ export function createApiHandler(ctx: ApiContext) {
       if (method === 'GET' && clubDetailMatch) {
         const user = requireAuth(req);
         const clubId = clubDetailMatch.params.clubId;
+        ctx.clubs.assertApprovedMember(clubId, user.id);
         const liveTables = ctx.rooms.listLiveClubTables(clubId);
         sendJson(
           res,

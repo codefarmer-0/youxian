@@ -75,14 +75,29 @@ export function seatDistance(from: SeatIndex, to: SeatIndex): number {
   return (to - from + PLAYER_COUNT) % PLAYER_COUNT;
 }
 
+/** 闲逸碰胡：动作喜分（自摸/翻底牌/起手：其他每人支付的底分倍数） */
 export const ACTION_BASE_SCORES = {
   PENG: 1,
   SAO: 2,
   PAO: 4,
   TI: 8,
   OPENING_TI: 10,
+  OPENING_KAN: 2,
+  PENG_SAN_DA: 5,
+  SAO_SAN_DA: 6,
+  PENG_SI_QING: 5,
+  SAO_SI_QING: 6,
 } as const;
 
+/** 闲逸碰胡：别人打出的牌触发碰/跑/碰三大/碰四清时，由出牌者一人包付的底分倍数 */
+export const ACTION_DISCARD_PACKAGE_SCORES: Partial<Record<keyof typeof ACTION_BASE_SCORES, number>> = {
+  PENG: 3,
+  PAO: 12,
+  PENG_SAN_DA: 15,
+  PENG_SI_QING: 30,
+};
+
+/** 闲逸碰胡：胡牌基础倍数（自摸/翻底牌/起手：其他每人支付的底分倍数） */
 export const HU_BASE_SCORES = {
   PING_HU: 4,
   PENG_HU: 5,
@@ -90,26 +105,47 @@ export const HU_BASE_SCORES = {
   PAO_HU: 8,
   PO_PAO_HU: 8,
   TI_HU: 12,
-  TIAN_HU: 10,
-  DI_HU: 10,
-  PAO_SHUANG: 16,
+  PENG_SAN_DA_HU: 9,
+  SAO_SAN_DA_HU: 10,
+  PENG_SI_QING_HU: 9,
+  SAO_SI_QING_HU: 10,
+  TIAN_HU: 20,
+  DI_HU: 8,
+  PAO_SHUANG: 40,
   WU_FU: 40,
   QI_XIAO_DUI: 40,
   SHUANG_LONG: 40,
 } as const;
 
+/** 闲逸碰胡：别人打出的牌点炮成胡时，由出牌者一人包付的基础底分倍数 */
+export const HU_DISCARD_PACKAGE_SCORES: Partial<Record<keyof typeof HU_BASE_SCORES, number>> = {
+  PING_HU: 12,
+  PENG_HU: 15,
+  PAO_HU: 24,
+  PO_PAO_HU: 24,
+  PENG_SAN_DA_HU: 27,
+  PENG_SI_QING_HU: 42,
+  DI_HU: 24,
+  WU_FU: 120,
+  PAO_SHUANG: 120,
+};
+
 export const HU_TYPE_LABELS: Record<string, string> = {
   PING_HU: '平胡',
   PENG_HU: '碰胡',
-  SAO_HU: '扫胡',
+  SAO_HU: '偎胡',
   PAO_HU: '跑胡',
   PO_PAO_HU: '破跑胡',
   TI_HU: '提胡',
+  PENG_SAN_DA_HU: '碰三大胡',
+  SAO_SAN_DA_HU: '偎三大胡',
+  PENG_SI_QING_HU: '碰四清胡',
+  SAO_SI_QING_HU: '偎四清胡',
   PAO_SHUANG: '跑双',
   WU_FU: '五福',
   TIAN_HU: '天胡',
   DI_HU: '地胡',
-  QI_XIAO_DUI: '七小对',
+  QI_XIAO_DUI: '小七对',
   SHUANG_LONG: '双龙',
   HONG_HU: '红胡',
   DA_HONG_HU: '大红胡',
@@ -138,6 +174,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   allowAiFill: true,
   turnTimeoutSec: 15,
   roomMode: 'FRIEND',
+  payMode: 'owner',
 };
 
 export const GOLD_TIER_CONFIGS = {

@@ -45,7 +45,8 @@ export function resolvePortraitSrc(seed?: string, name?: string): string | null 
   if (n.includes('琴仔') || s.includes('qinzai')) return './art/avatar_qinzai.webp';
   if (n.includes('婉儿') || s.includes('lady')) return './art/avatar_lady_xiang.webp';
   if (n.includes('墨白') || s.includes('scholar')) return './art/avatar_scholar_mi.webp';
-  return './art/avatar_player.webp';
+  if (!s && (!n || n === '攸县单机客' || n === '牌友')) return './art/avatar_player.webp';
+  return HAND_PAINTED_PORTRAITS[hashSeed(`${s}|${n}`) % HAND_PAINTED_PORTRAITS.length].src;
 }
 
 export const PlayerAvatar: React.FC<{
@@ -234,16 +235,16 @@ export const PlayerAvatar: React.FC<{
             bottom: -3,
             left: '50%',
             transform: 'translateX(-50%)',
-            background: 'linear-gradient(180deg, #16375a, #0b1e36)',
-            color: '#e0f2fe',
-            border: '1px solid rgba(147, 197, 253, 0.82)',
+            background: 'linear-gradient(180deg, #0f5642, #062b21)',
+            color: '#fef08a',
+            border: '1px solid rgba(245, 203, 92, 0.82)',
             fontSize: 7.5,
-            fontWeight: 800,
-            padding: '0 4px',
+            fontWeight: 900,
+            padding: '0 4.5px',
             borderRadius: 999,
-            lineHeight: '10px',
-            letterSpacing: 0.4,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.72)',
+            lineHeight: '10.5px',
+            letterSpacing: 0.5,
+            boxShadow: '0 1px 4px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,248,214,0.28)',
             pointerEvents: 'none',
           }}
         >

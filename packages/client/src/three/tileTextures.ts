@@ -66,6 +66,9 @@ function mulberry32(seed: number): () => number {
 
 /**
  * Draws a high-DPI 256x512 authentic Hunan Zipai face onto both color and engraved-bump canvases.
+ * Features ancient Xuan-paper grain + warm amber edge halo, double-thin key-fret inner frame with
+ * Ruyi stepped corners, Big-tile double-ring floral medallion ("双环花边古圆徽") vs Small-tile
+ * unringed calligraphy + delicate waist longevity-calyx ornament + calligraphic arc accents.
  * Supports seamless live redraw when custom brushwork WebFonts finish loading (`document.fonts.ready`).
  */
 function paintZipaiFaceCanvases(
@@ -84,191 +87,338 @@ function paintZipaiFaceCanvases(
   const red = isRedRank(v);
   const fontStack = resolveCalligraphyFont();
 
-  // 1. Warm Mutton-Fat Jade-Ivory Bone Gradient (#faf3e3 -> #efe1c4 -> #e4cfa8, anti-blowout!)
+  // 1. Warm Ancient Xuan-Paper Ivory Gradient (#fcf6e8 -> #f6ebd4 -> #eedfc0 -> #e4cfa8)
   const bg = ctx.createLinearGradient(0, 0, W * 0.85, H);
-  bg.addColorStop(0, '#faf3e3');
-  bg.addColorStop(0.32, '#f6ebd4');
-  bg.addColorStop(0.74, '#efe1c4');
+  bg.addColorStop(0, '#fcf6e8');
+  bg.addColorStop(0.30, '#f7edd6');
+  bg.addColorStop(0.72, '#eedfc0');
   bg.addColorStop(1, '#e4cfa8');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Neutral raised jade surface on bump map
-  bCtx.fillStyle = '#d4d4d4';
+  // Neutral raised Xuan-paper plane on bump map
+  bCtx.fillStyle = '#d6d6d6';
   bCtx.fillRect(0, 0, W, H);
 
-  // Delicate Xuan-paper micro-fibers (subtle paper tooth on both color and bump!)
+  // Authentic Xuan-paper mulberry micro-fibers & delicate paper speckles (both color and bump)
   const rand = mulberry32((isBig ? 200 : 100) + v);
-  ctx.strokeStyle = 'rgba(182, 152, 102, 0.065)';
-  ctx.lineWidth = 1;
-  bCtx.strokeStyle = 'rgba(195, 195, 195, 0.25)';
-  bCtx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(176, 144, 92, 0.085)';
+  ctx.lineWidth = 1.05;
+  bCtx.strokeStyle = 'rgba(184, 184, 184, 0.34)';
+  bCtx.lineWidth = 1.05;
   ctx.beginPath();
   bCtx.beginPath();
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 68; i++) {
     const x = rand() * W;
     const y = rand() * H;
-    const len = 8 + rand() * 18;
+    const len = 7 + rand() * 19;
     const ang = rand() * Math.PI;
-    const dx = Math.cos(ang) * len;
-    const dy = Math.sin(ang) * len;
+    const mx = x + Math.cos(ang) * len * 0.5 + (rand() - 0.5) * 4;
+    const my = y + Math.sin(ang) * len * 0.5 + (rand() - 0.5) * 4;
+    const ex = x + Math.cos(ang) * len;
+    const ey = y + Math.sin(ang) * len;
     ctx.moveTo(x, y);
-    ctx.lineTo(x + dx, y + dy);
+    ctx.quadraticCurveTo(mx, my, ex, ey);
     bCtx.moveTo(x, y);
-    bCtx.lineTo(x + dx, y + dy);
+    bCtx.quadraticCurveTo(mx, my, ex, ey);
   }
   ctx.stroke();
   bCtx.stroke();
 
-  // Subtle Xuan-paper jade sheen overlay
+  // Subtle natural mineral flecks embedded in traditional Xuan cardstock
+  for (let i = 0; i < 44; i++) {
+    const x = rand() * W;
+    const y = rand() * H;
+    const r = 0.7 + rand() * 1.1;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(168, 134, 80, 0.075)' : 'rgba(255, 252, 242, 0.14)';
+    ctx.fillRect(x, y, r, r);
+  }
+
+  // Warm amber antique perimeter micro-halo (tactile aged-ivory edge depth, anti-flat!)
+  const edgeHalo = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.24, W * 0.5, H * 0.5, H * 0.58);
+  edgeHalo.addColorStop(0, 'rgba(255, 252, 244, 0.0)');
+  edgeHalo.addColorStop(0.68, 'rgba(202, 162, 98, 0.04)');
+  edgeHalo.addColorStop(0.90, 'rgba(176, 128, 62, 0.12)');
+  edgeHalo.addColorStop(1, 'rgba(146, 98, 40, 0.22)');
+  ctx.fillStyle = edgeHalo;
+  ctx.fillRect(0, 0, W, H);
+
+  // Soft top-to-bottom Xuan-paper silk sheen
   const sheen = ctx.createLinearGradient(0, 0, 0, H);
-  sheen.addColorStop(0, 'rgba(255, 252, 240, 0.34)');
-  sheen.addColorStop(0.24, 'rgba(255, 250, 235, 0.04)');
-  sheen.addColorStop(0.84, 'rgba(186, 146, 82, 0.05)');
-  sheen.addColorStop(1, 'rgba(155, 114, 52, 0.13)');
+  sheen.addColorStop(0, 'rgba(255, 253, 245, 0.30)');
+  sheen.addColorStop(0.24, 'rgba(255, 250, 236, 0.04)');
+  sheen.addColorStop(0.84, 'rgba(182, 142, 78, 0.04)');
+  sheen.addColorStop(1, 'rgba(148, 106, 48, 0.12)');
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Refined Classical Double-Thin Gold Inner Frame + Corner Filigree Ticks (recessed slightly on bump)
-  ctx.strokeStyle = red ? 'rgba(186, 26, 26, 0.36)' : 'rgba(154, 116, 56, 0.44)';
+  // 2. Authentic Hunan Zipai Double-Thin Key-Fret Inner Frame + Four-Corner Ruyi Stepped Brackets
+  const outerFrameColor = red ? 'rgba(184, 34, 28, 0.56)' : 'rgba(66, 48, 32, 0.54)';
+  const innerFrameColor = red ? 'rgba(208, 136, 46, 0.48)' : 'rgba(174, 134, 66, 0.46)';
+  const ruyiColor = red ? 'rgba(186, 36, 30, 0.62)' : 'rgba(92, 68, 42, 0.58)';
+
+  ctx.strokeStyle = outerFrameColor;
   ctx.lineWidth = 3.2;
-  drawRoundedRectPath(ctx, 10, 10, W - 20, H - 20, 16);
+  drawRoundedRectPath(ctx, 10, 10, W - 20, H - 20, 15);
   ctx.stroke();
 
-  bCtx.strokeStyle = '#9a9a9a';
+  bCtx.strokeStyle = '#929292';
   bCtx.lineWidth = 3.2;
-  drawRoundedRectPath(bCtx, 10, 10, W - 20, H - 20, 16);
+  drawRoundedRectPath(bCtx, 10, 10, W - 20, H - 20, 15);
   bCtx.stroke();
 
-  ctx.strokeStyle = red ? 'rgba(212, 128, 22, 0.32)' : 'rgba(186, 148, 86, 0.30)';
-  ctx.lineWidth = 1.8;
-  drawRoundedRectPath(ctx, 18, 18, W - 36, H - 36, 10);
+  ctx.strokeStyle = innerFrameColor;
+  ctx.lineWidth = 1.6;
+  drawRoundedRectPath(ctx, 18, 18, W - 36, H - 36, 9);
   ctx.stroke();
 
-  ctx.strokeStyle = red ? 'rgba(190, 28, 28, 0.42)' : 'rgba(156, 118, 56, 0.48)';
-  ctx.lineWidth = 2.4;
-  const cIn = 24;
-  const cLen = 14;
-  ctx.beginPath();
-  ctx.moveTo(cIn, cIn + cLen);
-  ctx.lineTo(cIn, cIn);
-  ctx.lineTo(cIn + cLen, cIn);
-  ctx.moveTo(W - cIn - cLen, cIn);
-  ctx.lineTo(W - cIn, cIn);
-  ctx.lineTo(W - cIn, cIn + cLen);
-  ctx.moveTo(cIn, H - cIn - cLen);
-  ctx.lineTo(cIn, H - cIn);
-  ctx.lineTo(cIn + cLen, H - cIn);
-  ctx.moveTo(W - cIn - cLen, H - cIn);
-  ctx.lineTo(W - cIn, H - cIn);
-  ctx.lineTo(W - cIn, H - cIn - cLen);
-  ctx.stroke();
+  // Four-corner delicate Ruyi key-fret stepped corner ornaments ("四角小如意回纹折角")
+  const drawRuyiCorner = (cx: number, cy: number, sx: number, sy: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.strokeStyle = ruyiColor;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Outer L-stepped fret
+    ctx.beginPath();
+    ctx.moveTo(0, 22);
+    ctx.lineTo(0, 4);
+    ctx.quadraticCurveTo(0, 0, 4, 0);
+    ctx.lineTo(22, 0);
+    // Inner Ruyi notched return hook
+    ctx.moveTo(0, 11);
+    ctx.lineTo(8, 11);
+    ctx.lineTo(8, 7);
+    ctx.moveTo(11, 0);
+    ctx.lineTo(11, 8);
+    ctx.lineTo(7, 8);
+    ctx.stroke();
+
+    // Tiny auspicious pearl dot tucked in the Ruyi corner
+    ctx.fillStyle = innerFrameColor;
+    ctx.beginPath();
+    ctx.arc(5, 5, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  drawRuyiCorner(21, 21, 1, 1);
+  drawRuyiCorner(W - 21, 21, -1, 1);
+  drawRuyiCorner(21, H - 21, 1, -1);
+  drawRuyiCorner(W - 21, H - 21, -1, -1);
 
   const drawHead = (targetCtx: CanvasRenderingContext2D, isBump: boolean) => {
     const cx = W / 2;
     const cy = 122;
 
     if (isBig) {
-      const rOuter = 90;
-      const rInner = 80;
+      // BIG CHARACTERS (壹~拾): Authentic Double-Ring Floral Medallion ("双环花边古圆徽")
+      const rOuter = 89;
+      const rInner = 78;
       if (!isBump) {
-        targetCtx.fillStyle = red ? 'rgba(198, 32, 32, 0.06)' : 'rgba(28, 23, 20, 0.05)';
+        // Subtle warm imperial gold-tinted medallion wash inside the circle
+        const medGrad = targetCtx.createRadialGradient(cx, cy - 10, 12, cx, cy, rOuter);
+        if (red) {
+          medGrad.addColorStop(0, 'rgba(255, 246, 218, 0.32)');
+          medGrad.addColorStop(0.68, 'rgba(204, 46, 36, 0.065)');
+          medGrad.addColorStop(1, 'rgba(180, 32, 26, 0.11)');
+        } else {
+          medGrad.addColorStop(0, 'rgba(255, 248, 224, 0.30)');
+          medGrad.addColorStop(0.68, 'rgba(182, 142, 72, 0.08)');
+          medGrad.addColorStop(1, 'rgba(56, 40, 26, 0.10)');
+        }
+        targetCtx.fillStyle = medGrad;
         targetCtx.beginPath();
         targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
         targetCtx.fill();
+
+        // Ultra-faint concentric antique cloud-ring watermark inside medallion
+        targetCtx.save();
+        targetCtx.strokeStyle = red ? 'rgba(202, 130, 52, 0.16)' : 'rgba(166, 128, 66, 0.18)';
+        targetCtx.lineWidth = 1.4;
+        targetCtx.setLineDash([6, 6]);
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, rInner - 7, 0, Math.PI * 2);
+        targetCtx.stroke();
+        targetCtx.restore();
       }
 
+      // Outer bold ring
       targetCtx.strokeStyle = isBump
-        ? '#707070'
+        ? '#686868'
         : red
-          ? 'rgba(198, 32, 32, 0.88)'
-          : 'rgba(48, 36, 24, 0.86)';
-      targetCtx.lineWidth = 6.4;
+          ? 'rgba(188, 26, 26, 0.90)'
+          : 'rgba(42, 32, 24, 0.88)';
+      targetCtx.lineWidth = 6.2;
       targetCtx.beginPath();
       targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
       targetCtx.stroke();
 
+      // Inner refined golden filigree ring + 8 delicate floral lace beads between double rings
+      targetCtx.strokeStyle = isBump
+        ? '#8c8c8c'
+        : red
+          ? 'rgba(204, 110, 54, 0.68)'
+          : 'rgba(162, 124, 66, 0.72)';
+      targetCtx.lineWidth = 2.2;
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, rInner, 0, Math.PI * 2);
+      targetCtx.stroke();
+
       if (!isBump) {
-        targetCtx.strokeStyle = red ? 'rgba(216, 86, 68, 0.58)' : 'rgba(156, 124, 78, 0.60)';
-        targetCtx.lineWidth = 2.4;
-        targetCtx.beginPath();
-        targetCtx.arc(cx, cy, rInner, 0, Math.PI * 2);
-        targetCtx.stroke();
+        const rMid = (rOuter + rInner) * 0.5;
+        targetCtx.fillStyle = red ? 'rgba(196, 46, 36, 0.62)' : 'rgba(148, 110, 54, 0.68)';
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4;
+          const bx = cx + Math.cos(ang) * rMid;
+          const by = cy + Math.sin(ang) * rMid;
+          targetCtx.beginPath();
+          targetCtx.arc(bx, by, k % 2 === 0 ? 2.4 : 1.7, 0, Math.PI * 2);
+          targetCtx.fill();
+        }
       }
+    } else if (!isBump) {
+      // SMALL CHARACTERS (一~十): Strictly NO outer ring; add airy upper/lower calligraphic arc accents ("极细云弧托饰")
+      targetCtx.save();
+      targetCtx.strokeStyle = red ? 'rgba(196, 56, 42, 0.34)' : 'rgba(148, 114, 62, 0.38)';
+      targetCtx.lineWidth = 2.0;
+      targetCtx.lineCap = 'round';
+      // Subtle top brow whisper arc
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy + 16, 74, -Math.PI * 0.68, -Math.PI * 0.32);
+      targetCtx.stroke();
+      // Subtle lower cradle whisper arc above waist ornament
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy - 12, 76, Math.PI * 0.34, Math.PI * 0.66);
+      targetCtx.stroke();
+      targetCtx.restore();
     }
 
-    const fontSize = isBig ? 128 : 152;
+    const fontSize = isBig ? 124 : 152;
     targetCtx.font = `900 ${fontSize}px ${fontStack}`;
     targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
     targetCtx.lineJoin = 'round';
+    const textY = cy + (isBig ? 5 : 6);
 
     if (isBump) {
-      // Engraved intaglio ("阴刻") character depression so specular highlights kiss stroke edges
-      targetCtx.lineWidth = isBig ? 6.2 : 7.0;
-      targetCtx.strokeStyle = '#686868';
-      targetCtx.strokeText(char, cx, cy + (isBig ? 5 : 6));
-      targetCtx.fillStyle = '#484848';
-      targetCtx.fillText(char, cx, cy + (isBig ? 5 : 6));
+      // Engraved intaglio ("阴刻") character depression so raking light kisses stroke rims
+      targetCtx.lineWidth = isBig ? 6.4 : 7.2;
+      targetCtx.strokeStyle = '#606060';
+      targetCtx.strokeText(char, cx, textY);
+      targetCtx.fillStyle = '#404040';
+      targetCtx.fillText(char, cx, textY);
       return;
     }
 
-    const inkGrad = targetCtx.createLinearGradient(0, cy - 68, 0, cy + 68);
+    // Subtle ivory intaglio lower-right bevel highlight for sculpted carved-jade depth
+    targetCtx.fillStyle = 'rgba(255, 252, 240, 0.72)';
+    targetCtx.fillText(char, cx + 1.8, textY + 2.0);
+
+    // Rich vertical palace-cinnabar (#c21d1d -> #8b1010) / deep Huizhou-ink (#201b18 -> #0c0a08) gradient
+    const inkGrad = targetCtx.createLinearGradient(0, cy - 66, 0, cy + 68);
     if (red) {
-      inkGrad.addColorStop(0, '#e31c24');
-      inkGrad.addColorStop(0.5, '#c61e1e');
-      inkGrad.addColorStop(1, '#8c0e12');
+      inkGrad.addColorStop(0, '#c21d1d');
+      inkGrad.addColorStop(0.52, '#a71616');
+      inkGrad.addColorStop(1, '#8b1010');
     } else {
-      inkGrad.addColorStop(0, '#241e19');
-      inkGrad.addColorStop(0.55, '#14100d');
-      inkGrad.addColorStop(1, '#060504');
+      inkGrad.addColorStop(0, '#201b18');
+      inkGrad.addColorStop(0.55, '#151210');
+      inkGrad.addColorStop(1, '#0c0a08');
     }
 
-    targetCtx.lineWidth = isBig ? 4.4 : 5.2;
-    targetCtx.strokeStyle = red ? '#a81418' : '#120e0b';
-    targetCtx.strokeText(char, cx, cy + (isBig ? 5 : 6));
+    targetCtx.lineWidth = isBig ? 4.2 : 4.8;
+    targetCtx.strokeStyle = red ? '#8c1012' : '#0f0c0a';
+    targetCtx.strokeText(char, cx, textY);
     targetCtx.fillStyle = inkGrad;
-    targetCtx.fillText(char, cx, cy + (isBig ? 5 : 6));
+    targetCtx.fillText(char, cx, textY);
   };
 
   drawHead(ctx, false);
   drawHead(bCtx, true);
 
-  // Center ornamental divider
+  // 3. Refined Center Waist Divider ("中腰菱形寿纹 / 花萼隔饰")
   const midY = H / 2;
-  ctx.strokeStyle = red ? 'rgba(198, 42, 42, 0.50)' : 'rgba(156, 124, 78, 0.55)';
-  ctx.lineWidth = 3.2;
+  const waistStroke = red ? 'rgba(186, 38, 32, 0.56)' : 'rgba(148, 114, 62, 0.62)';
+  const waistGold = red ? 'rgba(208, 134, 48, 0.58)' : 'rgba(176, 138, 72, 0.64)';
+
+  // Tapered flanking waist rules
+  ctx.strokeStyle = waistStroke;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(38, midY);
-  ctx.lineTo(94, midY);
-  ctx.moveTo(W - 94, midY);
-  ctx.lineTo(W - 38, midY);
+  ctx.moveTo(32, midY);
+  ctx.lineTo(90, midY);
+  ctx.moveTo(W - 90, midY);
+  ctx.lineTo(W - 32, midY);
   ctx.stroke();
 
-  if (isBig) {
-    ctx.fillStyle = red ? '#be1a1e' : '#261e18';
+  // Flanking micro-calyx dots along waist bar
+  ctx.fillStyle = waistGold;
+  for (const dx of [-52, 52]) {
     ctx.beginPath();
-    ctx.moveTo(W / 2, midY - 18);
-    ctx.lineTo(W / 2 + 16, midY);
-    ctx.lineTo(W / 2, midY + 18);
-    ctx.lineTo(W / 2 - 16, midY);
+    ctx.arc(W / 2 + dx, midY, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (isBig) {
+    // Big tiles: Sculpted bold auspicious diamond seal with golden halo & ivory bead
+    ctx.strokeStyle = waistGold;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, midY - 22);
+    ctx.lineTo(W / 2 + 22, midY);
+    ctx.lineTo(W / 2, midY + 22);
+    ctx.lineTo(W / 2 - 22, midY);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = red ? '#a91616' : '#241c16';
+    ctx.beginPath();
+    ctx.moveTo(W / 2, midY - 15);
+    ctx.lineTo(W / 2 + 15, midY);
+    ctx.lineTo(W / 2, midY + 15);
+    ctx.lineTo(W / 2 - 15, midY);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#fff8de';
+    ctx.fillStyle = '#fcf4dc';
     ctx.beginPath();
-    ctx.arc(W / 2, midY, 5.2, 0, Math.PI * 2);
+    ctx.arc(W / 2, midY, 4.6, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    ctx.strokeStyle = red ? 'rgba(198, 42, 42, 0.62)' : 'rgba(156, 124, 78, 0.65)';
-    ctx.lineWidth = 3;
+    // Small tiles: Delicate open longevity diamond + 4-petal calyx flourish (zero confusion with big tiles!)
+    ctx.strokeStyle = red ? 'rgba(186, 32, 30, 0.72)' : 'rgba(136, 102, 54, 0.78)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(W / 2, midY, 12, 0, Math.PI * 2);
+    ctx.moveTo(W / 2, midY - 16);
+    ctx.lineTo(W / 2 + 16, midY);
+    ctx.lineTo(W / 2, midY + 16);
+    ctx.lineTo(W / 2 - 16, midY);
+    ctx.closePath();
     ctx.stroke();
 
-    ctx.fillStyle = red ? '#c62020' : '#201a16';
+    // Inner cross-petals & tiny central jewel
+    ctx.strokeStyle = waistGold;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(W / 2, midY, 6, 0, Math.PI * 2);
+    ctx.moveTo(W / 2 - 26, midY);
+    ctx.quadraticCurveTo(W / 2 - 20, midY - 7, W / 2 - 15, midY);
+    ctx.quadraticCurveTo(W / 2 - 20, midY + 7, W / 2 - 26, midY);
+    ctx.moveTo(W / 2 + 26, midY);
+    ctx.quadraticCurveTo(W / 2 + 20, midY - 7, W / 2 + 15, midY);
+    ctx.quadraticCurveTo(W / 2 + 20, midY + 7, W / 2 + 26, midY);
+    ctx.stroke();
+
+    ctx.fillStyle = red ? '#b21818' : '#221b16';
+    ctx.beginPath();
+    ctx.arc(W / 2, midY, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8e6b4';
+    ctx.beginPath();
+    ctx.arc(W / 2, midY, 2.0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -326,9 +476,188 @@ function createZipaiFaceTexturePair(
 }
 
 /**
+ * Draws a museum-grade double antique-gold key-fret frame + delicate corner clasps onto any card back canvas.
+ */
+function drawRefinedCardBackFrame(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  isCeladon: boolean,
+): void {
+  const s = W / 256;
+
+  // Deep lacquer perimeter vignette so small standing cards read with crisp sculpted depth
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.28, W * 0.5, H * 0.5, H * 0.56);
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0.0)');
+  vig.addColorStop(0.72, isCeladon ? 'rgba(6, 36, 34, 0.14)' : 'rgba(28, 3, 4, 0.16)');
+  vig.addColorStop(1, isCeladon ? 'rgba(4, 24, 22, 0.44)' : 'rgba(20, 2, 3, 0.48)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle satin-silk cross-weave glaze unifying the brocade/porcelain surface
+  ctx.save();
+  ctx.strokeStyle = isCeladon ? 'rgba(235, 224, 178, 0.045)' : 'rgba(250, 212, 132, 0.05)';
+  ctx.lineWidth = 1 * s;
+  const step = 18 * s;
+  ctx.beginPath();
+  for (let x = -H; x < W + H; x += step) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + H, H);
+    ctx.moveTo(x, H);
+    ctx.lineTo(x + H, 0);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Outer burnished-gold border + recessed hairline inner double key-fret frame
+  const goldGrad = ctx.createLinearGradient(0, 0, W, H);
+  if (isCeladon) {
+    goldGrad.addColorStop(0, '#f4e3a8');
+    goldGrad.addColorStop(0.45, '#caa456');
+    goldGrad.addColorStop(1, '#8c6928');
+  } else {
+    goldGrad.addColorStop(0, '#f3d98c');
+    goldGrad.addColorStop(0.5, '#c9963a');
+    goldGrad.addColorStop(1, '#865618');
+  }
+
+  ctx.strokeStyle = goldGrad;
+  ctx.lineWidth = 5.0 * s;
+  drawRoundedRectPath(ctx, 7 * s, 7 * s, W - 14 * s, H - 14 * s, 16 * s);
+  ctx.stroke();
+
+  ctx.strokeStyle = isCeladon ? 'rgba(232, 206, 136, 0.72)' : 'rgba(236, 196, 108, 0.74)';
+  ctx.lineWidth = 2.0 * s;
+  drawRoundedRectPath(ctx, 17 * s, 17 * s, W - 34 * s, H - 34 * s, 11 * s);
+  ctx.stroke();
+
+  ctx.strokeStyle = isCeladon ? 'rgba(218, 192, 120, 0.42)' : 'rgba(222, 176, 88, 0.42)';
+  ctx.lineWidth = 1.2 * s;
+  drawRoundedRectPath(ctx, 24 * s, 24 * s, W - 48 * s, H - 48 * s, 7 * s);
+  ctx.stroke();
+
+  // Four corner miniature antique key-fret brackets ("回纹角花")
+  const drawFretCorner = (cx: number, cy: number, sx: number, sy: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.strokeStyle = isCeladon ? 'rgba(242, 220, 152, 0.80)' : 'rgba(244, 204, 118, 0.80)';
+    ctx.lineWidth = 2.0 * s;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(0, 22 * s);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(22 * s, 0);
+    ctx.moveTo(0, 11 * s);
+    ctx.lineTo(9 * s, 11 * s);
+    ctx.lineTo(9 * s, 6 * s);
+    ctx.moveTo(11 * s, 0);
+    ctx.lineTo(11 * s, 9 * s);
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawFretCorner(28 * s, 28 * s, 1, 1);
+  drawFretCorner(W - 28 * s, 28 * s, -1, 1);
+  drawFretCorner(28 * s, H - 28 * s, 1, -1);
+  drawFretCorner(W - 28 * s, H - 28 * s, -1, -1);
+}
+
+/**
+ * Harmonizes loaded hand-painted `./art/card_back_{brocade,celadon}.webp` for 3D tabletop scale:
+ * - For `brocade`: softens the 3 overly bright yellow circular medallions into refined Song silk-brocade
+ *   burnished dark-gold damask & deep ruby-lacquer central 「湘」 seal + crisp double gold key-fret frame
+ *   so standing opponent rows and deck stacks never read as 3 loud yellow balls!
+ * - For `celadon`: adds museum Longquan jade-celadon depth glaze & refined double antique-gold frame.
+ */
+function composeRefinedCardBackCanvas(
+  img: HTMLImageElement,
+  backId: CardBackId,
+): HTMLCanvasElement {
+  const W = 512;
+  const H = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const isCeladon = backId === 'celadon';
+  const fontStack = resolveCalligraphyFont();
+
+  ctx.drawImage(img, 0, 0, W, H);
+
+  if (!isCeladon) {
+    // 1. Subdue overly bright upper & lower lotus medallions into subtle woven silk-brocade dark gold
+    for (const cy of [H * 0.21, H * 0.79]) {
+      const glaze = ctx.createRadialGradient(W * 0.5, cy, 12, W * 0.5, cy, 138);
+      glaze.addColorStop(0, 'rgba(84, 10, 12, 0.60)');
+      glaze.addColorStop(0.68, 'rgba(78, 9, 11, 0.44)');
+      glaze.addColorStop(1, 'rgba(72, 8, 10, 0.0)');
+      ctx.fillStyle = glaze;
+      ctx.beginPath();
+      ctx.arc(W * 0.5, cy, 140, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Transform solid bright-yellow center coin into regal deep ruby-crimson lacquer plaque with slender burnished gold 「湘」
+    const midY = H * 0.5;
+    const medRadius = 114;
+    const medGrad = ctx.createRadialGradient(W * 0.5, midY - 24, 14, W * 0.5, midY, medRadius);
+    medGrad.addColorStop(0, 'rgba(116, 17, 17, 0.90)');
+    medGrad.addColorStop(0.72, 'rgba(74, 8, 10, 0.95)');
+    medGrad.addColorStop(1, 'rgba(48, 4, 6, 0.96)');
+    ctx.fillStyle = medGrad;
+    ctx.beginPath();
+    ctx.arc(W * 0.5, midY, medRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fine burnished double gold ring framing the dark-crimson plaque
+    ctx.strokeStyle = 'rgba(232, 186, 94, 0.88)';
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.arc(W * 0.5, midY, medRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(214, 166, 78, 0.52)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(W * 0.5, midY, medRadius - 14, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle engraved burnished-gold 「湘」 seal (refined, never a bright yellow blob!)
+    ctx.save();
+    ctx.font = `900 106px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(24, 3, 4, 0.55)';
+    ctx.fillText('湘', W * 0.5 + 3, midY + 9);
+    const charGrad = ctx.createLinearGradient(0, midY - 58, 0, midY + 58);
+    charGrad.addColorStop(0, '#f4d98d');
+    charGrad.addColorStop(0.5, '#d4a348');
+    charGrad.addColorStop(1, '#9d6d22');
+    ctx.fillStyle = charGrad;
+    ctx.fillText('湘', W * 0.5, midY + 6);
+    ctx.restore();
+
+    // Subtle overall warm crimson silk harmony pass
+    ctx.fillStyle = 'rgba(56, 6, 8, 0.14)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    // Museum Longquan celadon porcelain lacquer depth glaze (rich jade-celadon tone, never pale mint!)
+    const celGlaze = ctx.createLinearGradient(0, 0, W, H);
+    celGlaze.addColorStop(0, 'rgba(12, 62, 56, 0.24)');
+    celGlaze.addColorStop(0.5, 'rgba(10, 54, 50, 0.16)');
+    celGlaze.addColorStop(1, 'rgba(6, 36, 34, 0.30)');
+    ctx.fillStyle = celGlaze;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  drawRefinedCardBackFrame(ctx, W, H, isCeladon);
+  return canvas;
+}
+
+/**
  * Generates high-detail procedural 256x512 card back texture (instant fallback before/if hand-painted art loads):
- *  - 'brocade': 朱红描金宋锦「湘」
- *  - 'celadon': 青玉云纹「攸」
+ *  - 'brocade': 深邃朱红描金宋锦「湘」
+ *  - 'celadon': 龙泉青玉云纹「攸」
  */
 function createProceduralCardBackTexture(
   backId: CardBackId,
@@ -345,114 +674,67 @@ function createProceduralCardBackTexture(
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   if (isCeladon) {
-    bg.addColorStop(0, '#138279');
-    bg.addColorStop(0.5, '#0b534d');
-    bg.addColorStop(1, '#042826');
+    bg.addColorStop(0, '#16756d');
+    bg.addColorStop(0.5, '#0c4d47');
+    bg.addColorStop(1, '#052725');
   } else {
-    bg.addColorStop(0, '#a61e1e');
-    bg.addColorStop(0.5, '#721111');
-    bg.addColorStop(1, '#3d0707');
+    bg.addColorStop(0, '#851618');
+    bg.addColorStop(0.5, '#590c0e');
+    bg.addColorStop(1, '#2d0506');
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = isCeladon ? 'rgba(240, 224, 166, 0.08)' : 'rgba(255, 220, 130, 0.09)';
-  ctx.lineWidth = 1.5;
-  const step = 24;
-  ctx.beginPath();
-  for (let x = -H; x < W + H; x += step) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x + H, H);
-    ctx.moveTo(x, H);
-    ctx.lineTo(x + H, 0);
-  }
-  ctx.stroke();
-
-  const goldGrad = ctx.createLinearGradient(0, 0, 0, H);
-  goldGrad.addColorStop(0, '#fff4be');
-  goldGrad.addColorStop(0.5, '#e8b648');
-  goldGrad.addColorStop(1, '#a66a10');
-
-  ctx.strokeStyle = goldGrad;
-  ctx.lineWidth = 8;
-  drawRoundedRectPath(ctx, 8, 8, W - 16, H - 16, 18);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(246, 206, 114, 0.82)';
-  ctx.lineWidth = 3.5;
-  drawRoundedRectPath(ctx, 22, 22, W - 44, H - 44, 14);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(246, 206, 114, 0.45)';
-  ctx.lineWidth = 2;
-  drawRoundedRectPath(ctx, 32, 32, W - 64, H - 64, 9);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(255, 232, 166, 0.85)';
-  ctx.lineWidth = 4;
-  const kIn = 42;
-  const kLen = 22;
-  ctx.beginPath();
-  ctx.moveTo(kIn, kIn + kLen);
-  ctx.lineTo(kIn, kIn);
-  ctx.lineTo(kIn + kLen, kIn);
-  ctx.moveTo(W - kIn - kLen, kIn);
-  ctx.lineTo(W - kIn, kIn);
-  ctx.lineTo(W - kIn, kIn + kLen);
-  ctx.moveTo(kIn, H - kIn - kLen);
-  ctx.lineTo(kIn, H - kIn);
-  ctx.lineTo(kIn + kLen, H - kIn);
-  ctx.moveTo(W - kIn - kLen, H - kIn);
-  ctx.lineTo(W - kIn, H - kIn);
-  ctx.lineTo(W - kIn, H - kIn - kLen);
-  ctx.stroke();
-
-  const drawDiamond = (cy: number) => {
-    ctx.fillStyle = 'rgba(248, 212, 122, 0.10)';
-    ctx.strokeStyle = 'rgba(246, 208, 116, 0.78)';
-    ctx.lineWidth = 3.5;
+  // Delicate tone-on-tone jacquard cloud-lozenge silk pattern
+  const drawDamaskDiamond = (cy: number) => {
+    ctx.fillStyle = isCeladon ? 'rgba(220, 206, 150, 0.05)' : 'rgba(226, 182, 92, 0.06)';
+    ctx.strokeStyle = isCeladon ? 'rgba(224, 204, 142, 0.42)' : 'rgba(218, 170, 82, 0.44)';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(W / 2, cy - 58);
-    ctx.lineTo(W / 2 + 48, cy);
-    ctx.lineTo(W / 2, cy + 58);
-    ctx.lineTo(W / 2 - 48, cy);
+    ctx.moveTo(W / 2, cy - 52);
+    ctx.lineTo(W / 2 + 42, cy);
+    ctx.lineTo(W / 2, cy + 52);
+    ctx.lineTo(W / 2 - 42, cy);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 236, 174, 0.50)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isCeladon ? 'rgba(232, 214, 156, 0.28)' : 'rgba(228, 184, 96, 0.28)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(W / 2, cy - 36);
-    ctx.lineTo(W / 2 + 28, cy);
-    ctx.lineTo(W / 2, cy + 36);
-    ctx.lineTo(W / 2 - 28, cy);
+    ctx.moveTo(W / 2, cy - 32);
+    ctx.lineTo(W / 2 + 24, cy);
+    ctx.lineTo(W / 2, cy + 32);
+    ctx.lineTo(W / 2 - 24, cy);
     ctx.closePath();
     ctx.stroke();
   };
-  drawDiamond(126);
-  drawDiamond(H - 126);
+  drawDamaskDiamond(126);
+  drawDamaskDiamond(H - 126);
 
+  // Dark-lacquer central emblem plaque with slender burnished gold ring & calligraphy seal
   const midY = H / 2;
-  ctx.fillStyle = isCeladon ? '#063d38' : '#590b0b';
-  ctx.strokeStyle = goldGrad;
-  ctx.lineWidth = 6;
+  ctx.fillStyle = isCeladon ? '#063430' : '#43080a';
+  ctx.strokeStyle = isCeladon ? '#d8ba70' : '#cfa048';
+  ctx.lineWidth = 3.8;
   ctx.beginPath();
-  ctx.arc(W / 2, midY, 54, 0, Math.PI * 2);
+  ctx.arc(W / 2, midY, 50, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(247, 214, 128, 0.72)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = isCeladon ? 'rgba(228, 202, 134, 0.50)' : 'rgba(222, 178, 92, 0.50)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(W / 2, midY, 43, 0, Math.PI * 2);
+  ctx.arc(W / 2, midY, 41, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `900 58px ${fontStack}`;
+  ctx.font = `900 50px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffefba';
-  ctx.fillText(isCeladon ? '攸' : '湘', W / 2, midY + 4);
+  ctx.fillStyle = isCeladon ? '#ecd99e' : '#e6c170';
+  ctx.fillText(isCeladon ? '攸' : '湘', W / 2, midY + 3);
+
+  drawRefinedCardBackFrame(ctx, W, H, isCeladon);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -464,6 +746,59 @@ function createProceduralCardBackTexture(
 
   const roughnessMap = deriveGoldThreadRoughnessMap(canvas);
   return { map, roughnessMap };
+}
+
+/**
+ * Generates a 128x64 laminated bamboo-bone sandwich side texture ("宣纸-金/朱漆线-红木/青瓷夹心层").
+ * Remember Three.js CanvasTexture flipY=true:
+ *   y = 0  -> v = 1 (+Y Xuan-paper ivory tile face bevel)
+ *   y = 32 -> v = 0.5 (middle antique gold & lacquer bamboo-core seam)
+ *   y = 64 -> v = 0 (-Y crimson rosewood / celadon lacquer back layer)
+ */
+function createTileSideSandwichTexture(backId: CardBackId, anisotropy: number): THREE.CanvasTexture {
+  const W = 128;
+  const H = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const isCeladon = backId === 'celadon';
+
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  // Top 44%: Warm Xuan-paper ivory bone smoothly joining the tile face
+  grad.addColorStop(0.0, '#f5ead2');
+  grad.addColorStop(0.32, '#ead9b7');
+  grad.addColorStop(0.43, '#d7be8f');
+  // Middle 14%: Crisp burnished gold + vermilion/jade bamboo-core sandwich seam
+  grad.addColorStop(0.47, isCeladon ? '#9b8240' : '#a67628');
+  grad.addColorStop(0.51, isCeladon ? '#e4c97a' : '#e8be66');
+  grad.addColorStop(0.56, isCeladon ? '#1f6e64' : '#8a1e1a');
+  // Bottom 44%: Deep brocade crimson-rosewood or Longquan celadon backing layer
+  grad.addColorStop(0.62, isCeladon ? '#175c54' : '#6b1214');
+  grad.addColorStop(0.84, isCeladon ? '#0e453f' : '#4c0a0c');
+  grad.addColorStop(1.0, isCeladon ? '#09312d' : '#350608');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle horizontal laminated cardstock / bamboo grain striations
+  const rand = mulberry32(isCeladon ? 612 : 511);
+  for (let i = 0; i < 24; i++) {
+    const y = rand() * H;
+    ctx.strokeStyle = y < H * 0.46 ? 'rgba(130, 96, 48, 0.08)' : 'rgba(255, 224, 148, 0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.min(2, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** Synthesizes a gold-embroidery roughnessMap from a card back canvas (bright gold threads -> glossy, silk base -> soft) */
@@ -1075,43 +1410,158 @@ function createDiscardArcRibbonTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** 3D Hand Floating Seal Badge Texture ('坎' crimson-gold OR '听' jade-gold) */
+/** 3D Hand Floating Imperial Jade-Gold Clasp Badge ('坎' crimson-gold jade clasp OR '听' emerald-gold clasp) */
 function createHandBadgeTexture(kind: 'kan' | 'ting'): THREE.CanvasTexture {
-  const S = 128;
+  const S = 160;
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
   const fontStack = resolveCalligraphyFont();
+  const c = S / 2;
 
-  const grad = ctx.createRadialGradient(S * 0.42, S * 0.35, 6, S * 0.5, S * 0.5, S * 0.46);
+  // Soft outer golden lock glow halo
+  const halo = ctx.createRadialGradient(c, c, S * 0.34, c, c, S * 0.50);
   if (kind === 'kan') {
-    grad.addColorStop(0, '#dc2626');
-    grad.addColorStop(0.7, '#991b1b');
-    grad.addColorStop(1, '#5c0c0c');
+    halo.addColorStop(0, 'rgba(255, 214, 92, 0.55)');
+    halo.addColorStop(0.6, 'rgba(245, 168, 42, 0.22)');
+    halo.addColorStop(1, 'rgba(245, 168, 42, 0.0)');
   } else {
-    grad.addColorStop(0, '#14b8a6');
-    grad.addColorStop(0.7, '#0f766e');
-    grad.addColorStop(1, '#04423b');
+    halo.addColorStop(0, 'rgba(110, 231, 183, 0.48)');
+    halo.addColorStop(0.6, 'rgba(20, 184, 166, 0.20)');
+    halo.addColorStop(1, 'rgba(20, 184, 166, 0.0)');
   }
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, S, S);
 
-  ctx.fillStyle = grad;
+  // Sculpted outer metallic gold bezel ring
+  const goldGrad = ctx.createLinearGradient(S * 0.12, S * 0.10, S * 0.88, S * 0.90);
+  goldGrad.addColorStop(0, '#fff7c4');
+  goldGrad.addColorStop(0.45, '#e8b948');
+  goldGrad.addColorStop(1, '#9c6814');
+
+  const rOuter = S * 0.41;
+  ctx.fillStyle = goldGrad;
   ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  ctx.arc(c, c, rOuter, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = kind === 'kan' ? '#fef08a' : '#a7f3d0';
-  ctx.lineWidth = 7;
+  // Inner imperial enamel core
+  const rCore = S * 0.35;
+  const coreGrad = ctx.createRadialGradient(S * 0.40, S * 0.34, 6, c, c, rCore);
+  if (kind === 'kan') {
+    coreGrad.addColorStop(0, '#d92626');
+    coreGrad.addColorStop(0.62, '#991616');
+    coreGrad.addColorStop(1, '#540808');
+  } else {
+    coreGrad.addColorStop(0, '#18b8a4');
+    coreGrad.addColorStop(0.62, '#0c6e64');
+    coreGrad.addColorStop(1, '#043832');
+  }
+  ctx.fillStyle = coreGrad;
   ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  ctx.arc(c, c, rCore, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle recessed inner gold ring + 4 cardinal miniature clasp studs
+  ctx.strokeStyle = kind === 'kan' ? 'rgba(255, 236, 152, 0.78)' : 'rgba(167, 243, 208, 0.78)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(c, c, rCore - 5, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `900 62px ${fontStack}`;
+  ctx.fillStyle = '#fff5be';
+  const rStud = (rOuter + rCore) * 0.5;
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.arc(c + Math.cos(a) * rStud, c + Math.sin(a) * rStud, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp embossed brush calligraphy with dark drop shadow
+  ctx.font = `900 70px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff9db';
-  ctx.fillText(kind === 'kan' ? '坎' : '听', S / 2, S / 2 + 4);
+  ctx.fillStyle = 'rgba(24, 6, 4, 0.58)';
+  ctx.fillText(kind === 'kan' ? '坎' : '听', c + 2, c + 6);
+  ctx.fillStyle = '#fff9dc';
+  ctx.fillText(kind === 'kan' ? '坎' : '听', c, c + 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Soft vertical gilded lock-edge glow texture framing protected Kan columns */
+function createKanLockAuraTexture(): THREE.CanvasTexture {
+  const W = 128;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  // Soft amber-gold feathered halo around the Kan stack column
+  const passes: { blur: number; alpha: number; color: string; padX: number; padY: number }[] = [
+    { blur: 24, alpha: 0.45, color: 'rgba(245, 172, 36, 0.85)', padX: 22, padY: 18 },
+    { blur: 12, alpha: 0.70, color: 'rgba(255, 220, 96, 0.95)', padX: 20, padY: 16 },
+  ];
+  for (const p of passes) {
+    ctx.save();
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = p.blur;
+    ctx.globalAlpha = p.alpha;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 8;
+    drawRoundedRectPath(ctx, p.padX, p.padY, W - p.padX * 2, H - p.padY * 2, 16);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crisp delicate inner gilded lock border filament
+  ctx.strokeStyle = 'rgba(255, 244, 186, 0.88)';
+  ctx.lineWidth = 3;
+  drawRoundedRectPath(ctx, 20, 16, W - 40, H - 32, 14);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Soft warm-gold rounded tile halo texture for latest discard indicator on the 3D tabletop */
+function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
+  const W = 128;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  // Feathered outer golden tabletop pool
+  const rad = ctx.createRadialGradient(W / 2, H / 2, W * 0.16, W / 2, H / 2, H * 0.49);
+  rad.addColorStop(0.0, 'rgba(255, 226, 118, 0.24)');
+  rad.addColorStop(0.55, 'rgba(255, 212, 86, 0.36)');
+  rad.addColorStop(0.82, 'rgba(245, 184, 52, 0.16)');
+  rad.addColorStop(1.0, 'rgba(245, 184, 52, 0.0)');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Crisp luminous rounded tile ring around the latest discarded card
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 224, 102, 0.95)';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = 'rgba(255, 240, 160, 0.92)';
+  ctx.lineWidth = 5.5;
+  drawRoundedRectPath(ctx, 22, 22, W - 44, H - 44, 16);
+  ctx.stroke();
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1127,7 +1577,8 @@ type TileSurfaceMaterial =
 /**
  * Self-contained lazy GPU texture & Sculpted PBR Quality-Tier Material Cache.
  * - Prefers custom hand-painted card back textures (`./art/card_back_{brocade,celadon}.webp`)
- *   with zero-hitch procedural fallback & auto-synthesized gold-thread roughnessMap.
+ *   harmonized with museum Song-brocade / Longquan celadon lacquer framing & gold-thread roughnessMap.
+ * - Features laminated bamboo-bone sandwich side textures ("宣纸-金/朱漆线-红木/青瓷夹心层").
  * - Listens to `document.fonts.ready` to auto-refresh all cached Zipai calligraphy faces & bump maps.
  * - Includes 512x512 carved rosewood key-fret relief & oxidized antique bronze patina maps.
  * - dispose() releases every single CanvasTexture and Material with zero leaks.
@@ -1143,6 +1594,7 @@ export class TileTextureCache {
     CardBackId,
     { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture }
   >();
+  private readonly sideSandwichTextures = new Map<CardBackId, THREE.CanvasTexture>();
   private readonly backArtRequested = new Set<CardBackId>();
   private readonly feltTextures = new Map<TableThemeId, THREE.CanvasTexture>();
 
@@ -1162,11 +1614,14 @@ export class TileTextureCache {
   public readonly inkShockwaveTex: THREE.CanvasTexture;
   public readonly handSelectionAuraTex: THREE.CanvasTexture;
   public readonly discardRibbonTex: THREE.CanvasTexture;
+  public readonly kanLockAuraTex: THREE.CanvasTexture;
+  public readonly latestDiscardHaloTex: THREE.CanvasTexture;
 
   // Quality-tier materials (rebuilt cleanly on quality change with zero leak)
   private readonly faceMaterials = new Map<string, TileSurfaceMaterial>();
   private readonly highlightFaceMaterials = new Map<string, TileSurfaceMaterial>();
   private readonly backMaterials = new Map<CardBackId, TileSurfaceMaterial>();
+  private readonly sideBoneByBack = new Map<CardBackId, TileSurfaceMaterial>();
   private readonly feltMaterials = new Map<TableThemeId, TileSurfaceMaterial>();
   private readonly fullTileMaterialArrays = new Map<string, THREE.Material[]>();
   private readonly flatFaceMaterialArrays = new Map<string, THREE.Material[]>();
@@ -1205,6 +1660,8 @@ export class TileTextureCache {
     this.inkShockwaveTex = createInkGoldShockwaveTexture();
     this.handSelectionAuraTex = createHandSelectionAuraTexture();
     this.discardRibbonTex = createDiscardArcRibbonTexture();
+    this.kanLockAuraTex = createKanLockAuraTexture();
+    this.latestDiscardHaloTex = createLatestDiscardHaloTexture();
 
     this.contactShadowMaterial = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
@@ -1257,14 +1714,7 @@ export class TileTextureCache {
     img.onload = () => {
       if (this.disposed || img.naturalWidth < 32 || img.naturalHeight < 32) return;
 
-      const W = 512;
-      const H = 1024;
-      const canvas = document.createElement('canvas');
-      canvas.width = W;
-      canvas.height = H;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, W, H);
+      const canvas = composeRefinedCardBackCanvas(img, backId);
 
       const newMap = new THREE.CanvasTexture(canvas);
       newMap.colorSpace = THREE.SRGBColorSpace;
@@ -1318,43 +1768,77 @@ export class TileTextureCache {
     return true;
   }
 
+  private getSideSandwichTexture(backId: CardBackId): THREE.CanvasTexture {
+    let tex = this.sideSandwichTextures.get(backId);
+    if (!tex) {
+      tex = createTileSideSandwichTexture(backId, this.anisotropy);
+      this.sideSandwichTextures.set(backId, tex);
+    }
+    return tex;
+  }
+
+  public getSideBoneMaterial(backId: CardBackId = 'brocade'): TileSurfaceMaterial {
+    let mat = this.sideBoneByBack.get(backId);
+    if (!mat) {
+      const sideTex = this.getSideSandwichTexture(backId);
+      const env = this.quality === 'low' ? null : this.envMap;
+      if (this.quality === 'high') {
+        mat = new THREE.MeshPhysicalMaterial({
+          map: sideTex,
+          roughness: 0.44,
+          metalness: 0.04,
+          clearcoat: 0.34,
+          clearcoatRoughness: 0.34,
+          envMap: env,
+          envMapIntensity: 0.48,
+        });
+      } else if (this.quality === 'medium') {
+        mat = new THREE.MeshStandardMaterial({
+          map: sideTex,
+          roughness: 0.46,
+          metalness: 0.04,
+          envMap: env,
+          envMapIntensity: 0.38,
+        });
+      } else {
+        mat = new THREE.MeshLambertMaterial({ map: sideTex });
+      }
+      this.sideBoneByBack.set(backId, mat);
+    }
+    return mat;
+  }
+
   private buildBaseTierMaterials(): void {
     const q = this.quality;
     const env = q === 'low' ? null : this.envMap;
 
-    if (q === 'high') {
-      this.sideBoneMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xdfd0ae,
-        roughness: 0.40,
-        metalness: 0.02,
-        clearcoat: 0.45,
-        clearcoatRoughness: 0.28,
-        envMap: env,
-        envMapIntensity: 0.52,
-      });
+    // Default laminated bamboo-bone sandwich side material (brocade)
+    this.sideBoneMaterial = this.getSideBoneMaterial('brocade');
 
+    if (q === 'high') {
       this.sideHighlightMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xf4dca0,
+        color: 0xf6df9c,
         emissive: 0x6b4a00,
         emissiveIntensity: 0.45,
         roughness: 0.34,
-        metalness: 0.06,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.22,
+        metalness: 0.08,
+        clearcoat: 0.46,
+        clearcoatRoughness: 0.26,
         envMap: env,
-        envMapIntensity: 0.62,
+        envMapIntensity: 0.58,
       });
 
+      // Protected Kan column gilded lock-edge rim material
       this.sideKanGoldMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xeed493,
-        emissive: 0x5c3e08,
-        emissiveIntensity: 0.32,
-        roughness: 0.34,
-        metalness: 0.14,
-        clearcoat: 0.55,
+        color: 0xf4d888,
+        emissive: 0x764c06,
+        emissiveIntensity: 0.42,
+        roughness: 0.30,
+        metalness: 0.26,
+        clearcoat: 0.48,
         clearcoatRoughness: 0.24,
         envMap: env,
-        envMapIntensity: 0.65,
+        envMapIntensity: 0.72,
       });
 
       // Carved 512x512 rosewood lacquer with key-fret relief bump + groove roughness
@@ -1383,32 +1867,24 @@ export class TileTextureCache {
         emissiveIntensity: 0.18,
       });
     } else if (q === 'medium') {
-      this.sideBoneMaterial = new THREE.MeshStandardMaterial({
-        color: 0xdfd0ae,
-        roughness: 0.44,
-        metalness: 0.02,
-        envMap: env,
-        envMapIntensity: 0.40,
-      });
-
       this.sideHighlightMaterial = new THREE.MeshStandardMaterial({
-        color: 0xf4dca0,
+        color: 0xf6df9c,
         emissive: 0x6b4a00,
         emissiveIntensity: 0.45,
         roughness: 0.36,
-        metalness: 0.06,
+        metalness: 0.08,
         envMap: env,
         envMapIntensity: 0.48,
       });
 
       this.sideKanGoldMaterial = new THREE.MeshStandardMaterial({
-        color: 0xeed493,
-        emissive: 0x5c3e08,
-        emissiveIntensity: 0.30,
-        roughness: 0.38,
-        metalness: 0.10,
+        color: 0xf4d888,
+        emissive: 0x724906,
+        emissiveIntensity: 0.40,
+        roughness: 0.34,
+        metalness: 0.22,
         envMap: env,
-        envMapIntensity: 0.48,
+        envMapIntensity: 0.56,
       });
 
       this.mahoganyMaterial = new THREE.MeshStandardMaterial({
@@ -1432,16 +1908,15 @@ export class TileTextureCache {
         emissiveIntensity: 0.22,
       });
     } else {
-      this.sideBoneMaterial = new THREE.MeshLambertMaterial({ color: 0xdfd0ae });
       this.sideHighlightMaterial = new THREE.MeshLambertMaterial({
-        color: 0xf4dca0,
+        color: 0xf6df9c,
         emissive: 0x6b4a00,
         emissiveIntensity: 0.45,
       });
       this.sideKanGoldMaterial = new THREE.MeshLambertMaterial({
-        color: 0xeed493,
-        emissive: 0x543806,
-        emissiveIntensity: 0.28,
+        color: 0xf4d888,
+        emissive: 0x684206,
+        emissiveIntensity: 0.38,
       });
       this.mahoganyMaterial = new THREE.MeshLambertMaterial({ map: this.woodMaps.map });
       this.bronzeMaterial = new THREE.MeshLambertMaterial({
@@ -1464,21 +1939,21 @@ export class TileTextureCache {
         mat = new THREE.MeshPhysicalMaterial({
           map: entry.map,
           roughnessMap: entry.roughnessMap,
-          roughness: 0.82,
-          metalness: 0.14,
-          clearcoat: 0.34,
-          clearcoatRoughness: 0.30,
+          roughness: 0.74,
+          metalness: 0.12,
+          clearcoat: 0.36,
+          clearcoatRoughness: 0.34,
           envMap: this.envMap,
-          envMapIntensity: 0.54,
+          envMapIntensity: 0.48,
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
           map: entry.map,
           roughnessMap: entry.roughnessMap,
-          roughness: 0.82,
+          roughness: 0.76,
           metalness: 0.10,
           envMap: this.envMap,
-          envMapIntensity: 0.42,
+          envMapIntensity: 0.40,
         });
       } else {
         mat = new THREE.MeshLambertMaterial({ map: entry.map });
@@ -1508,34 +1983,35 @@ export class TileTextureCache {
       let hMat = this.highlightFaceMaterials.get(key);
       if (!hMat) {
         if (this.quality === 'high') {
+          // Warm silk-paper luster with golden selection shimmer (zero harsh plastic glare)
           hMat = new THREE.MeshPhysicalMaterial({
             map: pair.colorTex,
             bumpMap: pair.bumpTex,
-            bumpScale: 0.008,
-            roughness: 0.28,
+            bumpScale: 0.011,
+            roughness: 0.38,
             metalness: 0.02,
-            clearcoat: 0.65,
-            clearcoatRoughness: 0.20,
+            clearcoat: 0.42,
+            clearcoatRoughness: 0.32,
             envMap: this.envMap,
-            envMapIntensity: 0.62,
+            envMapIntensity: 0.50,
             emissive: new THREE.Color(0x5c4200),
-            emissiveIntensity: 0.55,
+            emissiveIntensity: 0.52,
           });
         } else if (this.quality === 'medium') {
           hMat = new THREE.MeshStandardMaterial({
             map: pair.colorTex,
-            roughness: 0.34,
-            metalness: 0.03,
+            roughness: 0.42,
+            metalness: 0.02,
             envMap: this.envMap,
-            envMapIntensity: 0.48,
+            envMapIntensity: 0.42,
             emissive: new THREE.Color(0x5c4200),
-            emissiveIntensity: 0.55,
+            emissiveIntensity: 0.52,
           });
         } else {
           hMat = new THREE.MeshLambertMaterial({
             map: pair.colorTex,
             emissive: new THREE.Color(0x5c4200),
-            emissiveIntensity: 0.55,
+            emissiveIntensity: 0.52,
           });
         }
         this.highlightFaceMaterials.set(key, hMat);
@@ -1546,24 +2022,25 @@ export class TileTextureCache {
     let mat = this.faceMaterials.get(key);
     if (!mat) {
       if (this.quality === 'high') {
+        // Balanced warm Xuan-paper satin sheen + engraved character bump (anti-plastic!)
         mat = new THREE.MeshPhysicalMaterial({
           map: pair.colorTex,
           bumpMap: pair.bumpTex,
-          bumpScale: 0.008,
-          roughness: 0.30,
+          bumpScale: 0.011,
+          roughness: 0.42,
           metalness: 0.02,
-          clearcoat: 0.62,
-          clearcoatRoughness: 0.22,
+          clearcoat: 0.36,
+          clearcoatRoughness: 0.36,
           envMap: this.envMap,
-          envMapIntensity: 0.58,
+          envMapIntensity: 0.46,
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
           map: pair.colorTex,
-          roughness: 0.36,
+          roughness: 0.44,
           metalness: 0.02,
           envMap: this.envMap,
-          envMapIntensity: 0.44,
+          envMapIntensity: 0.38,
         });
       } else {
         mat = new THREE.MeshLambertMaterial({ map: pair.colorTex });
@@ -1576,7 +2053,7 @@ export class TileTextureCache {
   public getBackOnlyMaterials(backId: CardBackId): THREE.Material[] {
     let arr = this.backOnlyMaterialArrays.get(backId);
     if (!arr) {
-      arr = [this.sideBoneMaterial, this.getBackMaterial(backId)];
+      arr = [this.getSideBoneMaterial(backId), this.getBackMaterial(backId)];
       this.backOnlyMaterialArrays.set(backId, arr);
     }
     return arr;
@@ -1587,9 +2064,10 @@ export class TileTextureCache {
     isBig: boolean,
     highlighted: boolean,
     kanGoldSide = false,
+    backId: CardBackId = 'brocade',
   ): THREE.Material[] {
     const v = Math.max(1, Math.min(10, Math.round(value)));
-    const sideFlag = highlighted ? 'H' : kanGoldSide ? 'K' : 'N';
+    const sideFlag = highlighted ? 'H' : kanGoldSide ? 'K' : backId;
     const key = `${isBig ? 'B' : 'S'}${v}_${sideFlag}`;
     let arr = this.flatFaceMaterialArrays.get(key);
     if (!arr) {
@@ -1597,7 +2075,7 @@ export class TileTextureCache {
         ? this.sideHighlightMaterial
         : kanGoldSide
           ? this.sideKanGoldMaterial
-          : this.sideBoneMaterial;
+          : this.getSideBoneMaterial(backId);
       arr = [sideMat, this.getFaceMaterial(v, isBig, highlighted)];
       this.flatFaceMaterialArrays.set(key, arr);
     }
@@ -1615,7 +2093,7 @@ export class TileTextureCache {
     let arr = this.fullTileMaterialArrays.get(key);
     if (!arr) {
       arr = [
-        highlighted ? this.sideHighlightMaterial : this.sideBoneMaterial,
+        highlighted ? this.sideHighlightMaterial : this.getSideBoneMaterial(backId),
         this.getFaceMaterial(v, isBig, highlighted),
         this.getBackMaterial(backId),
       ];
@@ -1662,7 +2140,7 @@ export class TileTextureCache {
   }
 
   public updateHighlightPulse(elapsedSec: number, reducedMotion: boolean): void {
-    const intensity = reducedMotion ? 0.55 : 0.46 + 0.16 * Math.sin(elapsedSec * 5.2);
+    const intensity = reducedMotion ? 0.52 : 0.44 + 0.15 * Math.sin(elapsedSec * 5.2);
     this.highlightFaceMaterials.forEach((mat) => {
       mat.emissiveIntensity = intensity;
     });
@@ -1673,9 +2151,9 @@ export class TileTextureCache {
     this.faceMaterials.forEach((m) => m.dispose());
     this.highlightFaceMaterials.forEach((m) => m.dispose());
     this.backMaterials.forEach((m) => m.dispose());
+    this.sideBoneByBack.forEach((m) => m.dispose());
     this.feltMaterials.forEach((m) => m.dispose());
 
-    this.sideBoneMaterial?.dispose();
     this.sideHighlightMaterial?.dispose();
     this.sideKanGoldMaterial?.dispose();
     this.mahoganyMaterial?.dispose();
@@ -1684,6 +2162,7 @@ export class TileTextureCache {
     this.faceMaterials.clear();
     this.highlightFaceMaterials.clear();
     this.backMaterials.clear();
+    this.sideBoneByBack.clear();
     this.feltMaterials.clear();
     this.fullTileMaterialArrays.clear();
     this.flatFaceMaterialArrays.clear();
@@ -1708,6 +2187,7 @@ export class TileTextureCache {
       entry.map.dispose();
       entry.roughnessMap.dispose();
     });
+    this.sideSandwichTextures.forEach((t) => t.dispose());
     this.feltTextures.forEach((t) => t.dispose());
 
     this.feltMaps.bumpMap.dispose();
@@ -1723,6 +2203,8 @@ export class TileTextureCache {
     this.inkShockwaveTex.dispose();
     this.handSelectionAuraTex.dispose();
     this.discardRibbonTex.dispose();
+    this.kanLockAuraTex.dispose();
+    this.latestDiscardHaloTex.dispose();
 
     this.contactShadowMaterial.dispose();
     this.kanBadgeMaterial.dispose();
@@ -1730,6 +2212,7 @@ export class TileTextureCache {
 
     this.facePairs.clear();
     this.backTextures.clear();
+    this.sideSandwichTextures.clear();
     this.backArtRequested.clear();
     this.feltTextures.clear();
   }

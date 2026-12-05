@@ -308,10 +308,11 @@ export class OfflinePracticeSession {
     > = {
       CHI: { type: 'chi', text: '吃', sfx: 'chi' },
       PENG: { type: 'peng', text: '碰', sfx: 'peng' },
-      SAO: { type: 'sao', text: '扫', sfx: 'sao' },
+      SAO: { type: 'sao', text: '偎', sfx: 'sao' },
       PAO: { type: 'pao', text: '跑', sfx: 'pao' },
       TI: { type: 'ti', text: '提', sfx: 'ti' },
       OPENING_TI: { type: 'ti', text: '起手提', sfx: 'opening_ti' },
+      OPENING_KAN: { type: 'sao', text: '起手摸', sfx: 'sao' },
       HU: { type: 'hu', text: '胡', sfx: 'hu' },
     };
     const info = map[la.type];
@@ -319,11 +320,13 @@ export class OfflinePracticeSession {
       const lastScoreEv = this.state.actionScoreLog[this.state.actionScoreLog.length - 1];
       const delta =
         lastScoreEv && lastScoreEv.seat === la.seat ? lastScoreEv.deltas[la.seat] : undefined;
+      const fxText =
+        la.label && la.label.length <= 4 ? la.label : info.text;
       this.cb.onFx({
         id: this.fxSeq++,
         seatIndex: la.seat,
         type: info.type,
-        text: info.text,
+        text: fxText,
         scoreDelta: delta,
       });
       if (la.type === 'HU' && this.state.roundResult) {

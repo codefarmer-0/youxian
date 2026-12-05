@@ -23,6 +23,7 @@ export interface ServerConfig {
   testMaxAssets: boolean;
   antiAddictionStrict: boolean;
   turnTimeoutMs: number;
+  roundEndAutoNextMs: number;
   aiActionDelayMs: number;
   matchmakingAiFillMs: number;
   dissolveTimeoutMs: number;
@@ -76,10 +77,11 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     jwtRefreshTtlSec: envInt('JWT_REFRESH_TTL_SEC', 86400 * 14),
     adminApiKey: process.env.ADMIN_API_KEY ?? 'youxian-admin-dev-key-change-in-prod',
     corsOrigin: process.env.CORS_ORIGIN ?? '*',
-    sandboxPayment: envBool('SANDBOX_PAYMENT', true),
+    sandboxPayment: envBool('SANDBOX_PAYMENT', nodeEnv !== 'production'),
     testMaxAssets: defaultTestMaxAssets,
     antiAddictionStrict: envBool('ANTI_ADDICTION_STRICT', false),
-    turnTimeoutMs: envInt('TURN_TIMEOUT_MS', 15000),
+    turnTimeoutMs: envInt('TURN_TIMEOUT_MS', 20000),
+    roundEndAutoNextMs: envInt('ROUND_END_AUTO_NEXT_MS', 15000),
     aiActionDelayMs: envInt('AI_ACTION_DELAY_MS', 350),
     matchmakingAiFillMs: envInt('MATCHMAKING_AI_FILL_MS', 3000),
     dissolveTimeoutMs: envInt('DISSOLVE_TIMEOUT_MS', 30000),

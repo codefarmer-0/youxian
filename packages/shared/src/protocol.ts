@@ -46,7 +46,7 @@ export type ClientMessage =
 export interface ActionEffectPayload {
   seq: number;
   seat: SeatIndex;
-  effect: ActionType | 'OPENING_TI' | 'WUFU_ALARM' | 'HUANG_ZHUANG';
+  effect: ActionType | 'OPENING_TI' | 'OPENING_KAN' | 'WUFU_ALARM' | 'HUANG_ZHUANG';
   tileId?: TileId;
   text: string;
   scoreDelta?: number;

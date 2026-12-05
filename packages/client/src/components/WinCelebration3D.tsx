@@ -435,7 +435,19 @@ export const WinCelebration3D: React.FC<{
           </div>
         </div>
 
-        <div style={{ fontSize: 10.5, color: 'rgba(255, 244, 210, 0.78)', marginTop: 2 }}>
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            color: '#fef3c7',
+            marginTop: 4,
+            background: 'rgba(14, 7, 4, 0.72)',
+            border: '1px solid rgba(245, 203, 92, 0.44)',
+            padding: '3px 14px',
+            borderRadius: 999,
+            boxShadow: '0 3px 10px rgba(0,0,0,0.55)',
+          }}
+        >
           轻触任意处立即查看结算
         </div>
       </div>

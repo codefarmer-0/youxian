@@ -302,7 +302,7 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
       openingHuSeat: null,
       actionScoreLog: [],
       players: [
-        { ...base.players[0], hand: [fourth15, ...take(14)], melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0 },
+        { ...base.players[0], hand: [fourth15, ...take(14)], melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0, actionScore: 0 },
         {
           ...base.players[1],
           hand: p1Hand,
@@ -310,9 +310,10 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
           discards: [],
           tiPaoCount: 1,
           pengSaoCount: 1,
+          actionScore: 0,
         },
-        { ...base.players[2], hand: take(14), melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0 },
-        { ...base.players[3], hand: take(14), melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0 },
+        { ...base.players[2], hand: take(14), melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0, actionScore: 0 },
+        { ...base.players[3], hand: take(14), melds: [], discards: [], tiPaoCount: 0, pengSaoCount: 0, actionScore: 0 },
       ],
       deck: pool,
     };
@@ -502,9 +503,9 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
     assert.equal(res.loserSeat, 0);
     assert.ok(res.huTypes.includes('DI_HU'), '庄家首张点炮应判定为地胡');
     assert.ok(res.huTypes.includes('DIAN_PAO'), '点炮应标注点炮包付');
-    // 地胡基础 10 分，点炮包付 3 份 = 30 分，Seat 0 独付 -30，Seat 2/3 为 0
-    assert.equal(res.huScoreDeltas[1], 30);
-    assert.equal(res.huScoreDeltas[0], -30);
+    // 闲逸碰胡规则：地胡由庄家独付 24 倍底分，Seat 0 独付 -24，Seat 2/3 为 0
+    assert.equal(res.huScoreDeltas[1], 24);
+    assert.equal(res.huScoreDeltas[0], -24);
     assert.equal(res.huScoreDeltas[2], 0);
     assert.equal(res.huScoreDeltas[3], 0);
   });

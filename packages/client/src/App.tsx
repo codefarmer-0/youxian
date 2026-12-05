@@ -253,7 +253,8 @@ export const App: React.FC = () => {
   // Load commercial lobby data ONLY in Online mode
   const refreshOnlineLobbyData = useCallback(async () => {
     try {
-      const [items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
+      const [profile, items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
+        api.getProfile(),
         api.getShopItems(),
         api.getCheckInStatus(),
         api.getSubsidyStatus(),
@@ -263,6 +264,9 @@ export const App: React.FC = () => {
         api.getAnnouncements(),
       ]);
 
+      if (profile.status === 'fulfilled') {
+        setOnlineUser(userProfileToVM(profile.value));
+      }
       if (anns.status === 'fulfilled' && anns.value.length > 0) {
         setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
       }
@@ -387,11 +391,16 @@ export const App: React.FC = () => {
           break;
         }
         case 'ACTION_EFFECT': {
-          const eff = msg.payload.effect;
+          const eff: string = msg.payload.effect;
           const map: Record<string, ActionFxVM['type']> = {
             CHI: 'chi',
             PENG: 'peng',
+            PENG_SAN_DA: 'peng',
+            PENG_SI_QING: 'peng',
             SAO: 'sao',
+            SAO_SAN_DA: 'sao',
+            SAO_SI_QING: 'sao',
+            OPENING_KAN: 'sao',
             PAO: 'pao',
             TI: 'ti',
             OPENING_TI: 'ti',
@@ -411,9 +420,12 @@ export const App: React.FC = () => {
           else if (eff === 'OPENING_TI') soundEngine.playAction('opening_ti');
           else if (eff === 'TI') soundEngine.playAction('ti');
           else if (eff === 'PAO') soundEngine.playAction('pao');
-          else if (eff === 'SAO')
-            soundEngine.playAction(msg.payload.text?.includes('臭') ? 'chou_sao' : 'sao');
-          else if (eff === 'PENG') soundEngine.playAction('peng');
+          else if (eff === 'SAO' || eff === 'SAO_SAN_DA' || eff === 'SAO_SI_QING' || eff === 'OPENING_KAN')
+            soundEngine.playAction(
+              msg.payload.text?.includes('臭') || msg.payload.text?.includes('亮偎') ? 'chou_sao' : 'sao',
+            );
+          else if (eff === 'PENG' || eff === 'PENG_SAN_DA' || eff === 'PENG_SI_QING')
+            soundEngine.playAction('peng');
           else if (eff === 'CHI') soundEngine.playAction('chi');
           else if (eff === 'HU') soundEngine.playAction('hu', true);
           break;
@@ -828,23 +840,40 @@ export const App: React.FC = () => {
         : null;
 
   // Silent once-per-session update check:
-  // - Native Capacitor APK: always checks on launch/lobby (both online & offline modes, 4s timeout silent ignore if truly offline)
+  // - Native Capacitor APK: always checks on launch/lobby (both online & offline modes, 10s timeout silent ignore if truly offline)
   // - Web/H5 browser: only checks when in Online mode (keeps browser offline mode 100% zero-network)
+  // - Delayed 1500ms after mount so it never competes with cold-start Lobby3DScene WebGL initialization
+  // - Tracks true component unmount via isMountedRef so appMode null -> online never swallows an in-flight update response
+  const appMountedRef = useRef(true);
+  useEffect(() => {
+    appMountedRef.current = true;
+    return () => {
+      appMountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     const isNative = isNativeCapacitorApp();
     if ((!isNative && appMode !== 'online') || autoCheckedUpdateRef.current) return;
-    autoCheckedUpdateRef.current = true;
-    checkAppUpdate({ manual: false, offlineMode: appMode === 'offline' })
-      .then((res) => {
-        if (res.hasUpdate) {
-          setUpdateInfo(res);
-          const remoteCode = res.remote?.versionCode ?? 0;
-          if (res.forceUpdate || !isUpdateDismissedToday(remoteCode)) {
-            setShowUpdateModal(true);
+    const timer = window.setTimeout(() => {
+      if (!appMountedRef.current || autoCheckedUpdateRef.current) return;
+      autoCheckedUpdateRef.current = true;
+      checkAppUpdate({ manual: false, offlineMode: appMode === 'offline' })
+        .then((res) => {
+          if (!appMountedRef.current) return;
+          if (res.hasUpdate) {
+            setUpdateInfo(res);
+            const remoteCode = res.remote?.versionCode ?? 0;
+            if (res.forceUpdate || !isUpdateDismissedToday(remoteCode)) {
+              setShowUpdateModal(true);
+            }
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [appMode]);
 
   const handleManualCheckUpdate = async (): Promise<UpdateCheckResult> => {
@@ -898,6 +927,14 @@ export const App: React.FC = () => {
             }
           : prev,
       );
+      api
+        .updateProfile(patch)
+        .then((updated) => {
+          setOnlineUser(userProfileToVM(updated));
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : '保存玩家资料失败，请稍后重试');
+        });
     }
   };
 
@@ -1131,7 +1168,7 @@ export const App: React.FC = () => {
       const res = claimOfflineCheckIn(offlineUser);
       setOfflineUser(res.profile);
       setOfflineSignIn(getOfflineCheckInState());
-      return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 房卡` : ''}`;
+      return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
     }
 
     const res = await api.claimCheckIn();
@@ -1153,7 +1190,7 @@ export const App: React.FC = () => {
       setOnlineCanSignInToday(false);
       setOnlineSignInStreak(res.streakDays);
     }
-    return `签到成功！获得 +${res.rewardGold} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 房卡` : ''}`;
+    return `签到成功！获得 +${res.rewardGold} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
   };
 
   const handleClaimRelief = async (): Promise<string> => {
@@ -1335,7 +1372,11 @@ export const App: React.FC = () => {
                 } else {
                   const cfg = activeTable.config;
                   handleLeaveTable();
-                  handleCreateRoom(cfg);
+                  if (cfg.mode === 'gold') {
+                    handleQuickMatch(tierIdToGoldTier(cfg.tierId || 'BEGINNER'));
+                  } else {
+                    handleCreateRoom(cfg);
+                  }
                 }
               }}
               onBackLobby={handleLeaveTable}
@@ -1499,7 +1540,12 @@ export const App: React.FC = () => {
       )}
 
       {modal === 'leaderboard' && appMode === 'online' && (
-        <LeaderboardModal entries={leaderboard} onClose={() => setModal(null)} />
+        <LeaderboardModal
+          entries={leaderboard}
+          currentUserId={activeUser?.id}
+          currentNickname={activeUser?.nickname}
+          onClose={() => setModal(null)}
+        />
       )}
 
       {modal === 'rules' && <RulesModal onClose={() => setModal(null)} />}

@@ -55,10 +55,14 @@ function buildVisibleContextFromGame(state: GameState, seat: SeatIndex): Visible
       discardCodeCounts[c]++;
     }
     for (const m of pl.melds) {
-      // 严守公平性：AI 绝不偷看他家暗扫牌面
+      // 严守公平性：AI 绝不偷看他家暗扫牌面；亮偎(两暗一明)与提(三暗一明)因公开牌码，全组牌码均属公开信息
       if (s !== seat && m.hidden && m.type === 'SAO') continue;
-      for (const id of m.tiles) {
-        if (id >= 0) visibleCodeCounts[tileIdToCode(id)]++;
+      if (m.tileCode !== undefined && (m.type === 'CHOU_SAO' || m.type === 'TI')) {
+        visibleCodeCounts[m.tileCode] += m.tiles.length;
+      } else {
+        for (const id of m.tiles) {
+          if (id >= 0) visibleCodeCounts[tileIdToCode(id)]++;
+        }
       }
     }
     if (s !== seat) {
@@ -102,8 +106,12 @@ function buildVisibleContextFromSanitized(sanitized: SanitizedGameState): Visibl
       discardCodeCounts[c]++;
     }
     for (const m of pl.melds) {
-      for (const id of m.tiles) {
-        if (id >= 0) visibleCodeCounts[tileIdToCode(id)]++;
+      if (m.tileCode !== undefined && (m.type === 'CHOU_SAO' || m.type === 'TI')) {
+        visibleCodeCounts[m.tileCode] += m.tiles.length;
+      } else {
+        for (const id of m.tiles) {
+          if (id >= 0) visibleCodeCounts[tileIdToCode(id)]++;
+        }
       }
     }
     if (s !== seat) {

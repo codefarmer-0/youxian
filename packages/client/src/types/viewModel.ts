@@ -87,6 +87,8 @@ export interface TileVM {
   value: number; // 1..10
   isBig: boolean; // false = 一..十, true = 壹..拾
   code?: string;
+  /** True when this specific tile is masked/face-down (e.g. -1 in opponent SAO / CHOU_SAO / TI) */
+  faceDown?: boolean;
 }
 
 export type MeldTypeVM = 'chi' | 'peng' | 'sao' | 'wei' | 'pao' | 'ti' | 'kan';
@@ -199,6 +201,7 @@ export interface TableStateVM {
   totalRounds: number;
   deckRemaining: number;
   mySeat: number;
+  isOwner?: boolean;
   currentTurnSeat: number;
   canDiscard: boolean;
   mustDiscardTileIds?: number[];

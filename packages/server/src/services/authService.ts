@@ -483,6 +483,62 @@ export class AuthService {
       .run(base + minutes, today, Date.now(), userId);
   }
 
+  public updateProfile(
+    userId: string,
+    patch: { nickname?: unknown; avatar?: unknown }
+  ): UserRow {
+    const user = this.requireActiveUser(userId);
+    let nextNickname = user.nickname;
+    let nextAvatar = user.avatar;
+    let changed = false;
+
+    if (patch.nickname !== undefined) {
+      if (typeof patch.nickname !== 'string') {
+        throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be a string');
+      }
+      const cleaned = patch.nickname
+        .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const charLen = Array.from(cleaned).length;
+      if (charLen < 1 || charLen > 16) {
+        throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be 1-16 characters');
+      }
+      nextNickname = cleaned;
+      changed = true;
+    }
+
+    if (patch.avatar !== undefined) {
+      if (typeof patch.avatar !== 'string') {
+        throw new HttpError(400, 'INVALID_AVATAR', 'Avatar must be a string');
+      }
+      const cleanedAvatar = patch.avatar.trim();
+      if (
+        cleanedAvatar.length < 1 ||
+        cleanedAvatar.length > 64 ||
+        !/^[a-zA-Z0-9._-]+$/.test(cleanedAvatar)
+      ) {
+        throw new HttpError(
+          400,
+          'INVALID_AVATAR',
+          'Avatar must be 1-64 safe identifier characters'
+        );
+      }
+      nextAvatar = cleanedAvatar;
+      changed = true;
+    }
+
+    if (!changed) {
+      throw new HttpError(400, 'EMPTY_PROFILE_UPDATE', 'Provide nickname or avatar to update');
+    }
+
+    this.db.db
+      .prepare('UPDATE users SET nickname = ?, avatar = ?, updated_at = ? WHERE id = ?')
+      .run(nextNickname, nextAvatar, Date.now(), user.id);
+
+    return this.requireActiveUser(user.id);
+  }
+
   private issueTokens(user: UserRow): AuthResponse {
     const access = signJwt(
       { sub: user.id, role: user.role, typ: 'access' },

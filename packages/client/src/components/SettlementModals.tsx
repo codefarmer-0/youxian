@@ -195,7 +195,7 @@ export const RoundResultModal: React.FC<{
                       background: 'rgba(180, 83, 9, 0.35)',
                       border: '1px solid #fbbf24',
                       borderRadius: 8,
-                      padding: '3px 8px',
+                      padding: '7px 10px 5px 10px',
                     }}
                   >
                     <TileSVG value={result.xingTile.value} isBig={result.xingTile.isBig} size="xs" badge="醒" />
@@ -260,8 +260,8 @@ export const RoundResultModal: React.FC<{
                         <span
                           style={{
                             position: 'absolute',
-                            top: -4,
-                            right: -5,
+                            top: -6,
+                            right: -8,
                             background:
                               p.dealerStreak > 1
                                 ? 'linear-gradient(180deg, #ef4444, #991b1b)'
@@ -269,10 +269,10 @@ export const RoundResultModal: React.FC<{
                             color: '#fffbeb',
                             border: '1px solid #fde047',
                             borderRadius: 999,
-                            fontSize: 8,
+                            fontSize: 7.5,
                             fontWeight: 900,
-                            padding: '0 3.5px',
-                            lineHeight: '12px',
+                            padding: '0 3px',
+                            lineHeight: '11px',
                             whiteSpace: 'nowrap',
                             boxShadow: '0 1px 4px rgba(0,0,0,0.65)',
                           }}
@@ -400,7 +400,7 @@ export const FinalResultModal: React.FC<{
 
       <div
         style={{
-          padding: 14,
+          padding: '20px 14px 14px',
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))',
           gap: 10,
@@ -464,7 +464,7 @@ export const FinalResultModal: React.FC<{
             </div>
             <div style={{ fontSize: 11, color: '#d7c094', lineHeight: 1.5 }}>
               胡牌 {p.huCount} 次<br />
-              最高 {p.maxFan} 番 · 连中 {p.lianZhongCount} 次
+              单局最高 {p.maxFan >= 0 ? `+${p.maxFan}` : p.maxFan}分 · 自摸 {p.lianZhongCount} 次
             </div>
           </div>
         ))}

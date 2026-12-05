@@ -52,7 +52,7 @@ import { AudioSettings, soundEngine } from '../utils/audio';
 import { useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
-import { DismissVoteModal, QuickChatDrawer, resolvePropArt } from './ChatAndVoteOverlays';
+import { DismissVoteModal, QuickChatDrawer, resolveEmojiArt, resolvePropArt } from './ChatAndVoteOverlays';
 import {
   Table3DCanvas,
   detectWebGLSupport,
@@ -107,76 +107,76 @@ const ACTION_FX_PALETTE: Record<
   { bg: string; border: string; text: string; ink: string; ring: string; glow: string }
 > = {
   chi: {
-    bg: 'radial-gradient(circle at 35% 28%, #10b981 0%, #065f46 72%, #022c22 100%)',
-    border: '#a7f3d0',
-    text: '#ecfdf5',
-    ink: '#064e3b',
-    ring: 'rgba(110, 231, 183, 0.82)',
-    glow: 'rgba(16, 185, 129, 0.65)',
+    bg: 'radial-gradient(circle at 35% 26%, #5eead4 0%, #0f8a65 62%, #043326 100%)',
+    border: '#d1fae5',
+    text: '#fffef5',
+    ink: '#04382a',
+    ring: 'rgba(110, 231, 183, 0.88)',
+    glow: 'rgba(16, 185, 129, 0.72)',
   },
   peng: {
-    bg: 'radial-gradient(circle at 35% 28%, #ffe88f 0%, #c78114 74%, #6e3d05 100%)',
+    bg: 'radial-gradient(circle at 35% 24%, #fff3b0 0%, #d9911a 64%, #6e3a04 100%)',
     border: '#fff9d6',
     text: '#2b1004',
     ink: '#78350f',
-    ring: 'rgba(254, 240, 138, 0.86)',
-    glow: 'rgba(245, 184, 46, 0.72)',
+    ring: 'rgba(254, 240, 138, 0.9)',
+    glow: 'rgba(245, 184, 46, 0.78)',
   },
   sao: {
-    bg: 'radial-gradient(circle at 35% 28%, #573018 0%, #241006 72%, #0f0603 100%)',
-    border: '#f5cb5c',
+    bg: 'radial-gradient(circle at 35% 26%, #10b981 0%, #065f46 64%, #022c22 100%)',
+    border: '#fde047',
     text: '#fef08a',
-    ink: '#1a0a04',
-    ring: 'rgba(234, 179, 8, 0.82)',
-    glow: 'rgba(217, 119, 6, 0.65)',
+    ink: '#022c22',
+    ring: 'rgba(245, 203, 92, 0.88)',
+    glow: 'rgba(16, 185, 129, 0.74)',
   },
   wei: {
-    bg: 'radial-gradient(circle at 35% 28%, #573018 0%, #241006 72%, #0f0603 100%)',
-    border: '#f5cb5c',
+    bg: 'radial-gradient(circle at 35% 26%, #10b981 0%, #065f46 64%, #022c22 100%)',
+    border: '#fde047',
     text: '#fef08a',
-    ink: '#1a0a04',
-    ring: 'rgba(234, 179, 8, 0.82)',
-    glow: 'rgba(217, 119, 6, 0.65)',
+    ink: '#022c22',
+    ring: 'rgba(245, 203, 92, 0.88)',
+    glow: 'rgba(16, 185, 129, 0.74)',
   },
   pao: {
-    bg: 'radial-gradient(circle at 35% 28%, #f97316 0%, #b91c1c 68%, #580909 100%)',
-    border: '#fde047',
-    text: '#fff9e0',
-    ink: '#7f1d1d',
-    ring: 'rgba(251, 146, 60, 0.86)',
-    glow: 'rgba(234, 88, 12, 0.78)',
+    bg: 'radial-gradient(circle at 35% 26%, #c084fc 0%, #6b21a8 62%, #2e1065 100%)',
+    border: '#fef08a',
+    text: '#fffbeb',
+    ink: '#3b0764',
+    ring: 'rgba(253, 224, 71, 0.9)',
+    glow: 'rgba(168, 85, 247, 0.82)',
   },
   ti: {
-    bg: 'radial-gradient(circle at 35% 28%, #f97316 0%, #b91c1c 68%, #580909 100%)',
-    border: '#fde047',
-    text: '#fff9e0',
-    ink: '#7f1d1d',
-    ring: 'rgba(251, 146, 60, 0.86)',
-    glow: 'rgba(234, 88, 12, 0.78)',
+    bg: 'radial-gradient(circle at 35% 26%, #c084fc 0%, #6b21a8 62%, #2e1065 100%)',
+    border: '#fef08a',
+    text: '#fffbeb',
+    ink: '#3b0764',
+    ring: 'rgba(253, 224, 71, 0.9)',
+    glow: 'rgba(168, 85, 247, 0.82)',
   },
   hu: {
-    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    bg: 'radial-gradient(circle at 35% 26%, #ff5a47 0%, #b91c1c 62%, #520606 100%)',
     border: '#fff7d6',
     text: '#fffbeb',
     ink: '#7f1d1d',
-    ring: 'rgba(254, 240, 138, 0.92)',
-    glow: 'rgba(239, 68, 68, 0.85)',
+    ring: 'rgba(254, 240, 138, 0.95)',
+    glow: 'rgba(239, 68, 68, 0.9)',
   },
   tianhu: {
-    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    bg: 'radial-gradient(circle at 35% 26%, #ff5a47 0%, #b91c1c 62%, #520606 100%)',
     border: '#fff7d6',
     text: '#fffbeb',
     ink: '#7f1d1d',
-    ring: 'rgba(254, 240, 138, 0.94)',
-    glow: 'rgba(239, 68, 68, 0.88)',
+    ring: 'rgba(254, 240, 138, 0.96)',
+    glow: 'rgba(239, 68, 68, 0.92)',
   },
   wufu: {
-    bg: 'radial-gradient(circle at 35% 28%, #ef4444 0%, #991b1b 70%, #4a0606 100%)',
+    bg: 'radial-gradient(circle at 35% 26%, #ff5a47 0%, #b91c1c 62%, #520606 100%)',
     border: '#fff7d6',
     text: '#fffbeb',
     ink: '#7f1d1d',
-    ring: 'rgba(254, 240, 138, 0.94)',
-    glow: 'rgba(239, 68, 68, 0.88)',
+    ring: 'rgba(254, 240, 138, 0.96)',
+    glow: 'rgba(239, 68, 68, 0.92)',
   },
 };
 
@@ -205,7 +205,8 @@ const MeldCluster: React.FC<{
         const count = m.tiles.length;
         const tileH = Math.round(tileW * (124 / 46));
         const stackH = tileH + (count - 1) * stepY;
-        const hideAll = isOpponent && m.faceDown;
+        const hasExplicitMask = m.tiles.some((t) => Boolean(t.faceDown) || t.id < 0 || t.code === 'HIDDEN');
+        const hideAll = !hasExplicitMask && isOpponent && m.faceDown;
         return (
           <div
             key={idx}
@@ -218,7 +219,9 @@ const MeldCluster: React.FC<{
             title={m.label || MELD_TAG[m.type] || m.type}
           >
             {m.tiles.map((t, ti) => {
-              const hidden = Boolean(hideAll || (m.faceDown && ti < count - 1));
+              const hidden = hasExplicitMask
+                ? Boolean(t.faceDown) || t.id < 0 || t.code === 'HIDDEN'
+                : Boolean(hideAll || (m.faceDown && ti < count - 1));
               const isMatch =
                 !hidden &&
                 matchTile !== null &&
@@ -316,17 +319,30 @@ const TingHintStrip: React.FC<{
     <div
       className="wood-panel animate-pop"
       style={{
-        padding: '5px 9px',
+        padding: '6px 10px',
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
+        gap: 9,
         maxWidth: '92vw',
         overflowX: 'auto',
+        background: 'linear-gradient(180deg, rgba(46, 19, 10, 0.96), rgba(20, 8, 5, 0.98))',
+        border: '1.5px solid rgba(245, 203, 92, 0.78)',
+        boxShadow: '0 10px 26px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,244,196,0.28)',
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
-        <span style={{ fontSize: 10.5, fontWeight: 900, color: '#fde047' }}>{title}</span>
-        <span style={{ fontSize: 9.5, color: '#a7f3d0' }}>共剩 {totalRemain} 张</span>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          flexShrink: 0,
+          paddingRight: 8,
+          borderRight: '1px solid rgba(245, 203, 92, 0.28)',
+        }}
+      >
+        <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047', fontFamily: 'var(--font-serif)' }}>{title}</span>
+        <span style={{ fontSize: 9.5, color: '#6ee7b7', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+          共剩 {totalRemain} 张
+        </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
         {hints.slice(0, 8).map((h) => {
@@ -339,19 +355,22 @@ const TingHintStrip: React.FC<{
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 4,
-                background: 'rgba(0,0,0,0.34)',
-                border: '1px solid rgba(253,224,71,0.35)',
-                borderRadius: 7,
-                padding: '2px 5px',
+                gap: 5,
+                background: 'linear-gradient(180deg, rgba(16, 48, 34, 0.72), rgba(8, 22, 16, 0.85))',
+                border: '1px solid rgba(253,224,71,0.42)',
+                borderRadius: 8,
+                padding: '3px 6px',
                 flexShrink: 0,
+                boxShadow: 'inset 0 1px 0 rgba(255,244,196,0.14)',
               }}
             >
-              <TileSVG value={rank} isBig={isBig} width={18} />
-              <div style={{ fontSize: 9.5, lineHeight: 1.3 }}>
-                <div style={{ color: '#fef08a', fontWeight: 800 }}>剩 {h.remaining} 张</div>
-                <div style={{ color: '#d1fae5' }}>
-                  {topHu} {h.maxPoints}分+
+              <TileSVG value={rank} isBig={isBig} width={20} />
+              <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
+                <div style={{ color: '#fef08a', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
+                  余 {h.remaining} 张
+                </div>
+                <div style={{ color: '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  {topHu} <span style={{ color: '#fde047' }}>{h.maxPoints}分+</span>
                 </div>
               </div>
             </div>
@@ -359,7 +378,13 @@ const TingHintStrip: React.FC<{
         })}
       </div>
       {onClose && (
-        <button type="button" onClick={onClose} style={{ fontSize: 12, color: '#e6d3ad', padding: '0 4px' }}>
+        <button
+          type="button"
+          onClick={onClose}
+          className="game-orb-btn"
+          style={{ width: 20, height: 20, fontSize: 10, flexShrink: 0 }}
+          aria-label="关闭听牌提示"
+        >
           ✕
         </button>
       )}
@@ -367,29 +392,141 @@ const TingHintStrip: React.FC<{
   );
 };
 
+const MiniTileCountIcon: React.FC = () => (
+  <svg width="9" height="12" viewBox="0 0 10 14" fill="none" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-1.5px', flexShrink: 0 }}>
+    <rect x="0.8" y="0.8" width="8.4" height="12.4" rx="1.6" fill="#fbf0d5" stroke="#c89a45" strokeWidth="1" />
+    <line x1="2.8" y1="4.2" x2="7.2" y2="4.2" stroke="#b91c1c" strokeWidth="1.2" strokeLinecap="round" />
+    <line x1="2.8" y1="9.8" x2="7.2" y2="9.8" stroke="#b91c1c" strokeWidth="1.2" strokeLinecap="round" />
+    <circle cx="5" cy="7" r="0.9" fill="#b45309" />
+  </svg>
+);
+
+const MiniDeckStackIcon: React.FC = () => (
+  <svg width="11" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-1.5px', flexShrink: 0 }}>
+    <rect x="4" y="3.2" width="7.8" height="9.8" rx="1.5" fill="#7c2d12" stroke="#f5cb5c" strokeWidth="0.9" />
+    <rect x="2.2" y="1.4" width="7.8" height="9.8" rx="1.5" fill="#991b1b" stroke="#fde047" strokeWidth="1" />
+    <path d="M6.1 4.2 L7.8 6.3 L6.1 8.4 L4.4 6.3 Z" fill="#fef08a" opacity="0.85" />
+  </svg>
+);
+
 const SeatPlate: React.FC<{
   seat: SeatVM;
   isActive: boolean;
   isWaiting?: boolean;
   countdownSec: number;
+  turnMaxSec?: number;
   fx?: ActionFxVM;
   fxDirection?: 'down' | 'right' | 'left' | 'up';
   bubble?: ChatBubbleVM;
   compact?: boolean;
   portraitSide?: boolean;
   onClickAvatar?: () => void;
+  onCopyRoomCode?: () => void;
 }> = ({
   seat,
   isActive,
   isWaiting = false,
   countdownSec,
+  turnMaxSec = 20,
   fx,
   fxDirection = 'up',
   bubble,
   compact = false,
   portraitSide = false,
   onClickAvatar,
+  onCopyRoomCode,
 }) => {
+  const combinedScore = seat.score + (seat.actionScore || 0);
+  const prevScoreRef = useRef<number>(combinedScore);
+  const [scoreDeltaFx, setScoreDeltaFx] = useState<{ delta: number; seq: number } | null>(null);
+
+  useEffect(() => {
+    const delta = combinedScore - prevScoreRef.current;
+    prevScoreRef.current = combinedScore;
+    if (delta !== 0 && !isWaiting) {
+      const seq = Date.now();
+      setScoreDeltaFx({ delta, seq });
+      const t = window.setTimeout(() => {
+        setScoreDeltaFx((cur) => (cur && cur.seq === seq ? null : cur));
+      }, 1700);
+      return () => window.clearTimeout(t);
+    }
+  }, [combinedScore, isWaiting]);
+
+  const isEmptySeat = isWaiting && (seat.nickname === '等待入座' || seat.nickname === '空位等待');
+  if (isEmptySeat) {
+    return (
+      <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
+        <button
+          type="button"
+          onClick={onCopyRoomCode}
+          title="点击复制房号邀请好友入座"
+          style={{
+            position: 'relative',
+            display: 'flex',
+            flexDirection: portraitSide ? 'column' : 'row',
+            alignItems: 'center',
+            gap: portraitSide ? 3 : 7,
+            padding: portraitSide ? '6px 5px 5px' : compact ? '4px 10px 4px 6px' : '5px 12px 5px 7px',
+            borderRadius: 11,
+            background: 'linear-gradient(180deg, rgba(34, 16, 9, 0.72), rgba(16, 8, 5, 0.8))',
+            border: '1.5px dashed rgba(245, 203, 92, 0.56)',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,235,175,0.1)',
+            minWidth: portraitSide ? 0 : compact ? 104 : 118,
+            width: portraitSide ? 80 : undefined,
+            maxWidth: portraitSide ? 82 : undefined,
+            textAlign: portraitSide ? 'center' : 'left',
+            cursor: onCopyRoomCode ? 'pointer' : 'default',
+          }}
+        >
+          <span
+            style={{
+              position: 'absolute',
+              top: -6,
+              left: -5,
+              zIndex: 5,
+              background: 'linear-gradient(180deg, #3c170b, #1a0905)',
+              border: '1px solid rgba(234,185,73,0.72)',
+              color: '#fde68a',
+              fontFamily: 'var(--font-serif)',
+              fontSize: 8.5,
+              fontWeight: 900,
+              borderRadius: 4,
+              padding: '0 3.5px',
+              lineHeight: '13px',
+              boxShadow: '0 2px 5px rgba(0,0,0,0.6)',
+              pointerEvents: 'none',
+            }}
+          >
+            {seat.wind}
+          </span>
+          <img
+            src="./art/ui_seat_empty_chair.webp"
+            alt="虚位以待"
+            draggable={false}
+            style={{
+              width: portraitSide ? 28 : compact ? 32 : 36,
+              height: portraitSide ? 28 : compact ? 32 : 36,
+              borderRadius: '50%',
+              objectFit: 'cover',
+              display: 'block',
+              border: '1.5px dashed rgba(245, 203, 92, 0.62)',
+              background: 'rgba(18, 9, 6, 0.75)',
+              flexShrink: 0,
+            }}
+          />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: portraitSide ? 10 : 11, fontWeight: 800, color: '#fde68a', whiteSpace: 'nowrap' }}>
+              虚位以待
+            </div>
+            <div style={{ fontSize: 9.5, color: '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
+              {portraitSide ? '点此邀请' : '+ 邀请好友'}
+            </div>
+          </div>
+        </button>
+      </div>
+    );
+  }
   const fxPalette = fx ? ACTION_FX_PALETTE[fx.type] || ACTION_FX_PALETTE.peng : null;
   const fxPosStyle: React.CSSProperties =
     fxDirection === 'down'
@@ -509,24 +646,56 @@ const SeatPlate: React.FC<{
         </div>
       )}
 
-      {/* Chat Bubble (Large Bouncy Emoji / Clickable Voice Wave / Text Bubble) */}
+      {/* Chat Bubble (Chibi Hand-Painted Emoji Sticker / Clickable Voice Wave / Text Bubble) */}
       {bubble &&
         (bubble.isEmoji || bubble.kind === 'EMOJI' ? (
-          <div
-            className="emoji-sticker-pop"
-            style={{
-              position: 'absolute',
-              top: -42,
-              left: '50%',
-              zIndex: 46,
-              fontSize: 36,
-              lineHeight: 1,
-              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.65))',
-              pointerEvents: 'none',
-            }}
-          >
-            {bubble.text}
-          </div>
+          (() => {
+            const emojiArt = resolveEmojiArt(undefined, bubble.text);
+            return emojiArt ? (
+              <div
+                className="emoji-sticker-pop"
+                style={{
+                  position: 'absolute',
+                  top: -54,
+                  left: '50%',
+                  zIndex: 46,
+                  pointerEvents: 'none',
+                }}
+              >
+                <img
+                  src={emojiArt}
+                  alt={bubble.text}
+                  draggable={false}
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 12,
+                    objectFit: 'contain',
+                    display: 'block',
+                    background: 'rgba(26, 11, 6, 0.88)',
+                    border: '1.5px solid #fde047',
+                    boxShadow: '0 6px 14px rgba(0,0,0,0.68)',
+                  }}
+                />
+              </div>
+            ) : (
+              <div
+                className="emoji-sticker-pop"
+                style={{
+                  position: 'absolute',
+                  top: -42,
+                  left: '50%',
+                  zIndex: 46,
+                  fontSize: 36,
+                  lineHeight: 1,
+                  filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.65))',
+                  pointerEvents: 'none',
+                }}
+              >
+                {bubble.text}
+              </div>
+            );
+          })()
         ) : bubble.kind === 'VOICE' ? (
           <button
             type="button"
@@ -614,45 +783,157 @@ const SeatPlate: React.FC<{
           textAlign: portraitSide ? 'center' : 'left',
         }}
       >
-        {/* Exterior refined wind corner tag (does NOT overlap avatar ring) */}
+        {/* Carved Antique Crimson-Gold Wind Seal (东/南/西/北) */}
         <span
           style={{
             position: 'absolute',
-            top: -6,
-            left: -5,
-            zIndex: 5,
-            background: 'linear-gradient(180deg, #3c170b, #1a0905)',
-            border: '1px solid #eab949',
+            top: -7,
+            left: -6,
+            zIndex: 6,
+            width: 17,
+            height: 17,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'linear-gradient(145deg, #6e180c 0%, #2d0905 100%)',
+            border: '1.2px solid #f5cb5c',
             color: '#fef08a',
             fontFamily: 'var(--font-serif)',
-            fontSize: 8.5,
+            fontSize: 9,
             fontWeight: 900,
-            borderRadius: 4,
-            padding: '0 3.5px',
-            lineHeight: '13px',
-            boxShadow: '0 2px 5px rgba(0,0,0,0.6)',
+            borderRadius: 5,
+            boxShadow: '0 2px 6px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,244,196,0.34)',
             pointerEvents: 'none',
           }}
         >
           {seat.wind}
         </span>
 
-        <div
-          role={onClickAvatar ? 'button' : undefined}
-          style={{ position: 'relative', cursor: onClickAvatar ? 'pointer' : 'default' }}
-          onPointerDown={onClickAvatar ? (e) => e.stopPropagation() : undefined}
-          onClick={onClickAvatar}
-          title={onClickAvatar ? '点击赠送互动道具' : undefined}
-        >
-          <PlayerAvatar
-            seed={seat.avatar || seat.userId}
-            name={seat.nickname}
-            size={portraitSide ? 28 : compact ? 32 : 36}
-            isDealer={seat.isDealer}
-            online={seat.online}
-            isAi={seat.isAi}
-          />
-        </div>
+        {/* Live Score / ActionScore Delta Float */}
+        {scoreDeltaFx && (
+          <span
+            key={scoreDeltaFx.seq}
+            className="score-delta-float"
+            style={{
+              position: 'absolute',
+              top: -12,
+              left: '58%',
+              zIndex: 48,
+              background:
+                scoreDeltaFx.delta > 0
+                  ? 'linear-gradient(180deg, #0f766e, #064e3b)'
+                  : 'linear-gradient(180deg, #b91c1c, #7f1d1d)',
+              border: '1px solid #fde047',
+              color: scoreDeltaFx.delta > 0 ? '#fef08a' : '#fee2e2',
+              borderRadius: 999,
+              padding: '0 7px',
+              fontSize: 11,
+              fontWeight: 900,
+              fontVariantNumeric: 'tabular-nums',
+              boxShadow: '0 4px 10px rgba(0,0,0,0.6)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {scoreDeltaFx.delta > 0 ? `+${scoreDeltaFx.delta}` : scoreDeltaFx.delta}
+          </span>
+        )}
+
+        {/* Avatar + Smooth SVG Circular Countdown Progress Ring */}
+        {(() => {
+          const avSize = portraitSide ? 28 : compact ? 32 : 36;
+          const ringSvgSize = avSize + 10;
+          const ringR = avSize / 2 + 3.2;
+          const ringCirc = 2 * Math.PI * ringR;
+          const showRing = isActive && countdownSec > 0;
+          const maxSec = Math.max(10, turnMaxSec);
+          const progress = showRing ? Math.max(0, Math.min(1, countdownSec / maxSec)) : 0;
+          const isUrgent = showRing && countdownSec <= 5;
+          return (
+            <div
+              role={onClickAvatar ? 'button' : undefined}
+              style={{ position: 'relative', cursor: onClickAvatar ? 'pointer' : 'default', flexShrink: 0 }}
+              onPointerDown={onClickAvatar ? (e) => e.stopPropagation() : undefined}
+              onClick={onClickAvatar}
+              title={onClickAvatar ? '点击赠送互动道具' : undefined}
+            >
+              {showRing && (
+                <svg
+                  width={ringSvgSize}
+                  height={ringSvgSize}
+                  viewBox={`0 0 ${ringSvgSize} ${ringSvgSize}`}
+                  aria-hidden="true"
+                  className={isUrgent ? 'countdown-urgent-pulse' : undefined}
+                  style={{
+                    position: 'absolute',
+                    top: -5,
+                    left: -5,
+                    transform: 'rotate(-90deg)',
+                    pointerEvents: 'none',
+                    zIndex: 4,
+                  }}
+                >
+                  <circle
+                    cx={ringSvgSize / 2}
+                    cy={ringSvgSize / 2}
+                    r={ringR}
+                    fill="none"
+                    stroke="rgba(255, 240, 190, 0.16)"
+                    strokeWidth="2.4"
+                  />
+                  <circle
+                    cx={ringSvgSize / 2}
+                    cy={ringSvgSize / 2}
+                    r={ringR}
+                    fill="none"
+                    stroke={isUrgent ? '#ef4444' : '#fde047'}
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCirc}
+                    strokeDashoffset={ringCirc * (1 - progress)}
+                    style={{ transition: 'stroke-dashoffset 0.85s linear, stroke 0.25s ease' }}
+                  />
+                </svg>
+              )}
+              <PlayerAvatar
+                seed={seat.avatar || seat.userId}
+                name={seat.nickname}
+                size={avSize}
+                isDealer={seat.isDealer}
+                online={seat.online}
+                isAi={seat.isAi}
+              />
+              {showRing && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: -5,
+                    bottom: -4,
+                    zIndex: 7,
+                    minWidth: 16,
+                    height: 15,
+                    padding: '0 3.5px',
+                    borderRadius: 999,
+                    background: isUrgent
+                      ? 'linear-gradient(180deg, #dc2626, #7f1d1d)'
+                      : 'linear-gradient(180deg, #92400e, #451a03)',
+                    border: `1px solid ${isUrgent ? '#fecaca' : '#fde047'}`,
+                    color: '#fffbeb',
+                    fontSize: 8.5,
+                    fontWeight: 900,
+                    fontVariantNumeric: 'tabular-nums',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.72)',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {countdownSec}
+                </span>
+              )}
+            </div>
+          );
+        })()}
 
         <div style={{ minWidth: 0, flex: 1, width: portraitSide ? '100%' : undefined }}>
           <div
@@ -660,7 +941,7 @@ const SeatPlate: React.FC<{
               display: 'flex',
               alignItems: 'center',
               justifyContent: portraitSide ? 'center' : 'flex-start',
-              gap: 2,
+              gap: 3,
             }}
           >
             <span
@@ -671,7 +952,7 @@ const SeatPlate: React.FC<{
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                maxWidth: portraitSide ? 54 : 64,
+                maxWidth: portraitSide ? 54 : 68,
               }}
             >
               {seat.nickname}
@@ -681,19 +962,21 @@ const SeatPlate: React.FC<{
                 style={{
                   background:
                     seat.dealerStreak > 1
-                      ? 'linear-gradient(180deg, #ef4444, #991b1b)'
-                      : 'linear-gradient(180deg, #f59e0b, #b45309)',
+                      ? 'linear-gradient(180deg, #dc2626, #7f1d1d)'
+                      : 'linear-gradient(180deg, #c2410c, #7c2d12)',
                   color: '#fffbeb',
                   border: '1px solid #fde047',
                   borderRadius: 4,
-                  fontSize: 8,
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: 8.5,
                   fontWeight: 900,
-                  padding: '0 3px',
-                  lineHeight: '12px',
+                  padding: '0 3.5px',
+                  lineHeight: '13px',
                   whiteSpace: 'nowrap',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 1,
+                  boxShadow: '0 1px 4px rgba(0,0,0,0.55)',
                 }}
               >
                 {seat.dealerStreak > 1 ? (
@@ -714,41 +997,33 @@ const SeatPlate: React.FC<{
               justifyContent: portraitSide ? 'center' : 'space-between',
               fontSize: portraitSide ? 9.5 : 10,
               color: '#fde68a',
-              gap: portraitSide ? 4 : 4,
+              gap: 5,
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            <span>
-              {portraitSide ? seat.score : `分 ${seat.score}`}
+            <span style={{ fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}>
+              {seat.score}
               {!portraitSide && seat.actionScore ? (
-                <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3 }}>
+                <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3, fontWeight: 800 }}>
                   ({seat.actionScore > 0 ? `+${seat.actionScore}` : seat.actionScore})
                 </span>
               ) : null}
             </span>
-            <span style={{ color: '#a7f3d0' }}>牌{seat.handCount}</span>
+            <span
+              style={{
+                color: '#d1fae5',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 2.5,
+                fontWeight: 800,
+              }}
+              title={`剩余手牌 ${seat.handCount} 张`}
+            >
+              <MiniTileCountIcon />
+              {seat.handCount}
+            </span>
           </div>
         </div>
-
-        {isActive && countdownSec > 0 && (
-          <span
-            style={{
-              width: 21,
-              height: 21,
-              borderRadius: '50%',
-              background: countdownSec <= 5 ? '#b91c1c' : '#14532d',
-              border: '1.5px solid #fde047',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 10,
-              fontWeight: 900,
-              color: '#fff',
-              flexShrink: 0,
-            }}
-          >
-            {countdownSec}
-          </span>
-        )}
       </div>
 
       {(seat.hosted || seat.wufuAlarm || (isWaiting && seat.ready)) && (
@@ -790,11 +1065,12 @@ const SeatPlate: React.FC<{
             <span
               style={{
                 fontSize: 9,
-                background: 'rgba(30, 58, 138, 0.88)',
-                color: '#dbeafe',
-                border: '1px solid #93c5fd',
+                background: 'linear-gradient(180deg, rgba(168, 42, 18, 0.94), rgba(92, 22, 10, 0.96))',
+                color: '#fef08a',
+                border: '1px solid #fde047',
                 borderRadius: 4,
                 padding: '0 5px',
+                fontWeight: 800,
               }}
             >
               托管中
@@ -842,6 +1118,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [showChiPicker, setShowChiPicker] = useState(false);
   const [showChat, setShowChat] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
   const [showCurrentTingPopover, setShowCurrentTingPopover] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -1069,10 +1346,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   }, [state.myHand, state.roomId, state.roundNumber, state.phase]);
 
   useEffect(() => {
-    if (!state.actionPrompt?.canChi) {
+    if (!state.actionPrompt?.canChi || Boolean(state.roundResult) || state.phase !== 'playing') {
       setShowChiPicker(false);
     }
-  }, [state.actionPrompt]);
+  }, [state.actionPrompt, state.roundResult, state.phase]);
 
   // Commercial Ting Helper powered by @youxian/shared (zero dark-tile leakage, <1ms)
   const currentTingHints = useMemo<TingTileHint[]>(() => {
@@ -1345,6 +1622,73 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return `${who}${state.spotlightTile.source === 'draw' ? '翻牌' : '出牌'}`;
   }, [state.spotlightTile, state.mySeat]);
 
+  const handleCopyRoomCode = () => {
+    soundEngine.playClick();
+    navigator.clipboard?.writeText(state.roomCode).catch(() => {});
+    setCopiedCode(true);
+    flashArrangeToast(`已复制房号 ${state.roomCode}，快去邀请好友！`);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const liveNoticeText = useMemo(() => {
+    if (isMyTurnDiscard) {
+      return '轮到您出牌 · 单击理牌 / 双击或上滑出牌';
+    }
+    if (isTrue3D && state.spotlightTile) {
+      const rawNotice = (state.lastActionNotice || '').trim();
+      if (!rawNotice) return spotlightOriginLabel;
+      const origin = spotlightOriginLabel.trim();
+      if (
+        rawNotice === origin ||
+        rawNotice === '出牌' ||
+        rawNotice === '翻牌' ||
+        origin.endsWith(rawNotice) ||
+        rawNotice.includes(origin)
+      ) {
+        return rawNotice.length > origin.length ? rawNotice : origin;
+      }
+      return `${origin} · ${rawNotice}`;
+    }
+    return (
+      state.lastActionNotice ||
+      `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`
+    );
+  }, [
+    isMyTurnDiscard,
+    isTrue3D,
+    state.spotlightTile,
+    state.lastActionNotice,
+    spotlightOriginLabel,
+    state.seats,
+    state.currentTurnSeat,
+  ]);
+
+  const isCompactTopHud = vp.width < 1024;
+
+  const handleToggleRenderMode = () => {
+    soundEngine.playClick();
+    if (themePrefs.renderMode === '3d') {
+      setThemePrefs({ renderMode: '2d' });
+      flashArrangeToast('已切换为 2D 经典手绘牌桌');
+    } else {
+      if (!detectWebGLSupport()) {
+        setWebglFallback(true);
+        flashArrangeToast('当前设备暂不支持 WebGL，保持 2D 经典牌桌');
+        return;
+      }
+      setWebglFallback(false);
+      setThemePrefs({ renderMode: '3d' });
+      flashArrangeToast('已开启 Three.js 真 3D 牌桌');
+    }
+  };
+
+  const handleToggleCameraPreset = () => {
+    soundEngine.playClick();
+    const nextCam = themePrefs.cameraPreset === 'classic3d' ? 'top3d' : 'classic3d';
+    setThemePrefs({ cameraPreset: nextCam });
+    flashArrangeToast(nextCam === 'top3d' ? '已切换高俯视 3D 视角' : '已切换经典 3D 视角');
+  };
+
   const ruleSummary = `${state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'}${
     state.config.zhongZhuang ? '·连中' : ''
   }${state.config.maxCap ? `·${state.config.maxCap}封顶` : ''}`;
@@ -1383,10 +1727,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.spotlightTile.tile.isBig === selectedTileObj.isBig;
 
   const isAnyDragging = Boolean(dragState?.dragging || (isHand3D && hand3DDrag?.dragging));
+  const maxColLen = useMemo(
+    () => (columns.length > 0 ? Math.max(1, ...columns.map((c) => c.length)) : 1),
+    [columns],
+  );
+  const tallColBoost =
+    maxColLen >= 3 ? (vp.isUltraShort ? 30 : vp.isShortLandscape ? 32 : 66) : 0;
   const showManualArrangeBar =
-    selectedTileId !== null && selectedColIdx !== -1 && !isAnyDragging;
+    selectedTileId !== null &&
+    selectedColIdx !== -1 &&
+    !isAnyDragging &&
+    !showChiPicker &&
+    !showCurrentTingPopover &&
+    !state.roundResult;
   const hasActionPrompt = Boolean(
-    state.actionPrompt &&
+    !state.roundResult &&
+      state.actionPrompt &&
       (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi),
   );
 
@@ -1561,14 +1917,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           pointerEvents: 'none',
         }}
       >
-        {/* Top-Left Floating Mahogany Room/Round Plaque */}
+        {/* Top-Left Floating Mahogany Scroll Room/Round Plaque */}
         <div
           className="game-hud-plaque"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            padding: '2px 9px 2px 3px',
+            padding: '2px 10px 2px 3px',
             borderRadius: 999,
             fontSize: 10.5,
             color: '#f5e2ba',
@@ -1590,8 +1946,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           {state.mode === 'offline' ? (
             <span
               style={{
-                background: 'rgba(16, 104, 68, 0.8)',
-                border: '1px solid #6ee7b7',
+                background: 'linear-gradient(180deg, rgba(16, 104, 68, 0.85), rgba(6, 56, 37, 0.9))',
+                border: '1px solid rgba(110, 231, 183, 0.68)',
                 borderRadius: 999,
                 padding: '1px 7px',
                 fontSize: 9.5,
@@ -1609,34 +1965,48 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           ) : (
             <span
               style={{
-                fontWeight: 800,
+                fontWeight: 900,
                 color: '#ffe066',
                 whiteSpace: 'nowrap',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 3,
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
               <OnlineGlobeIcon size={12} /> {state.roomCode}
             </span>
           )}
-          <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1' }}>
+          <span aria-hidden="true" style={{ width: 1, height: 11, background: 'rgba(245, 203, 92, 0.34)', flexShrink: 0 }} />
+          <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1', fontVariantNumeric: 'tabular-nums' }}>
             第{state.roundNumber}/{state.totalRounds}局
           </span>
-          {isTrue3D && state.phase === 'playing' && (
+          {state.phase === 'playing' && (
             <span
+              className={state.deckRemaining <= 5 ? 'deck-low-pulse' : undefined}
               style={{
                 whiteSpace: 'nowrap',
                 fontWeight: 900,
-                color: '#fde047',
-                background: 'rgba(180, 83, 9, 0.42)',
-                border: '1px solid rgba(253, 224, 71, 0.48)',
+                fontVariantNumeric: 'tabular-nums',
+                color: state.deckRemaining <= 5 ? '#fffbeb' : '#fde047',
+                background:
+                  state.deckRemaining <= 5
+                    ? 'linear-gradient(180deg, rgba(185, 28, 28, 0.88), rgba(127, 29, 29, 0.92))'
+                    : 'rgba(146, 64, 14, 0.45)',
+                border:
+                  state.deckRemaining <= 5
+                    ? '1px solid #fde047'
+                    : '1px solid rgba(253, 224, 71, 0.48)',
                 borderRadius: 999,
-                padding: '0 6px',
+                padding: '0.5px 7px',
                 fontSize: 9.5,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
               }}
+              title={state.deckRemaining <= 5 ? '底牌即将摸完，临近黄庄' : `剩余底牌 ${state.deckRemaining} 张`}
             >
-              余{state.deckRemaining}张
+              <MiniDeckStackIcon />余{state.deckRemaining}张
             </span>
           )}
           <span className="compact-hide-sm" style={{ color: '#a7f3d0', whiteSpace: 'nowrap', fontSize: 10 }}>
@@ -1656,191 +2026,433 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
         </div>
 
-        {/* Top-Right Floating Game Action Orbs & Pills */}
+        {/* Top-Right Floating Game Action Orbs & Pills (Collapsed to 4 crisp controls on <1024px mobile!) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, pointerEvents: 'auto' }}>
-          {/* Compact 3D / 2D Engine Switcher + 3D Camera Preset Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              if (themePrefs.renderMode === '3d') {
-                setThemePrefs({ renderMode: '2d' });
-                flashArrangeToast('已切换为 2D 经典手绘牌桌');
-              } else {
-                if (!detectWebGLSupport()) {
-                  setWebglFallback(true);
-                  flashArrangeToast('当前设备暂不支持 WebGL，保持 2D 经典牌桌');
-                  return;
-                }
-                setWebglFallback(false);
-                setThemePrefs({ renderMode: '3d' });
-                flashArrangeToast('已开启 Three.js 真 3D 牌桌');
-              }
-            }}
-            className={isTrue3D ? 'btn-gold' : 'game-hud-plaque'}
-            style={{
-              height: 26,
-              padding: '0 8px',
-              borderRadius: 999,
-              fontSize: 10,
-              fontWeight: 900,
-              color: isTrue3D ? '#2b1004' : '#fae8be',
-              whiteSpace: 'nowrap',
-            }}
-            title={isTrue3D ? '点击切换至 2D 经典手绘牌桌' : '点击切换至真 3D 立体牌桌'}
-          >
-            {isTrue3D ? '3D' : '2D'}
-          </button>
-          {isTrue3D && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                const nextCam = themePrefs.cameraPreset === 'classic3d' ? 'top3d' : 'classic3d';
-                setThemePrefs({ cameraPreset: nextCam });
-                flashArrangeToast(nextCam === 'top3d' ? '已切换高俯视 3D 视角' : '已切换经典 3D 视角');
-              }}
-              className="game-hud-plaque"
-              style={{
-                height: 26,
-                padding: '0 8px',
-                borderRadius: 999,
-                fontSize: 10,
-                fontWeight: 800,
-                color: '#a7f3d0',
-                whiteSpace: 'nowrap',
-              }}
-              title="切换 3D 镜头视角（经典 3D / 高俯视）"
-            >
-              {themePrefs.cameraPreset === 'top3d' ? '俯视' : '视角'}
-            </button>
+          {isCompactTopHud ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenQuickScoring();
+                }}
+                className="game-hud-plaque"
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: '#fde047',
+                  whiteSpace: 'nowrap',
+                }}
+                title="牌型倍率速查"
+              >
+                速查
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onToggleHosting();
+                }}
+                className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {selfSeat.hosted ? '取消托管' : '托管'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowChat(true);
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26 }}
+                title="快捷语与表情"
+              >
+                <ChatIcon size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowMoreMenu((s) => !s);
+                }}
+                className={showMoreMenu ? 'btn-gold' : 'game-hud-plaque'}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: showMoreMenu ? '#2b1004' : '#fae8be',
+                  whiteSpace: 'nowrap',
+                }}
+                title="更多牌桌功能"
+              >
+                更多 ▾
+              </button>
+            </>
+          ) : (
+            <>
+              {/* Compact 3D / 2D Engine Switcher + 3D Camera Preset Pill */}
+              <button
+                type="button"
+                onClick={handleToggleRenderMode}
+                className={isTrue3D ? 'btn-gold' : 'game-hud-plaque'}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 900,
+                  color: isTrue3D ? '#2b1004' : '#fae8be',
+                  whiteSpace: 'nowrap',
+                }}
+                title={isTrue3D ? '点击切换至 2D 经典手绘牌桌' : '点击切换至真 3D 立体牌桌'}
+              >
+                {isTrue3D ? '3D' : '2D'}
+              </button>
+              {isTrue3D && (
+                <button
+                  type="button"
+                  onClick={handleToggleCameraPreset}
+                  className="game-hud-plaque"
+                  style={{
+                    height: 26,
+                    padding: '0 8px',
+                    borderRadius: 999,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    color: '#a7f3d0',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title="切换 3D 镜头视角（经典 3D / 高俯视）"
+                >
+                  {themePrefs.cameraPreset === 'top3d' ? '俯视' : '视角'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onToggleHosting();
+                }}
+                className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+                }}
+              >
+                {selfSeat.hosted ? '取消托管' : '托管'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenQuickScoring();
+                }}
+                className="game-hud-plaque"
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: '#fde047',
+                }}
+                title="牌型倍率速查"
+              >
+                速查
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowChat(true);
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26 }}
+                title="快捷语与表情"
+              >
+                <ChatIcon size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26, opacity: bgmActive ? 1 : 0.48 }}
+                title={bgmActive ? '关闭音乐' : '开启音乐'}
+              >
+                <MusicIcon size={13} muted={!bgmActive} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
+                  if (!audio.sfxEnabled) soundEngine.playClick();
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26, opacity: sfxActive ? 1 : 0.48 }}
+                title={sfxActive ? '关闭音效' : '开启音效'}
+              >
+                <SoundIcon size={13} muted={!sfxActive} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26, opacity: voiceActive ? 1 : 0.48 }}
+                title={voiceActive ? '关闭报牌语音' : '开启报牌语音'}
+              >
+                <VoiceIcon size={13} muted={!voiceActive} />
+              </button>
+              {fs.supported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    fs.toggleFullscreen();
+                  }}
+                  className="game-orb-btn"
+                  style={{ width: 26, height: 26 }}
+                  title={fs.isFullscreen ? '退出全屏' : '全屏模式'}
+                >
+                  <FullscreenIcon size={12} active={fs.isFullscreen} />
+                </button>
+              )}
+              {state.mode === 'online' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onRequestDismiss();
+                  }}
+                  className="game-hud-plaque"
+                  style={{ height: 26, padding: '0 8px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: '#fca5a5' }}
+                >
+                  解散
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenSettings();
+                }}
+                className="game-orb-btn"
+                style={{ width: 26, height: 26 }}
+                title="设置"
+              >
+                <SettingsIcon size={13} />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onToggleHosting();
-            }}
-            className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
-            style={{
-              height: 26,
-              padding: '0 8px',
-              borderRadius: 999,
-              fontSize: 10,
-              fontWeight: 800,
-              color: selfSeat.hosted ? '#2b1004' : '#fae8be',
-            }}
-          >
-            {selfSeat.hosted ? '取消托管' : '托管'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenQuickScoring();
-            }}
-            className="game-hud-plaque"
-            style={{
-              height: 26,
-              padding: '0 8px',
-              borderRadius: 999,
-              fontSize: 10,
-              fontWeight: 800,
-              color: '#fde047',
-            }}
-            title="牌型倍率速查"
-          >
-            速查
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              setShowChat(true);
-            }}
-            className="game-orb-btn"
-            style={{ width: 26, height: 26 }}
-            title="快捷语与表情"
-          >
-            <ChatIcon size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
-            }}
-            className="game-orb-btn"
-            style={{ width: 26, height: 26, opacity: bgmActive ? 1 : 0.48 }}
-            title={bgmActive ? '关闭音乐' : '开启音乐'}
-          >
-            <MusicIcon size={13} muted={!bgmActive} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
-              if (!audio.sfxEnabled) soundEngine.playClick();
-            }}
-            className="game-orb-btn"
-            style={{ width: 26, height: 26, opacity: sfxActive ? 1 : 0.48 }}
-            title={sfxActive ? '关闭音效' : '开启音效'}
-          >
-            <SoundIcon size={13} muted={!sfxActive} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
-            }}
-            className="game-orb-btn"
-            style={{ width: 26, height: 26, opacity: voiceActive ? 1 : 0.48 }}
-            title={voiceActive ? '关闭报牌语音' : '开启报牌语音'}
-          >
-            <VoiceIcon size={13} muted={!voiceActive} />
-          </button>
-          {fs.supported && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                fs.toggleFullscreen();
-              }}
-              className="game-orb-btn"
-              style={{ width: 26, height: 26 }}
-              title={fs.isFullscreen ? '退出全屏' : '全屏模式'}
-            >
-              <FullscreenIcon size={12} active={fs.isFullscreen} />
-            </button>
-          )}
-          {state.mode === 'online' && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onRequestDismiss();
-              }}
-              className="game-hud-plaque"
-              style={{ height: 26, padding: '0 8px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: '#fca5a5' }}
-            >
-              解散
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenSettings();
-            }}
-            className="game-orb-btn"
-            style={{ width: 26, height: 26 }}
-            title="设置"
-          >
-            <SettingsIcon size={13} />
-          </button>
         </div>
       </div>
+
+      {/* Compact Mobile Top-Right "更多 ▾" Floating Rosewood Menu */}
+      {isCompactTopHud && showMoreMenu && (
+        <>
+          <div
+            onClick={() => setShowMoreMenu(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 77,
+              background: 'transparent',
+            }}
+          />
+          <div
+            className="wood-panel animate-pop"
+            style={{
+              position: 'fixed',
+              top: 'calc(max(6px, var(--safe-top)) + 32px)',
+              right: 'max(12px, var(--safe-right))',
+              zIndex: 78,
+              width: 212,
+              padding: '9px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              background: 'linear-gradient(180deg, rgba(44, 18, 9, 0.97), rgba(18, 7, 4, 0.99))',
+              border: '1.5px solid rgba(245, 203, 92, 0.8)',
+              boxShadow: '0 14px 32px rgba(0,0,0,0.72)',
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: isTrue3D ? '1fr 1fr' : '1fr', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  handleToggleRenderMode();
+                  setShowMoreMenu(false);
+                }}
+                className={isTrue3D ? 'btn-gold' : 'btn-wood-tile'}
+                style={{ padding: '5px 8px', fontSize: 11, fontWeight: 800 }}
+              >
+                {isTrue3D ? '3D牌桌' : '2D牌桌'}
+              </button>
+              {isTrue3D && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleCameraPreset();
+                    setShowMoreMenu(false);
+                  }}
+                  className="btn-wood-tile"
+                  style={{ padding: '5px 8px', fontSize: 11, fontWeight: 800, color: '#a7f3d0' }}
+                >
+                  {themePrefs.cameraPreset === 'top3d' ? '高俯视角' : '经典视角'}
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+                }}
+                className="btn-wood-tile"
+                style={{
+                  padding: '5px 4px',
+                  fontSize: 10,
+                  opacity: bgmActive ? 1 : 0.55,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                }}
+              >
+                <MusicIcon size={13} muted={!bgmActive} />
+                <span>音乐</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
+                  if (!audio.sfxEnabled) soundEngine.playClick();
+                }}
+                className="btn-wood-tile"
+                style={{
+                  padding: '5px 4px',
+                  fontSize: 10,
+                  opacity: sfxActive ? 1 : 0.55,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                }}
+              >
+                <SoundIcon size={13} muted={!sfxActive} />
+                <span>音效</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
+                }}
+                className="btn-wood-tile"
+                style={{
+                  padding: '5px 4px',
+                  fontSize: 10,
+                  opacity: voiceActive ? 1 : 0.55,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                }}
+              >
+                <VoiceIcon size={13} muted={!voiceActive} />
+                <span>语音</span>
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 5 }}>
+              {fs.supported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    fs.toggleFullscreen();
+                    setShowMoreMenu(false);
+                  }}
+                  className="btn-wood-tile"
+                  style={{
+                    flex: 1,
+                    padding: '5px 6px',
+                    fontSize: 10.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 3,
+                  }}
+                >
+                  <FullscreenIcon size={11} active={fs.isFullscreen} />
+                  {fs.isFullscreen ? '退全屏' : '全屏'}
+                </button>
+              )}
+              {state.mode === 'online' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowMoreMenu(false);
+                    onRequestDismiss();
+                  }}
+                  className="btn-wood-tile"
+                  style={{ flex: 1, padding: '5px 6px', fontSize: 10.5, color: '#fca5a5' }}
+                >
+                  解散
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowMoreMenu(false);
+                  onOpenSettings();
+                }}
+                className="btn-wood-tile"
+                style={{
+                  flex: 1,
+                  padding: '5px 6px',
+                  fontSize: 10.5,
+                  color: '#fde047',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                }}
+                title="设置"
+              >
+                <SettingsIcon size={11} /> 设置
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ===== Main 4-Seat Table Arena ===== */}
       <div
@@ -1859,7 +2471,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           pointerEvents: 'none',
         }}
       >
-        {/* Top Seat (对家 — hugs top rosewood rail in True 3D so opponent 3D rack stays 100% unobstructed!) */}
+        {/* Top Seat (对家 — clean breathing clearance below top HUD while keeping opponent 3D rack unobstructed!) */}
         <div
           style={{
             gridColumn: '1 / span 3',
@@ -1867,7 +2479,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             alignItems: 'flex-start',
             justifyContent: 'center',
             gap: 8,
-            marginTop: isTrue3D ? (vp.width >= 780 ? -18 : -4) : 0,
+            marginTop: isTrue3D ? (vp.width >= 960 ? -10 : 2) : 0,
           }}
         >
           {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
@@ -1881,6 +2493,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             bubble={bubbleForSeat(topSeat.seatIndex)}
             compact
             onClickAvatar={() => setPropPopoverSeat(topSeat.seatIndex as SeatIndex)}
+            onCopyRoomCode={handleCopyRoomCode}
           />
           {!isTrue3D && (
             <MeldCluster
@@ -1915,6 +2528,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(leftSeat.seatIndex as SeatIndex)}
+            onCopyRoomCode={handleCopyRoomCode}
           />
           {!isTrue3D && (
             <>
@@ -1987,14 +2601,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
                 房间号 <span style={{ fontSize: 18, letterSpacing: 2 }}>{state.roomCode}</span> · 等待牌友入座
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(state.roomCode).catch(() => {});
-                    setCopiedCode(true);
-                    setTimeout(() => setCopiedCode(false), 1800);
-                  }}
+                  onClick={handleCopyRoomCode}
                   className="btn-wood"
                   style={{ padding: '6px 14px', fontSize: 12 }}
                 >
@@ -2011,17 +2621,34 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 >
                   {selfSeat.ready ? '已准备' : '点击准备'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onFillAiAndStart();
-                  }}
-                  className="btn-gold"
-                  style={{ padding: '6px 18px', fontSize: 12 }}
-                >
-                  AI补位立即开局
-                </button>
+                {state.isOwner !== false ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onFillAiAndStart();
+                    }}
+                    className="btn-gold"
+                    style={{ padding: '6px 18px', fontSize: 12 }}
+                  >
+                    AI补位立即开局
+                  </button>
+                ) : (
+                  <span
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: 999,
+                      background: 'rgba(120, 53, 15, 0.55)',
+                      border: '1px solid rgba(253, 224, 71, 0.55)',
+                      color: '#fef08a',
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    等待房主开局…
+                  </span>
+                )}
               </div>
             </div>
           ) : isTrue3D ? null : (
@@ -2174,12 +2801,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 textOverflow: 'ellipsis',
               }}
             >
-              {isMyTurnDiscard
-                ? '轮到您出牌：单击选中再点 / 双击 / 上滑即可出牌'
-                : isTrue3D && state.spotlightTile
-                  ? `${spotlightOriginLabel}${state.lastActionNotice ? ` · ${state.lastActionNotice}` : ''}`
-                  : state.lastActionNotice ||
-                    `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
+              {liveNoticeText}
             </div>
           )}
         </div>
@@ -2206,6 +2828,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(rightSeat.seatIndex as SeatIndex)}
+            onCopyRoomCode={handleCopyRoomCode}
           />
           {!isTrue3D && (
             <>
@@ -2223,17 +2846,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       </div>
 
       {/* ===== Floating Ting Preview Bar (when selecting a Ting-capable tile OR expanded Current Ting) ===== */}
-      {(selectedTingHints.length > 0 || (showCurrentTingPopover && currentTingHints.length > 0)) && (
+      {(selectedTingHints.length > 0 || (showCurrentTingPopover && currentTingHints.length > 0)) && !state.roundResult && (
         <div
           style={{
             position: 'fixed',
             left: 0,
             right: 0,
-            bottom: isHand3D
-              ? (vp.isUltraShort ? 168 : vp.isShortLandscape ? 182 : 226) + (showManualArrangeBar ? 42 : 0)
-              : vp.isUltraShort
-                ? 108
-                : 'clamp(124px, 31dvh, 178px)',
+            bottom: hasActionPrompt
+              ? Math.max(
+                  isShortActionScreen ? 184 : 216,
+                  isHand3D
+                    ? (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost
+                    : 184,
+                )
+              : isHand3D
+                ? (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) +
+                  tallColBoost +
+                  (showManualArrangeBar ? 36 : 0)
+                : vp.isUltraShort
+                  ? 108
+                  : 'clamp(124px, 31dvh, 178px)',
             display: 'flex',
             justifyContent: 'center',
             pointerEvents: 'none',
@@ -2254,8 +2886,80 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
       )}
 
-      {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (ZERO overlap with deck spotlight or hand tiles!) ===== */}
-      {state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
+      {/* ===== Viewport-Centered Chi / Bi Combination Picker Panel (Zero overlap with right seat or Hu preview!) ===== */}
+      {!state.roundResult && state.actionPrompt && showChiPicker && state.actionPrompt.chiOptions.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: isShortActionScreen ? 174 : 204,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 46,
+          }}
+        >
+          <div
+            className="wood-panel animate-pop"
+            style={{
+              pointerEvents: 'auto',
+              padding: '8px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              maxWidth: 'min(440px, 88vw)',
+            }}
+          >
+            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center' }}>
+              请选择吃牌组合（含必填下比门子）
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {state.actionPrompt.chiOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playAction('chi');
+                    setShowChiPicker(false);
+                    onActionChi(opt);
+                  }}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '6px 8px',
+                    borderRadius: 10,
+                    background: 'rgba(15, 76, 51, 0.78)',
+                    border: '1.5px solid #6ee7b7',
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                    {opt.chiTiles.map((t, i) => (
+                      <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={22} />
+                    ))}
+                    {opt.biGroups.length > 0 && (
+                      <>
+                        <span style={{ fontSize: 10, color: '#fde047', fontWeight: 900, padding: '0 2px' }}>
+                          比
+                        </span>
+                        {opt.biGroups.flat().map((t, i) => (
+                          <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={20} />
+                        ))}
+                      </>
+                    )}
+                  </div>
+                  <span style={{ fontSize: 10, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (Strict horizontal centerline alignment!) ===== */}
+      {!state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
         <div
           style={{
             position: 'absolute',
@@ -2268,80 +2972,68 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             gap: 7,
           }}
         >
-          {/* Chi / Bi Combination Picker Panel */}
-          {showChiPicker && state.actionPrompt.chiOptions.length > 0 && (
-            <div
-              className="wood-panel animate-pop"
-              style={{
-                padding: '8px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                maxWidth: 'min(440px, 88vw)',
-              }}
-            >
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center' }}>
-                请选择吃牌组合（含必填下比门子）
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                {state.actionPrompt.chiOptions.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playAction('chi');
-                      setShowChiPicker(false);
-                      onActionChi(opt);
-                    }}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '6px 8px',
-                      borderRadius: 10,
-                      background: 'rgba(15, 76, 51, 0.78)',
-                      border: '1.5px solid #6ee7b7',
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-                      {opt.chiTiles.map((t, i) => (
-                        <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={22} />
-                      ))}
-                      {opt.biGroups.length > 0 && (
-                        <>
-                          <span style={{ fontSize: 10, color: '#fde047', fontWeight: 900, padding: '0 2px' }}>
-                            比
-                          </span>
-                          {opt.biGroups.flat().map((t, i) => (
-                            <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={20} />
-                          ))}
-                        </>
-                      )}
-                    </div>
-                    <span style={{ fontSize: 10, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Chunky 3D Embossed Lacquer / Jade Circular Seal Action Buttons (ergonomic right-thumb sizing) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 10 : 14 }}>
+          {/* Flagship 3D Embossed Gemstone & Jade Circular Action Seals (strict horizontal centerline alignment!) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 11 : 15 }}>
             {state.actionPrompt.canHu && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-                {state.actionPrompt.huPreviewText && (
+              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                {/* Slowly Rotating Imperial Gilded Cloud Aura Ring Behind 胡 Seal */}
+                <svg
+                  aria-hidden="true"
+                  width={isShortActionScreen ? 76 : 88}
+                  height={isShortActionScreen ? 76 : 88}
+                  viewBox="0 0 96 96"
+                  className="hu-aura-spin"
+                  style={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: '50%',
+                    pointerEvents: 'none',
+                    zIndex: 0,
+                  }}
+                >
+                  <circle
+                    cx="48"
+                    cy="48"
+                    r="42"
+                    fill="none"
+                    stroke="#fde047"
+                    strokeWidth="1.6"
+                    strokeDasharray="10 5 3 5"
+                    strokeOpacity="0.88"
+                  />
+                  <circle
+                    cx="48"
+                    cy="48"
+                    r="37"
+                    fill="none"
+                    stroke="#fef08a"
+                    strokeWidth="0.9"
+                    strokeDasharray="4 6"
+                    strokeOpacity="0.65"
+                  />
+                  <circle cx="48" cy="6" r="2.4" fill="#fffbeb" />
+                  <circle cx="90" cy="48" r="2.4" fill="#fffbeb" />
+                  <circle cx="48" cy="90" r="2.4" fill="#fffbeb" />
+                  <circle cx="6" cy="48" r="2.4" fill="#fffbeb" />
+                </svg>
+                {!showChiPicker && state.actionPrompt.huPreviewText && (
                   <span
                     style={{
-                      background: 'rgba(127, 29, 29, 0.95)',
-                      border: '1px solid #fde047',
+                      position: 'absolute',
+                      bottom: 'calc(100% + 7px)',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'linear-gradient(180deg, rgba(153, 27, 27, 0.96), rgba(88, 12, 12, 0.98))',
+                      border: '1.2px solid #fde047',
                       color: '#fef08a',
                       borderRadius: 999,
-                      padding: '1px 9px',
+                      padding: '1.5px 10px',
                       fontSize: 10,
-                      fontWeight: 800,
+                      fontWeight: 900,
                       whiteSpace: 'nowrap',
-                      boxShadow: '0 3px 10px rgba(0,0,0,0.55)',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.34)',
+                      pointerEvents: 'none',
+                      zIndex: 3,
                     }}
                   >
                     {state.actionPrompt.huPreviewText}
@@ -2352,12 +3044,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onClick={() => {
                     onActionHu();
                   }}
-                  className="btn-red game-seal-3d animate-pulse-gold"
+                  className="game-seal-3d seal-hu animate-pulse-gold"
                   style={{
-                    width: isShortActionScreen ? 56 : 66,
-                    height: isShortActionScreen ? 56 : 66,
-                    fontSize: isShortActionScreen ? 25 : 30,
-                    boxShadow: '0 5px 0 #580606, 0 10px 24px rgba(185,28,28,0.68), inset 0 2px 2px rgba(255,244,214,0.55)',
+                    position: 'relative',
+                    zIndex: 2,
+                    width: isShortActionScreen ? 58 : 68,
+                    height: isShortActionScreen ? 58 : 68,
+                    fontSize: isShortActionScreen ? 26 : 31,
                   }}
                 >
                   胡
@@ -2370,12 +3063,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 onClick={() => {
                   onActionPeng();
                 }}
-                className="btn-gold game-seal-3d animate-pulse-gold"
+                className="game-seal-3d seal-peng animate-pulse-gold"
                 style={{
                   width: isShortActionScreen ? 50 : 58,
                   height: isShortActionScreen ? 50 : 58,
                   fontSize: isShortActionScreen ? 22 : 25,
-                  boxShadow: '0 4px 0 #744206, 0 10px 20px rgba(0,0,0,0.56), inset 0 2px 2px rgba(255,255,255,0.75)',
                 }}
               >
                 碰
@@ -2393,12 +3085,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     setShowChiPicker((s) => !s);
                   }
                 }}
-                className="btn-jade game-seal-3d animate-pulse-gold"
+                className="game-seal-3d seal-chi animate-pulse-gold"
                 style={{
                   width: isShortActionScreen ? 50 : 58,
                   height: isShortActionScreen ? 50 : 58,
                   fontSize: isShortActionScreen ? 22 : 25,
-                  boxShadow: '0 4px 0 #04331f, 0 10px 20px rgba(0,0,0,0.56), inset 0 2px 2px rgba(236,253,245,0.55)',
                 }}
               >
                 吃
@@ -2412,12 +3103,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   setShowChiPicker(false);
                   onActionPass();
                 }}
-                className="btn-wood game-seal-3d"
+                className="game-seal-3d seal-pass"
                 style={{
-                  width: isShortActionScreen ? 42 : 48,
-                  height: isShortActionScreen ? 42 : 48,
-                  fontSize: isShortActionScreen ? 16 : 19,
-                  boxShadow: '0 3px 0 #180703, 0 8px 16px rgba(0,0,0,0.52), inset 0 1px 1px rgba(255,235,175,0.28)',
+                  width: isShortActionScreen ? 42 : 46,
+                  height: isShortActionScreen ? 42 : 46,
+                  fontSize: isShortActionScreen ? 15.5 : 18,
                 }}
               >
                 过
@@ -2701,15 +3391,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           );
         })()}
 
-        {/* Right Hand Quick Controls: Discard Selected + Hold-to-Talk + Auto-Sort */}
+        {/* Right Hand Quick Controls: Compact Thumb Cluster (Zero Overlap with Rightmost Hand Column!) */}
         <div
           style={{
             display: 'flex',
             flexDirection: vp.isNarrowPortrait ? 'row' : 'column',
-            gap: 5,
+            gap: 4,
             alignItems: 'flex-end',
             justifyContent: 'flex-end',
             pointerEvents: 'auto',
+            paddingLeft: 4,
           }}
         >
           {selectedTileId !== null && canPlayTile(selectedTileId) && (
@@ -2721,7 +3412,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 setSelectedTileId(null);
               }}
               className="btn-gold animate-pulse-gold"
-              style={{ padding: '6px 13px', fontSize: 12 }}
+              style={{ padding: '5px 12px', fontSize: 11.5, whiteSpace: 'nowrap' }}
             >
               出牌 ↑
             </button>
@@ -2735,8 +3426,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               }}
               className="btn-wood"
               style={{
-                padding: '5px 10px',
-                fontSize: 11,
+                padding: '4.5px 9px',
+                fontSize: 10.5,
                 whiteSpace: 'nowrap',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2744,7 +3435,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               }}
               title="发送快捷表情与湘味快捷语"
             >
-              <EmojiMaskIcon size={13} />
+              <EmojiMaskIcon size={12.5} />
               快捷表情
             </button>
           ) : (
@@ -2757,8 +3448,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               onPointerLeave={isRecordingVoice ? handleMicUp : undefined}
               className={isRecordingVoice ? 'btn-red animate-pulse-gold' : 'btn-wood'}
               style={{
-                padding: '5px 9px',
-                fontSize: 11,
+                padding: '4.5px 9px',
+                fontSize: 10.5,
                 whiteSpace: 'nowrap',
                 touchAction: 'none',
                 display: 'inline-flex',
@@ -2775,7 +3466,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             type="button"
             onClick={handleToggleSort}
             className={sortMode === 'manual' ? 'btn-gold' : 'btn-wood'}
-            style={{ padding: '5px 10px', fontSize: 11, whiteSpace: 'nowrap' }}
+            style={{ padding: '4.5px 9px', fontSize: 10.5, whiteSpace: 'nowrap' }}
             title="点击切换智能理牌 / 按牌面整理"
           >
             {sortMode === 'manual' ? '手工理牌·重置' : sortMode === 'smart' ? '理牌·智能' : '理牌·牌面'}
@@ -2784,9 +3475,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       </section>
 
       {/* ===== Top-Level Viewport-Centered Overlays (Outside perspective/zIndex-trapped handZone!) ===== */}
-      {/* Hoisted Turn-Hint / Live Notice Strip in True 3D Hand mode (>=18px clear jade air gap above 3D hand top row!) */}
+      {/* Hoisted Turn-Hint / Live Notice Strip in True 3D Hand mode (dynamic clearance above 3-tile Kan stacks!) */}
       {isHand3D &&
         state.phase === 'playing' &&
+        !state.roundResult &&
         !showManualArrangeBar &&
         !isAnyDragging &&
         !hasActionPrompt &&
@@ -2796,7 +3488,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               position: 'fixed',
               left: 0,
               right: 0,
-              bottom: vp.isUltraShort ? 176 : vp.isShortLandscape ? 192 : 238,
+              bottom: (vp.isUltraShort ? 116 : vp.isShortLandscape ? 126 : 188) + tallColBoost,
               display: 'flex',
               justifyContent: 'center',
               pointerEvents: 'none',
@@ -2812,19 +3504,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 borderRadius: 999,
                 padding: '2.5px 13px',
                 fontWeight: 700,
-                maxWidth: '90vw',
+                maxWidth: 'min(340px, 86vw)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 boxShadow: '0 4px 12px rgba(0,0,0,0.48)',
               }}
             >
-              {isMyTurnDiscard
-                ? '轮到您出牌：单击选中再点 / 双击 / 上滑即可出牌'
-                : state.spotlightTile
-                  ? `${spotlightOriginLabel}${state.lastActionNotice ? ` · ${state.lastActionNotice}` : ''}`
-                  : state.lastActionNotice ||
-                    `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
+              {liveNoticeText}
             </div>
           </div>
         )}
@@ -2846,7 +3533,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               left: 0,
               right: 0,
               ...(isHand3D
-                ? { bottom: vp.isUltraShort ? 172 : vp.isShortLandscape ? 186 : 230 }
+                ? { bottom: (vp.isUltraShort ? 126 : vp.isShortLandscape ? 138 : 196) + tallColBoost }
                 : { top: Math.max(42, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 42) }),
               display: 'flex',
               justifyContent: 'center',
@@ -2887,7 +3574,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         );
       })()}
 
-      {/* One-Handed Quick Manual Arrange Micro-Bar (Top-Level Centered, Opaque Mahogany Lacquer, Zero 3D Overlap!) */}
+      {/* One-Handed Quick Manual Arrange Micro-Bar (Dynamic clearance above 3-tile Kan stacks!) */}
       {showManualArrangeBar && (
         <div
           style={{
@@ -2895,7 +3582,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             left: 0,
             right: 0,
             ...(isHand3D
-              ? { bottom: vp.isUltraShort ? 168 : vp.isShortLandscape ? 182 : 226 }
+              ? { bottom: (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost }
               : { top: Math.max(38, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 34) }),
             display: 'flex',
             justifyContent: 'center',
@@ -3002,11 +3689,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             left: 0,
             right: 0,
             bottom: isHand3D
-              ? vp.isUltraShort
-                ? 174
-                : vp.isShortLandscape
-                  ? 188
-                  : 232
+              ? (vp.isUltraShort
+                  ? 122
+                  : vp.isShortLandscape
+                    ? 134
+                    : 194) + tallColBoost
               : vp.isUltraShort
                 ? 120
                 : 148,
@@ -3127,7 +3814,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     onSendPropChat(prop.id, propPopoverSeat);
                     setPropPopoverSeat(null);
                   }}
-                  className="btn-wood"
+                  className="btn-wood-tile"
                   style={{ height: 62, padding: '4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}
                 >
                   <img

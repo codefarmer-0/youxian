@@ -19,10 +19,12 @@ export const ProfileModal: React.FC<{
   const [nickname, setNickname] = useState(user.nickname);
   const [avatar, setAvatar] = useState(user.avatar);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedUid, setCopiedUid] = useState(false);
   const [maxMsg, setMaxMsg] = useState<string | null>(null);
   const [maxBusy, setMaxBusy] = useState(false);
   const [themePrefs, setThemePrefs] = useThemePrefs();
 
+  const shortUid = user.id.replace(/^usr_/i, '').slice(0, 8).toUpperCase();
   const games = user.gamesPlayed ?? 0;
   const wins = user.wins ?? 0;
   const winRate = games > 0 ? `${Math.round((wins / games) * 100)}%` : '0%';
@@ -40,11 +42,56 @@ export const ProfileModal: React.FC<{
   return (
     <ModalShell
       title="玩家档案与生涯中心"
-      subtitle={appMode === 'offline' ? '单机本地档案 · 个性化形象与牌桌皮肤' : `联机账号 ID: ${user.id}`}
+      subtitle={appMode === 'offline' ? '单机本地档案 · 个性化形象与牌桌皮肤' : `牌友编号 UID: ${shortUid}`}
       onClose={onClose}
       width={600}
+      footer={
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          {appMode === 'online' ? (
+            user.realNameVerified ? (
+              <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名防沉迷认证</span>
+            ) : (
+              <button
+                type="button"
+                className="btn-gold"
+                style={{ padding: '6px 14px', fontSize: 12 }}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onClose();
+                  onOpenRealName?.();
+                }}
+              >
+                前往实名认证
+              </button>
+            )
+          ) : (
+            <span style={{ fontSize: 11.5, color: '#a7f3d0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <OfflinePadIcon size={14} /> 单机本地档案自动持久化保存
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onLogout();
+            }}
+            className="btn-red"
+            style={{ padding: '6px 18px', fontSize: 12 }}
+          >
+            退出 / 切换模式
+          </button>
+        </div>
+      }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
         {/* Top Profile + Career Stats */}
         <div
           style={{
@@ -58,9 +105,9 @@ export const ProfileModal: React.FC<{
             padding: 10,
           }}
         >
-          <PlayerAvatar seed={avatar} name={nickname} size={54} isDealer />
+          <PlayerAvatar seed={avatar} name={nickname} size={56} isDealer />
           <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 maxLength={14}
@@ -68,6 +115,7 @@ export const ProfileModal: React.FC<{
                 onChange={(e) => setNickname(e.target.value)}
                 style={{
                   flex: 1,
+                  minWidth: 120,
                   height: 32,
                   borderRadius: 8,
                   border: '1px solid rgba(230,182,71,0.45)',
@@ -86,6 +134,22 @@ export const ProfileModal: React.FC<{
               >
                 {savedNotice ? '✓ 已保存' : '保存资料'}
               </button>
+              {appMode === 'online' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    navigator.clipboard?.writeText(user.id).catch(() => {});
+                    setCopiedUid(true);
+                    window.setTimeout(() => setCopiedUid(false), 1600);
+                  }}
+                  className="btn-wood"
+                  style={{ padding: '4px 10px', fontSize: 10.5 }}
+                  title={`完整 ID: ${user.id}`}
+                >
+                  {copiedUid ? '✓ 已复制' : `复制 UID`}
+                </button>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 10, fontSize: 11.5, color: '#e6d3ad', flexWrap: 'wrap', alignItems: 'center' }}>
               <span
@@ -154,17 +218,37 @@ export const ProfileModal: React.FC<{
                     setAvatar(p.id);
                   }}
                   style={{
+                    position: 'relative',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: 4,
-                    padding: '6px 5px',
+                    padding: '8px 5px 6px',
                     borderRadius: 10,
                     border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
                     background: active ? 'rgba(180,115,22,0.36)' : 'rgba(0,0,0,0.3)',
                   }}
                 >
-                  <PlayerAvatar seed={p.id} name={p.title} size={38} />
+                  {active && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
+                        border: '1px solid #fde047',
+                        color: '#fff7d6',
+                        fontSize: 8.5,
+                        fontWeight: 900,
+                        padding: '0 5px',
+                        borderRadius: 999,
+                        lineHeight: '14px',
+                      }}
+                    >
+                      使用中
+                    </span>
+                  )}
+                  <PlayerAvatar seed={p.id} name={p.title} size={52} />
                   <span style={{ fontSize: 11, fontWeight: 800, color: '#fff6df' }}>{p.title}</span>
                   <span style={{ fontSize: 9.5, color: '#d7c094' }}>{p.tag}</span>
                 </button>
@@ -288,8 +372,8 @@ export const ProfileModal: React.FC<{
                       gap: 8,
                       padding: '5px 8px',
                       borderRadius: 9,
-                      border: active ? '1.5px solid #6ee7b7' : '1px solid rgba(230,182,71,0.26)',
-                      background: active ? 'rgba(16,104,68,0.32)' : 'rgba(0,0,0,0.28)',
+                      border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.26)',
+                      background: active ? 'rgba(180,115,22,0.32)' : 'rgba(0,0,0,0.28)',
                       textAlign: 'left',
                     }}
                   >
@@ -302,7 +386,7 @@ export const ProfileModal: React.FC<{
                         height: 42,
                         borderRadius: 4,
                         objectFit: 'cover',
-                        border: active ? '1.5px solid #6ee7b7' : '1px solid #f5cb5c',
+                        border: active ? '1.5px solid #fde047' : '1px solid rgba(245,203,92,0.72)',
                         boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
                         flexShrink: 0,
                       }}
@@ -316,51 +400,6 @@ export const ProfileModal: React.FC<{
               })}
             </div>
           </div>
-        </div>
-
-        {/* Footer actions */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingTop: 8,
-            borderTop: '1px solid rgba(230,182,71,0.25)',
-          }}
-        >
-          {appMode === 'online' ? (
-            user.realNameVerified ? (
-              <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名防沉迷认证</span>
-            ) : (
-              <button
-                type="button"
-                className="btn-gold"
-                style={{ padding: '5px 14px', fontSize: 12 }}
-                onClick={() => {
-                  soundEngine.playClick();
-                  onClose();
-                  onOpenRealName?.();
-                }}
-              >
-                前往实名认证
-              </button>
-            )
-          ) : (
-            <span style={{ fontSize: 11.5, color: '#a7f3d0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <OfflinePadIcon size={14} /> 单机本地档案自动持久化保存
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onLogout();
-            }}
-            className="btn-red"
-            style={{ padding: '6px 16px', fontSize: 12 }}
-          >
-            退出 / 切换模式
-          </button>
         </div>
       </div>
     </ModalShell>

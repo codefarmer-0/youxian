@@ -9,7 +9,6 @@ import {
 } from '../types/viewModel';
 import { PlayerAvatar } from './Avatars';
 import { CurrencyPill } from './CurrencyUI';
-import { LobbyCardEmblem } from './GuofengArtwork';
 import { AmbientDust3D } from './AmbientDust3D';
 import {
   FullscreenIcon,
@@ -76,6 +75,14 @@ const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string }[] =
     req: minText,
   };
 });
+
+const EMBLEM_ART_MAP: Record<'ingot' | 'lantern' | 'key' | 'teahouse' | 'fan', string> = {
+  ingot: './art/emblem_gold_ingot.webp',
+  lantern: './art/emblem_friend_lantern.webp',
+  key: './art/emblem_jade_key.webp',
+  teahouse: './art/emblem_teahouse_pavilion.webp',
+  fan: './art/emblem_friend_lantern.webp',
+};
 
 /** Sculpted 3D Carved Wooden / Lacquer Game Plaque Button for Right Stack */
 const GamePlaqueEntry: React.FC<{
@@ -147,18 +154,25 @@ const GamePlaqueEntry: React.FC<{
         style={{
           position: 'relative',
           zIndex: 1,
-          width: narrow ? 30 : compact ? 32 : 38,
-          height: narrow ? 30 : compact ? 32 : 38,
-          borderRadius: 10,
-          background: 'rgba(12, 6, 4, 0.42)',
-          border: '1px solid rgba(250, 212, 108, 0.36)',
+          width: narrow ? 34 : compact ? 36 : 42,
+          height: narrow ? 34 : compact ? 36 : 42,
+          borderRadius: '50%',
+          overflow: 'hidden',
+          background: '#140805',
+          border: '1.5px solid rgba(250, 212, 108, 0.72)',
+          boxShadow: '0 3px 10px rgba(0,0,0,0.6), inset 0 0 6px rgba(253,224,71,0.28)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
         }}
       >
-        <LobbyCardEmblem kind={emblem} size={narrow ? 20 : compact ? 22 : 26} />
+        <img
+          src={EMBLEM_ART_MAP[emblem]}
+          alt={title}
+          draggable={false}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
       </div>
       <div style={{ position: 'relative', zIndex: 1, flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 0 }}>
@@ -473,18 +487,23 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               onMaxTestAssets();
             }}
             title="测试尊享版：一键补满 9.99亿金币 + 999.9万元宝"
-            className="btn-gold"
             style={{
-              height: 28,
-              padding: compact || vp.isNarrowPortrait ? '0 7px' : '0 10px',
-              fontSize: 10.5,
+              height: 25,
+              padding: compact || vp.isNarrowPortrait ? '0 7px' : '0 9px',
+              borderRadius: 999,
+              background: 'linear-gradient(180deg, rgba(154,28,28,0.88), rgba(86,10,12,0.92))',
+              border: '1px solid #fde047',
+              color: '#fef08a',
+              fontSize: 10,
+              fontWeight: 800,
               whiteSpace: 'nowrap',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 3,
+              boxShadow: '0 2px 6px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,244,196,0.28)',
             }}
           >
-            <SparkBoltIcon size={12} />
+            <SparkBoltIcon size={11} />
             拉满
           </button>
 
@@ -636,7 +655,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <div
           className="game-plaque-btn lobby-3d-glass"
           style={{
-            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(218px, 33vw, 250px)' : 'clamp(236px, 31.5vw, 310px)',
+            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(198px, 30.5vw, 224px)' : 'clamp(236px, 31.5vw, 310px)',
             padding: compact ? '9px 11px' : '12px 14px',
             background: isOffline
               ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.86) 0%, rgba(8, 52, 35, 0.91) 62%, rgba(4, 28, 19, 0.94) 100%)'
@@ -672,7 +691,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               >
                 {isOffline ? '零流量离线 · 自动存档' : '极速匹配 · AI智能补位'}
               </span>
-              <LobbyCardEmblem kind="ingot" size={compact ? 22 : 26} />
+              <img
+                src={EMBLEM_ART_MAP.ingot}
+                alt="金币场徽章"
+                draggable={false}
+                style={{
+                  width: compact ? 28 : 34,
+                  height: compact ? 28 : 34,
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  border: '1.5px solid rgba(250, 212, 108, 0.78)',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.55)',
+                  flexShrink: 0,
+                }}
+              />
             </div>
             <h2
               className="gold-text"
@@ -858,7 +890,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     soundEngine.playClick();
                     onDiscardSavedOfflineMatch();
                   }}
-                  style={{ fontSize: 10.5, color: '#fca5a5', fontWeight: 700 }}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: 999,
+                    background: 'rgba(127, 29, 29, 0.48)',
+                    border: '1px solid rgba(252, 165, 165, 0.48)',
+                    fontSize: 10.5,
+                    color: '#fecaca',
+                    fontWeight: 700,
+                  }}
                 >
                   放弃
                 </button>
@@ -913,7 +953,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {/* RIGHT: 3 Staggered Floating 3D Carved Game Plaques */}
         <div
           style={{
-            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(234px, 36vw, 260px)' : 'clamp(228px, 30vw, 278px)',
+            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(202px, 31vw, 228px)' : 'clamp(228px, 30vw, 278px)',
             display: 'flex',
             flexDirection: 'column',
             gap: compact ? 8 : 11,
@@ -1033,7 +1073,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         }}
       >
         {[
-          { key: 'shop', icon: <ShopIcon size={compact ? 18 : 21} />, label: isOffline ? '商行' : '商城', action: onOpenShop },
+          { key: 'shop', icon: <ShopIcon size={compact ? 18 : 21} />, label: '商行', action: onOpenShop },
           { key: 'signin', icon: <SignInIcon size={compact ? 18 : 21} />, label: '签到', action: onOpenSignIn },
           { key: 'relief', icon: <ReliefIcon size={compact ? 18 : 21} />, label: '补助', action: onOpenRelief },
           { key: 'replay', icon: <ReplayIcon size={compact ? 18 : 21} />, label: '回放', action: onOpenHistory },
@@ -1050,6 +1090,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <button
             key={nav.key}
             type="button"
+            className="dock-btn-lift"
             onClick={() => {
               soundEngine.playClick();
               nav.action();

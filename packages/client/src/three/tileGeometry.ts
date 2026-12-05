@@ -69,7 +69,6 @@ function buildPartitionedTileData(
 
   const posAttr = nonIndexed.getAttribute('position') as THREE.BufferAttribute;
   const normAttr = nonIndexed.getAttribute('normal') as THREE.BufferAttribute;
-  const uvAttr = nonIndexed.getAttribute('uv') as THREE.BufferAttribute;
 
   const triCount = posAttr.count / 3;
   const sidePos: number[] = [];
@@ -119,11 +118,19 @@ function buildPartitionedTileData(
         botUv.push(u, v);
       }
     } else {
+      // Laminated bamboo-bone sandwich UV mapping for sides & chamfered bevels:
+      //   u wraps smoothly around the tile perimeter (for fine bamboo fiber grain)
+      //   v maps strictly from 0 (-Y back lacquer) -> 0.5 (middle gold/lacquer core seam) -> 1 (+Y Xuan-paper face)
       for (let k = 0; k < 3; k++) {
         const idx = i0 + k;
-        sidePos.push(posAttr.getX(idx), posAttr.getY(idx), posAttr.getZ(idx));
+        const x = posAttr.getX(idx);
+        const y = posAttr.getY(idx);
+        const z = posAttr.getZ(idx);
+        sidePos.push(x, y, z);
         sideNorm.push(normAttr.getX(idx), normAttr.getY(idx), normAttr.getZ(idx));
-        sideUv.push(uvAttr.getX(idx), uvAttr.getY(idx));
+        const u = THREE.MathUtils.clamp((x + z + hw + hl) / (innerW + innerL + 0.01), 0, 1);
+        const v = THREE.MathUtils.clamp((y + halfH) / TILE_THICKNESS, 0, 1);
+        sideUv.push(u, v);
       }
     }
   }
@@ -190,11 +197,17 @@ export function createZipaiTileGeometry(): THREE.BufferGeometry {
  */
 export function createBackOnlyTileGeometry(): THREE.BufferGeometry {
   const d = buildPartitionedTileData(5, 3);
+  // Pin unseen front-cap UVs into the ivory-face strata (v=0.92) so oblique top angles never flash lacquer
+  const ivoryTopUv = new Array<number>(d.topUv.length);
+  for (let i = 0; i < d.topUv.length; i += 2) {
+    ivoryTopUv[i] = d.topUv[i];
+    ivoryTopUv[i + 1] = 0.92;
+  }
   return assembleGeometry([
     {
       pos: [...d.sidePos, ...d.topPos],
       norm: [...d.sideNorm, ...d.topNorm],
-      uv: [...d.sideUv, ...d.topUv],
+      uv: [...d.sideUv, ...ivoryTopUv],
       matIndex: 0,
     },
     { pos: d.botPos, norm: d.botNorm, uv: d.botUv, matIndex: 1 },

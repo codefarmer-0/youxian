@@ -10,10 +10,12 @@ import {
   tileIdToCode,
 } from './constants.js';
 import {
+  countEffectiveTripletOrQuadGroups,
   countOpeningFourOfAKinds,
   countTilesByCode,
   evaluateHuCandidates,
   findChiOptions,
+  getKanCodes,
   isOpeningSevenPairs,
   type HuCandidate,
 } from './handUtils.js';
@@ -26,6 +28,7 @@ import {
 } from './scoring.js';
 import type {
   ActionScoreEvent,
+  ActionScoreType,
   AvailableAction,
   ChiOption,
   GameState,
@@ -272,6 +275,23 @@ export function startNextRound(prevState: GameState): GameState {
     }
   }
 
+  // 2b. 处理全桌起手摸（起手手坎：3 张同牌暗放不示众，每坎其他每人给 2 倍底分）
+  for (let offset = 0; offset < 4; offset++) {
+    const seat = nextSeat(state.dealerSeat, offset);
+    const p = state.players[seat];
+    const openingKans = [...getKanCodes(p.hand)].sort((a, b) => a - b);
+    for (const code of openingKans) {
+      applyActionScore(state, {
+        seat,
+        action: 'OPENING_KAN',
+        tileCode: code,
+        source: 'OPENING',
+        hidden: true,
+      });
+    }
+    updateWuFuAlarm(state, seat);
+  }
+
   // 3. 检测庄家天胡
   const dealer = state.players[state.dealerSeat];
   const tianHuCandidates = evaluateHuCandidates({
@@ -283,6 +303,7 @@ export function startNextRound(prevState: GameState): GameState {
     isSelfDraw: true,
     isOpeningTianHu: true,
     enableWuFu: state.config.enableWuFu,
+    wufuAlarm: dealer.wufuAlarm,
   });
 
   if (tianHuCandidates.length > 0) {
@@ -414,6 +435,7 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
     if (!player.passedChi.includes(code)) {
       player.passedChi.push(code);
     }
+    updateWuFuAlarm(state, action.seat);
 
     state.activeTile = {
       tileId: action.tileId,
@@ -465,6 +487,9 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
       state.pendingClaims = [];
 
       if (action.type === 'HU') {
+        // 闲逸碰胡规则：庄家天胡结算时，消除庄家起手龙(提)与起手摸(坎)的动作喜分，避免与天胡 20 倍重复叠加
+        eliminateDealerOpeningDragonKanScores(state, dealerSeat);
+
         const dealer = state.players[dealerSeat];
         const candidates = evaluateHuCandidates({
           hand: dealer.hand,
@@ -475,6 +500,7 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
           isSelfDraw: true,
           isOpeningTianHu: true,
           enableWuFu: state.config.enableWuFu,
+          wufuAlarm: dealer.wufuAlarm,
         });
         finalizeWin(state, {
           winnerSeat: dealerSeat,
@@ -595,6 +621,7 @@ function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
         isSelfDraw,
         isDealerFirstDiscardDiHu: isDiHu,
         enableWuFu: state.config.enableWuFu,
+        wufuAlarm: p.wufuAlarm,
       });
       if (candidates.length > 0) {
         const best = pickBestHuCandidate({
@@ -783,6 +810,7 @@ function tryResolvePendingClaims(state: GameState): void {
           isSelfDraw,
           isDealerFirstDiscardDiHu: isDiHu,
           enableWuFu: state.config.enableWuFu,
+          wufuAlarm: p.wufuAlarm,
         });
         finalizeWin(state, {
           winnerSeat: seat,
@@ -931,17 +959,32 @@ function executeSao(state: GameState, seat: SeatIndex): void {
   const p = state.players[seat];
   const code = tileIdToCode(active.tileId);
 
+  // 统计本次偎之前的有效「碰/偎/手坎/跑/提」组数，精确判定普通偎 / 偎三大 / 偎四清
+  const existingGroups = countEffectiveTripletOrQuadGroups(p.hand, p.melds);
+
   const pairTiles = p.hand.filter((id) => tileIdToCode(id) === code);
   p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
   const tiles = [...pairTiles, active.tileId];
 
   const isChouSao = p.passedPeng.includes(code);
+  let scoreAction: ActionScoreType = 'SAO';
+  let label = isChouSao ? '亮偎' : '偎';
+  if (existingGroups === 2) {
+    scoreAction = 'SAO_SAN_DA';
+    label = isChouSao ? '亮偎三大' : '偎三大';
+  } else if (existingGroups === 3) {
+    scoreAction = 'SAO_SI_QING';
+    label = isChouSao ? '亮偎四清' : '偎四清';
+  }
+
   const ev = applyActionScore(state, {
     seat,
-    action: 'SAO',
+    action: scoreAction,
     tileCode: code,
     fromSeat: active.fromSeat,
     source: active.source,
+    hidden: !isChouSao,
+    labelOverride: label,
   });
 
   p.melds.push({
@@ -949,7 +992,7 @@ function executeSao(state: GameState, seat: SeatIndex): void {
     tiles,
     tileCode: code,
     fromSeat: seat,
-    hidden: !isChouSao, // 正常暗扫对他家隐藏；臭扫公开
+    hidden: !isChouSao, // 暗偎对他家全暗；亮偎(臭扫)对他家两暗一明
     triggerSource: 'DECK',
     actionScore: ev.deltas[seat],
   });
@@ -967,7 +1010,8 @@ function executeSao(state: GameState, seat: SeatIndex): void {
     type: 'SAO',
     tileId: active.tileId,
     tiles,
-    label: isChouSao ? '臭扫' : '扫（偎）',
+    hidden: !isChouSao,
+    label,
   };
 }
 
@@ -976,13 +1020,26 @@ function executePeng(state: GameState, seat: SeatIndex): void {
   const p = state.players[seat];
   const code = tileIdToCode(active.tileId);
 
+  // 统计本次碰之前的有效「碰/偎/手坎/跑/提」组数，精确判定普通碰 / 碰三大 / 碰四清
+  const existingGroups = countEffectiveTripletOrQuadGroups(p.hand, p.melds);
+
   const pairTiles = p.hand.filter((id) => tileIdToCode(id) === code);
   p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
   const tiles = [...pairTiles, active.tileId];
 
+  let scoreAction: ActionScoreType = 'PENG';
+  let label = '碰';
+  if (existingGroups === 2) {
+    scoreAction = 'PENG_SAN_DA';
+    label = '碰三大';
+  } else if (existingGroups === 3) {
+    scoreAction = 'PENG_SI_QING';
+    label = '碰四清';
+  }
+
   const ev = applyActionScore(state, {
     seat,
-    action: 'PENG',
+    action: scoreAction,
     tileCode: code,
     fromSeat: active.fromSeat,
     source: active.source,
@@ -1011,7 +1068,7 @@ function executePeng(state: GameState, seat: SeatIndex): void {
     type: 'PENG',
     tileId: active.tileId,
     tiles,
-    label: '碰',
+    label,
   };
 }
 
@@ -1072,10 +1129,12 @@ function applyActionScore(
   state: GameState,
   params: {
     seat: SeatIndex;
-    action: 'PENG' | 'SAO' | 'PAO' | 'TI' | 'OPENING_TI';
+    action: ActionScoreType;
     tileCode: TileCode;
     fromSeat?: SeatIndex;
     source: TileSource;
+    hidden?: boolean;
+    labelOverride?: string;
   },
 ): ActionScoreEvent {
   const ev = createActionScoreEvent({
@@ -1086,6 +1145,8 @@ function applyActionScore(
     fromSeat: params.fromSeat,
     source: params.source,
     baseScore: state.config.baseScore,
+    hidden: params.hidden,
+    labelOverride: params.labelOverride,
   });
   state.actionScoreLog.push(ev);
   for (const s of ALL_SEATS) {
@@ -1094,9 +1155,66 @@ function applyActionScore(
   return ev;
 }
 
+/** 庄家天胡结算时，消除庄家起手提(龙)与起手摸(坎)的动作喜分，保持严格零和 */
+function eliminateDealerOpeningDragonKanScores(state: GameState, dealerSeat: SeatIndex): void {
+  const beforeLen = state.actionScoreLog.length;
+  state.actionScoreLog = state.actionScoreLog.filter(
+    (ev) =>
+      !(
+        ev.seat === dealerSeat &&
+        (ev.action === 'OPENING_TI' || ev.action === 'OPENING_KAN')
+      ),
+  );
+  if (state.actionScoreLog.length === beforeLen) return;
+
+  for (const s of ALL_SEATS) {
+    state.players[s].actionScore = 0;
+  }
+  for (const ev of state.actionScoreLog) {
+    for (const s of ALL_SEATS) {
+      state.players[s].actionScore += ev.deltas[s];
+    }
+  }
+  for (const m of state.players[dealerSeat].melds) {
+    if (m.triggerSource === 'OPENING' && m.type === 'TI') {
+      m.actionScore = 0;
+    }
+  }
+}
+
+/**
+ * 闲逸碰胡五福报警（四清报警）：
+ * 玩家无吃牌且有效碰/偎/手坎/跑/提 >= 4 组，并且：
+ * - 无提跑（tiPaoCount === 0）：四清刚完成待打1张前手牌余3张且含对子，或打完1张后仅剩1对（2张同牌）；
+ * - 有提跑（tiPaoCount >= 1）：手牌除手坎外仅剩 <= 2 张单牌等成对。
+ */
 function updateWuFuAlarm(state: GameState, seat: SeatIndex): void {
-  if (state.config.enableWuFu && state.players[seat].pengSaoCount >= 4) {
-    state.players[seat].wufuAlarm = true;
+  const p = state.players[seat];
+  if (!state.config.enableWuFu) {
+    p.wufuAlarm = false;
+    return;
+  }
+  if (p.melds.some((m) => m.type === 'CHI')) {
+    p.wufuAlarm = false;
+    return;
+  }
+  const effectiveGroups = countEffectiveTripletOrQuadGroups(p.hand, p.melds);
+  if (effectiveGroups < 4) {
+    p.wufuAlarm = false;
+    return;
+  }
+  const counts = countTilesByCode(p.hand);
+  const nonKanTiles = p.hand.filter((id) => counts[tileIdToCode(id)] < 3);
+  if (p.tiPaoCount === 0) {
+    if (nonKanTiles.length === 2) {
+      p.wufuAlarm = tileIdToCode(nonKanTiles[0]) === tileIdToCode(nonKanTiles[1]);
+    } else if (nonKanTiles.length === 3) {
+      p.wufuAlarm = nonKanTiles.some((id) => counts[tileIdToCode(id)] === 2);
+    } else {
+      p.wufuAlarm = false;
+    }
+  } else {
+    p.wufuAlarm = nonKanTiles.length <= 2;
   }
 }
 

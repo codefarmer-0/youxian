@@ -347,8 +347,8 @@ export class AppDatabase {
       {
         id: 'prod_dia_12',
         sku: 'DIAMOND_30',
-        name: '30张房卡(钻石)',
-        description: '好友约局与茶楼开桌通用房卡',
+        name: '30 枚鎏金元宝',
+        description: '好友约局与茶楼开桌通用元宝',
         category: 'diamonds',
         price_cents: 1200,
         reward_gold: 0,
@@ -359,7 +359,7 @@ export class AppDatabase {
       {
         id: 'prod_dia_68',
         sku: 'DIAMOND_200',
-        name: '200张房卡(钻石)',
+        name: '200 枚馆主元宝箱',
         description: '亲友圈馆主特惠大包',
         category: 'diamonds',
         price_cents: 6800,
@@ -372,7 +372,7 @@ export class AppDatabase {
         id: 'prod_bundle_18',
         sku: 'BUNDLE_STARTER',
         name: '攸县雀神启航包',
-        description: '12万金币 + 25张房卡组合礼包',
+        description: '12万金币 + 25 枚元宝组合礼包',
         category: 'bundle',
         price_cents: 1800,
         reward_gold: 120000,
@@ -401,6 +401,14 @@ export class AppDatabase {
         p.sort_order
       );
     }
+
+    // Upgrade legacy room-card/diamond shop labels to unified Yuanbao copy
+    const updateProdCopy = this.db.prepare(
+      'UPDATE shop_products SET name = ?, description = ? WHERE id = ?'
+    );
+    updateProdCopy.run('30 枚鎏金元宝', '好友约局与茶楼开桌通用元宝', 'prod_dia_12');
+    updateProdCopy.run('200 枚馆主元宝箱', '亲友圈馆主特惠大包', 'prod_dia_68');
+    updateProdCopy.run('攸县雀神启航包', '12万金币 + 25 枚元宝组合礼包', 'prod_bundle_18');
 
     const annCount = this.db.prepare('SELECT COUNT(*) AS cnt FROM announcements').get() as {
       cnt: number;

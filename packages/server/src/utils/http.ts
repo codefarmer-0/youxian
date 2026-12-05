@@ -93,7 +93,11 @@ export function matchRoute(pattern: string, pathname: string): RouteMatch | null
     const p = pSegs[i];
     const a = aSegs[i];
     if (p.startsWith(':')) {
-      params[p.slice(1)] = decodeURIComponent(a);
+      try {
+        params[p.slice(1)] = decodeURIComponent(a);
+      } catch {
+        throw new HttpError(400, 'BAD_REQUEST', 'Malformed URL percent-encoding');
+      }
     } else if (p !== a) {
       return null;
     }

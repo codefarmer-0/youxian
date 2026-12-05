@@ -8,7 +8,6 @@ import {
 import { ModalShell } from './Modals';
 import { PlayerAvatar } from './Avatars';
 import { formatAssetAmount, GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
-import { LobbyCardEmblem } from './GuofengArtwork';
 import { SparkBoltIcon } from './GuofengIcons';
 import { soundEngine } from '../utils/audio';
 
@@ -17,12 +16,26 @@ function resolveShopItemArt(item: ShopItemVM): string {
   if (item.category === 'roomCards') return './art/shop_ingot_stack.webp';
   if (
     item.priceCny >= 30 ||
-    (item.coins ?? 0) >= 60000 ||
-    /宝箱|富豪|至尊|财神|豪华|大袋/.test(item.name)
+    (item.coins ?? 0) >= 200000 ||
+    /宝箱|富豪|至尊|财神|豪华/.test(item.name)
   ) {
     return './art/shop_treasure_chest.webp';
   }
   return './art/shop_coin_pouch.webp';
+}
+
+function normalizeShopName(name: string): string {
+  if (/^30\s*张?房卡/.test(name)) return '30 枚鎏金元宝';
+  if (/^200\s*张?房卡/.test(name)) return '200 枚馆主元宝箱';
+  return name
+    .replace(/(\d+)\s*张房卡(?:\(钻石\)|（钻石）)?/g, '$1 枚元宝')
+    .replace(/房卡(?:\(钻石\)|（钻石）)?/g, '元宝');
+}
+
+function normalizeShopDesc(desc: string): string {
+  return desc
+    .replace(/(\d+)\s*张房卡(?:\(钻石\)|（钻石）)?/g, '$1 枚元宝')
+    .replace(/房卡(?:\(钻石\)|（钻石）)?/g, '元宝');
 }
 
 /* Custom Sculpted Imperial Chalice Medal SVG for Top 3 Leaderboard (replaces raw OS emoji!) */
@@ -226,115 +239,120 @@ export const ShopModal: React.FC<{
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10 }}>
-          {filtered.map((item) => (
-            <div
-              key={item.id}
-              style={{
-                position: 'relative',
-                background:
-                  'radial-gradient(ellipse at 50% 0%, rgba(164, 96, 26, 0.24) 0%, rgba(52, 22, 11, 0.84) 48%, rgba(24, 9, 5, 0.94) 100%)',
-                border: '1.5px solid rgba(236, 190, 82, 0.5)',
-                boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
-                borderRadius: 13,
-                padding: '12px 11px 10px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                textAlign: 'center',
-                gap: 7,
-              }}
-            >
-              {item.tag && (
-                <span
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10, paddingTop: 4 }}>
+          {filtered.map((item) => {
+            const displayName = normalizeShopName(item.name);
+            const displayDesc = normalizeShopDesc(item.description);
+            return (
+              <div
+                key={item.id}
+                style={{
+                  position: 'relative',
+                  background:
+                    'radial-gradient(ellipse at 50% 0%, rgba(164, 96, 26, 0.24) 0%, rgba(52, 22, 11, 0.84) 48%, rgba(24, 9, 5, 0.94) 100%)',
+                  border: '1.5px solid rgba(236, 190, 82, 0.5)',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
+                  borderRadius: 13,
+                  padding: '12px 11px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  textAlign: 'center',
+                  gap: 7,
+                }}
+              >
+                {item.tag && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      zIndex: 3,
+                      background: 'linear-gradient(180deg, #ef4444, #991b1b)',
+                      color: '#fff7d6',
+                      border: '1px solid #f7cf63',
+                      borderRadius: 999,
+                      fontSize: 9.5,
+                      fontWeight: 800,
+                      padding: '1px 7px',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
+                    }}
+                  >
+                    {item.tag}
+                  </span>
+                )}
+
+                {/* Hand-Painted AAA Treasure Showcase Pedestal */}
+                <div
                   style={{
-                    position: 'absolute',
-                    top: -7,
-                    right: 8,
-                    background: 'linear-gradient(180deg, #ef4444, #991b1b)',
-                    color: '#fff7d6',
-                    border: '1px solid #f7cf63',
-                    borderRadius: 6,
-                    fontSize: 10,
-                    fontWeight: 800,
-                    padding: '1px 6px',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                    width: 84,
+                    height: 84,
+                    borderRadius: 14,
+                    overflow: 'hidden',
+                    background: 'radial-gradient(circle, rgba(253,224,71,0.18) 0%, rgba(16,7,4,0.92) 76%)',
+                    border: '1.5px solid rgba(245, 203, 92, 0.52)',
+                    boxShadow: '0 6px 16px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.34)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    position: 'relative',
                   }}
                 >
-                  {item.tag}
-                </span>
-              )}
-
-              {/* Hand-Painted AAA Treasure Showcase Pedestal */}
-              <div
-                style={{
-                  width: 84,
-                  height: 84,
-                  borderRadius: 14,
-                  overflow: 'hidden',
-                  background: 'radial-gradient(circle, rgba(253,224,71,0.18) 0%, rgba(16,7,4,0.92) 76%)',
-                  border: '1.5px solid rgba(245, 203, 92, 0.52)',
-                  boxShadow: '0 6px 16px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.34)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                }}
-              >
-                <img
-                  src={resolveShopItemArt(item)}
-                  alt={item.name}
-                  draggable={false}
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    display: 'block',
-                  }}
-                />
-              </div>
-
-              <div>
-                <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
-                  {item.name}
+                  <img
+                    src={resolveShopItemArt(item)}
+                    alt={displayName}
+                    draggable={false}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block',
+                    }}
+                  />
                 </div>
-                <div style={{ fontSize: 10.5, color: '#cbb78e', marginTop: 2 }}>{item.description}</div>
+
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
+                    {displayName}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#cbb78e', marginTop: 2 }}>{displayDesc}</div>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 7,
+                    flexWrap: 'wrap',
+                    fontSize: 11.5,
+                    color: '#86efac',
+                    fontWeight: 800,
+                  }}
+                >
+                  {item.coins ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <GoldCoinSVG size={13} />+{formatAssetAmount(item.coins)}
+                    </span>
+                  ) : null}
+                  {item.roomCards ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047' }}>
+                      <YuanbaoSVG size={14} />+{formatAssetAmount(item.roomCards)} 元宝
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  disabled={buyingId === item.id}
+                  onClick={() => handleBuy(item)}
+                  className="btn-gold"
+                  style={{ width: '100%', padding: '6px 0', fontSize: 12.5, minHeight: 34 }}
+                >
+                  {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
+                </button>
               </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 7,
-                  flexWrap: 'wrap',
-                  fontSize: 11.5,
-                  color: '#86efac',
-                  fontWeight: 800,
-                }}
-              >
-                {item.coins ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                    <GoldCoinSVG size={13} />+{formatAssetAmount(item.coins)}
-                  </span>
-                ) : null}
-                {item.roomCards ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047' }}>
-                    <YuanbaoSVG size={14} />+{formatAssetAmount(item.roomCards)} 元宝
-                  </span>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                disabled={buyingId === item.id}
-                onClick={() => handleBuy(item)}
-                className="btn-gold"
-                style={{ width: '100%', padding: '6px 0', fontSize: 12.5, minHeight: 34 }}
-              >
-                {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </ModalShell>
@@ -465,43 +483,110 @@ export const SignInModal: React.FC<{
             ) : (
               <div
                 key={d.day}
+                className={d.isToday && !d.claimed ? 'animate-pulse-gold' : undefined}
                 style={{
+                  position: 'relative',
                   borderRadius: 10,
-                  padding: '8px 4px',
+                  padding: '7px 4px 6px',
                   textAlign: 'center',
                   border: d.isToday
                     ? '1.5px solid #fde047'
                     : d.claimed
-                      ? '1px solid #22c55e'
+                      ? '1px solid rgba(74, 222, 128, 0.5)'
                       : '1px solid rgba(230,182,71,0.3)',
                   background: d.isToday
-                    ? 'rgba(180, 115, 22, 0.35)'
+                    ? 'linear-gradient(180deg, rgba(180, 115, 22, 0.42), rgba(76, 36, 10, 0.56))'
                     : d.claimed
-                      ? 'rgba(21, 128, 61, 0.28)'
-                      : 'rgba(0,0,0,0.3)',
+                      ? 'rgba(21, 128, 61, 0.24)'
+                      : 'rgba(0,0,0,0.32)',
+                  overflow: 'hidden',
                 }}
               >
-                <div style={{ fontSize: 11, color: '#e6d3ad' }}>第 {d.day} 天</div>
+                {d.isToday && !d.claimed && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 2,
+                      right: 2,
+                      background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
+                      border: '1px solid #fde047',
+                      color: '#fffbeb',
+                      fontSize: 8,
+                      fontWeight: 900,
+                      padding: '0 4px',
+                      borderRadius: 999,
+                      lineHeight: '12px',
+                    }}
+                  >
+                    今日
+                  </span>
+                )}
+                <div style={{ fontSize: 10.5, color: '#e6d3ad', fontWeight: 700 }}>第 {d.day} 天</div>
+                <img
+                  src={
+                    d.rewardRoomCards
+                      ? './art/shop_ingot_stack.webp'
+                      : d.day >= 4
+                        ? './art/shop_treasure_chest.webp'
+                        : './art/shop_coin_pouch.webp'
+                  }
+                  alt={`第${d.day}天奖励`}
+                  draggable={false}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: '50%',
+                    objectFit: 'cover',
+                    margin: '4px auto 2px',
+                    display: 'block',
+                    border: '1px solid rgba(245, 203, 92, 0.55)',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                  }}
+                />
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'center',
                     alignItems: 'center',
                     gap: 2,
-                    fontSize: 13.5,
+                    fontSize: 12.5,
                     fontWeight: 900,
                     color: '#ffe066',
-                    margin: '4px 0',
+                    margin: '2px 0',
                   }}
                 >
-                  <GoldCoinSVG size={12} />+{d.rewardCoins}
+                  <GoldCoinSVG size={11} />+{d.rewardCoins}
                 </div>
-                <div style={{ fontSize: 9.5, color: '#d1fae5' }}>
+                <div style={{ fontSize: 9, color: '#d1fae5' }}>
                   {d.rewardRoomCards ? `含${d.rewardRoomCards}元宝` : '金币'}
                 </div>
-                <div style={{ fontSize: 10, marginTop: 4, color: d.claimed ? '#4ade80' : '#f5cb5c' }}>
+                <div style={{ fontSize: 9.5, marginTop: 3, color: d.claimed ? '#4ade80' : '#f5cb5c', fontWeight: 700 }}>
                   {d.claimed ? '✓ 已领' : d.isToday ? '今日可领' : '待解锁'}
                 </div>
+                {d.claimed && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      top: 3,
+                      right: 3,
+                      transform: 'rotate(14deg)',
+                      border: '1px solid rgba(248, 113, 113, 0.9)',
+                      background: 'rgba(127, 29, 29, 0.88)',
+                      color: '#fecaca',
+                      fontFamily: 'var(--font-serif)',
+                      fontSize: 8.5,
+                      fontWeight: 900,
+                      padding: '0 4px',
+                      lineHeight: '13px',
+                      borderRadius: 4,
+                      pointerEvents: 'none',
+                      boxShadow: '0 1px 5px rgba(0,0,0,0.55)',
+                    }}
+                  >
+                    已签
+                  </span>
+                )}
               </div>
             ),
           )}
@@ -541,42 +626,81 @@ export const ReliefModal: React.FC<{
   const eligible = coins < threshold && remainingToday > 0;
 
   return (
-    <ModalShell title="牌友破产补助" subtitle="手气不佳莫慌张，茶楼每日贴心送暖" onClose={onClose} width={420}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
-        <LobbyCardEmblem kind="lantern" size={44} />
-        <div style={{ fontSize: 13, color: '#f3e5c8', lineHeight: 1.6 }}>
-          当您的金币低于 <strong style={{ color: '#fde047' }}>{threshold.toLocaleString()}</strong> 时，
-          可免费领取 <strong style={{ color: '#4ade80' }}>{grantCoins.toLocaleString()} 金币</strong> 补助。
-          <br />
-          今日剩余次数：<strong>{remainingToday} 次</strong>（当前金币：{formatAssetAmount(coins)}）
+    <ModalShell
+      title="牌友破产补助"
+      subtitle="手气不佳莫慌张，茶楼每日贴心送暖"
+      onClose={onClose}
+      width={460}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 11.5, color: '#e6d3ad', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            当前余额：<GoldCoinSVG size={14} />
+            <strong style={{ color: '#fde047' }}>{formatAssetAmount(coins)}</strong>
+          </span>
+          <button
+            type="button"
+            disabled={!eligible || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await onClaim();
+                soundEngine.playAction('coin');
+                setMsg(r);
+              } catch (e) {
+                setMsg(e instanceof Error ? e.message : '暂不符合领取条件');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="btn-gold"
+            style={{ padding: '7px 22px', fontSize: 13 }}
+          >
+            {busy
+              ? '发放中...'
+              : eligible
+                ? `免费领取 ${grantCoins.toLocaleString()} 金币`
+                : coins >= threshold
+                  ? '金币充足，无需补助'
+                  : '今日补助已领完'}
+          </button>
+        </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
+        <img
+          src="./art/ui_relief_lantern_pouch.webp"
+          alt="茶楼暖灯添金锦囊"
+          draggable={false}
+          style={{
+            width: 108,
+            height: 108,
+            borderRadius: 16,
+            objectFit: 'cover',
+            border: '1.5px solid rgba(245, 203, 92, 0.62)',
+            boxShadow: '0 8px 22px rgba(0,0,0,0.65), 0 0 18px rgba(253, 224, 71, 0.22)',
+          }}
+        />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, width: '100%' }}>
+          {[
+            ['触发门槛', `< ${threshold.toLocaleString()}`, '#fde047'],
+            ['单次补助', `+${grantCoins.toLocaleString()}`, '#6ee7b7'],
+            ['今日余次', `${remainingToday} 次`, '#fef08a'],
+          ].map(([label, val, col]) => (
+            <div
+              key={label}
+              style={{
+                background: 'rgba(0,0,0,0.34)',
+                border: '1px solid rgba(230,182,71,0.32)',
+                borderRadius: 10,
+                padding: '7px 6px',
+              }}
+            >
+              <div style={{ fontSize: 10.5, color: '#cbb78e' }}>{label}</div>
+              <div style={{ fontSize: 14, fontWeight: 900, color: col, marginTop: 2 }}>{val}</div>
+            </div>
+          ))}
         </div>
         {msg && <div style={{ fontSize: 12, color: '#fde68a' }}>{msg}</div>}
-        <button
-          type="button"
-          disabled={!eligible || busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const r = await onClaim();
-              soundEngine.playAction('coin');
-              setMsg(r);
-            } catch (e) {
-              setMsg(e instanceof Error ? e.message : '暂不符合领取条件');
-            } finally {
-              setBusy(false);
-            }
-          }}
-          className="btn-gold"
-          style={{ padding: '9px 32px', fontSize: 14 }}
-        >
-          {busy
-            ? '发放中...'
-            : eligible
-              ? `免费领取 ${grantCoins.toLocaleString()} 金币`
-              : coins >= threshold
-                ? '金币充足，无需补助'
-                : '今日补助已领完'}
-        </button>
       </div>
     </ModalShell>
   );
@@ -719,11 +843,13 @@ export const TeahouseModal: React.FC<{
 
           {/* Active club details */}
           {activeClub ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: '#fff4cc' }}>{activeClub.name}</div>
-                  <div style={{ fontSize: 11, color: '#d7c094' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {activeClub.name}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#d7c094', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     茶楼号：{activeClub.code} · 馆主：{activeClub.ownerName} · {activeClub.announcement}
                   </div>
                 </div>
@@ -734,7 +860,7 @@ export const TeahouseModal: React.FC<{
                     onQuickStartTable(activeClub);
                   }}
                   className="btn-gold"
-                  style={{ padding: '6px 14px', fontSize: 12 }}
+                  style={{ padding: '6px 15px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
                 >
                   + 茶楼开桌
                 </button>
@@ -745,15 +871,44 @@ export const TeahouseModal: React.FC<{
                   <div
                     style={{
                       gridColumn: '1 / -1',
-                      padding: 20,
+                      padding: '14px 12px',
                       textAlign: 'center',
                       borderRadius: 10,
-                      background: 'rgba(0,0,0,0.25)',
-                      fontSize: 12,
-                      color: '#cbb78e',
+                      background: 'rgba(0,0,0,0.28)',
+                      border: '1px solid rgba(230,182,71,0.24)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 8,
                     }}
                   >
-                    茶楼当前空闲，点击右上角「茶楼开桌」邀请亲友入局！
+                    <img
+                      src="./art/ui_empty_teahouse_scroll.webp"
+                      alt="茶楼空桌"
+                      draggable={false}
+                      style={{
+                        width: 124,
+                        height: 93,
+                        borderRadius: 10,
+                        objectFit: 'cover',
+                        border: '1px solid rgba(245, 203, 92, 0.42)',
+                        boxShadow: '0 6px 14px rgba(0,0,0,0.52)',
+                      }}
+                    />
+                    <div style={{ fontSize: 12, color: '#e6cfa0' }}>
+                      茶楼当前虚席以待，立即开桌邀请亲友共弈攸县碰胡！
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onQuickStartTable(activeClub);
+                      }}
+                      className="btn-gold"
+                      style={{ padding: '5px 18px', fontSize: 12 }}
+                    >
+                      立即开设茶楼首桌
+                    </button>
                   </div>
                 ) : (
                   activeClub.tables.map((tb) => (
@@ -804,62 +959,150 @@ export const TeahouseModal: React.FC<{
 /* ===== 排行榜弹窗 (Leaderboard) ===== */
 export const LeaderboardModal: React.FC<{
   entries: LeaderboardEntryVM[];
+  currentUserId?: string;
+  currentNickname?: string;
   onClose: () => void;
-}> = ({ entries, onClose }) => (
-  <ModalShell title="攸县牌神排行榜" subtitle="本周实力荣耀榜 · 每日 00:00 更新" onClose={onClose} width={520}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {entries.map((e) => {
-        const isTop3 = e.rank === 1 || e.rank === 2 || e.rank === 3;
-        return (
-          <div
-            key={e.userId}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '8px 12px',
-              borderRadius: 10,
-              background: isTop3
-                ? 'linear-gradient(95deg, rgba(168, 98, 18, 0.3), rgba(48, 20, 9, 0.72))'
-                : 'rgba(0,0,0,0.28)',
-              border: isTop3 ? '1px solid rgba(245, 203, 92, 0.62)' : '1px solid rgba(255,255,255,0.08)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 32, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c' }}>
-                {isTop3 ? <RankChaliceBadge rank={e.rank as 1 | 2 | 3} /> : `#${e.rank}`}
-              </span>
-              <PlayerAvatar
-                seed={e.avatar || e.userId}
-                name={e.nickname}
-                size={34}
-                isGrandWinner={e.rank === 1}
-              />
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#fff8ea' }}>
-                  {e.nickname}{' '}
-                  {e.title && (
-                    <span
-                      style={{
-                        fontSize: 10,
-                        background: '#991b1b',
-                        color: '#fde68a',
-                        padding: '1px 5px',
-                        borderRadius: 4,
-                        marginLeft: 4,
-                      }}
-                    >
-                      {e.title}
+}> = ({ entries, currentUserId, currentNickname, onClose }) => {
+  const myEntry = entries.find(
+    (e) => (currentUserId && e.userId === currentUserId) || (currentNickname && e.nickname === currentNickname),
+  );
+  return (
+    <ModalShell
+      title="攸县牌神排行榜"
+      subtitle="本周实力荣耀榜 · 每日 00:00 更新"
+      onClose={onClose}
+      width={540}
+      footer={
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12,
+            color: '#f5e2ba',
+          }}
+        >
+          <span>
+            我的排名：
+            <strong style={{ color: '#fde047', marginLeft: 4 }}>
+              {myEntry ? `第 ${myEntry.rank} 名` : '暂未上榜'}
+            </strong>
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#d7c094', fontSize: 11.5 }}>
+            {myEntry ? (
+              <>
+                <GoldCoinSVG size={14} />
+                <strong style={{ color: '#fde047' }}>{formatAssetAmount(myEntry.score)}</strong> · {myEntry.wins} 胜
+              </>
+            ) : (
+              '赢得对局即可冲刺本周攸县牌神榜！'
+            )}
+          </span>
+        </div>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {entries.map((e) => {
+          const isTop3 = e.rank === 1 || e.rank === 2 || e.rank === 3;
+          const rowBg =
+            e.rank === 1
+              ? 'linear-gradient(95deg, rgba(168, 36, 20, 0.56) 0%, rgba(180, 115, 22, 0.44) 55%, rgba(62, 22, 10, 0.84) 100%)'
+              : e.rank === 2
+                ? 'linear-gradient(95deg, rgba(148, 163, 184, 0.34) 0%, rgba(71, 85, 105, 0.38) 55%, rgba(28, 34, 46, 0.78) 100%)'
+                : e.rank === 3
+                  ? 'linear-gradient(95deg, rgba(180, 96, 36, 0.38) 0%, rgba(108, 52, 18, 0.42) 55%, rgba(40, 18, 8, 0.78) 100%)'
+                  : 'rgba(0,0,0,0.28)';
+          const rowBorder =
+            e.rank === 1
+              ? '1.5px solid rgba(253, 224, 71, 0.85)'
+              : e.rank === 2
+                ? '1.5px solid rgba(203, 213, 225, 0.65)'
+                : e.rank === 3
+                  ? '1.5px solid rgba(217, 119, 6, 0.62)'
+                  : '1px solid rgba(255,255,255,0.08)';
+          const rankTag = e.rank === 1 ? '状元' : e.rank === 2 ? '榜眼' : e.rank === 3 ? '探花' : null;
+          return (
+            <div
+              key={e.userId}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '7px 12px',
+                borderRadius: 10,
+                background: rowBg,
+                border: rowBorder,
+                boxShadow: e.rank === 1 ? '0 0 14px rgba(253, 224, 71, 0.2)' : undefined,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span style={{ width: 32, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', flexShrink: 0 }}>
+                  {isTop3 ? <RankChaliceBadge rank={e.rank as 1 | 2 | 3} /> : `#${e.rank}`}
+                </span>
+                <PlayerAvatar
+                  seed={e.avatar || e.userId}
+                  name={e.nickname}
+                  size={34}
+                  isGrandWinner={e.rank === 1}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#fff8ea' }}>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {e.nickname}
                     </span>
-                  )}
+                    {rankTag && (
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 900,
+                          background: e.rank === 1 ? '#b91c1c' : e.rank === 2 ? '#475569' : '#92400e',
+                          color: '#fef08a',
+                          border: '1px solid rgba(253,224,71,0.55)',
+                          padding: '0 5px',
+                          borderRadius: 999,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {rankTag}
+                      </span>
+                    )}
+                    {e.title && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          background: '#991b1b',
+                          color: '#fde68a',
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {e.title}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#cbb78e' }}>累计胜局：{e.wins} 场</div>
                 </div>
-                <div style={{ fontSize: 11, color: '#cbb78e' }}>累计胜局：{e.wins} 场</div>
+              </div>
+              <div
+                title={`${e.score.toLocaleString()} 金币`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 15,
+                  fontWeight: 900,
+                  color: '#fde047',
+                  flexShrink: 0,
+                }}
+              >
+                <GoldCoinSVG size={15} />
+                {formatAssetAmount(e.score)}
               </div>
             </div>
-            <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047' }}>{e.score.toLocaleString()}</div>
-          </div>
-        );
-      })}
-    </div>
-  </ModalShell>
-);
+          );
+        })}
+      </div>
+    </ModalShell>
+  );
+};

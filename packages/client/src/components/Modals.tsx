@@ -14,6 +14,7 @@ import { formatAssetAmount } from './CurrencyUI';
 import { TileSVG } from './TileSVG';
 import { ServerConfigControl } from './ServerConfigControl';
 import {
+  BronzeCornerClasps,
   MusicIcon,
   OnlineGlobeIcon,
   PackageUpdateIcon,
@@ -22,19 +23,47 @@ import {
   VoiceIcon,
 } from './GuofengIcons';
 
+const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
+  <svg
+    aria-hidden="true"
+    width="18"
+    height="12"
+    viewBox="0 0 18 12"
+    fill="none"
+    style={{
+      flexShrink: 0,
+      transform: flip ? 'scaleX(-1)' : undefined,
+      opacity: 0.9,
+    }}
+  >
+    <path
+      d="M17 6 H7.5 C5.8 6 5.2 4.2 6.4 3 C7.6 1.8 9.6 2.8 9.2 4.4 M14 6 C11 6 9.5 8.8 7 8.8 C4.5 8.8 3.2 7.2 3.2 5.6 C3.2 3.6 5.2 2 7.5 2"
+      stroke="#fde047"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+    />
+    <circle cx="2" cy="6" r="1.4" fill="#fef08a" />
+  </svg>
+);
+
 /* ===== Reusable Native Mobile Game Chinese Scroll Plaque Modal Shell ===== */
 export const ModalShell: React.FC<{
   title: string;
   subtitle?: string;
   onClose: () => void;
+  hideClose?: boolean;
   width?: number;
   footer?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, subtitle, onClose, width = 560, footer, children }) => {
+}> = ({ title, subtitle, onClose, hideClose = false, width = 560, footer, children }) => {
   const vp = useViewport();
   const isShort = vp.height <= 420;
   return (
-    <div className="modal-backdrop" onClick={onClose} style={{ padding: isShort ? '14px 10px 8px' : 12 }}>
+    <div
+      className="modal-backdrop"
+      onClick={hideClose ? undefined : onClose}
+      style={{ padding: isShort ? '14px 10px 8px' : 12 }}
+    >
       <div
         className="wood-panel animate-pop"
         style={{
@@ -51,23 +80,29 @@ export const ModalShell: React.FC<{
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Protruding Sculpted Gilded Top Title Plaque */}
+        {/* 4 Equal-Aspect Gilded Key-Fret Corner Clasps */}
+        <BronzeCornerClasps color="#f5cb5c" size={18} inset={5} opacity={0.72} />
+
+        {/* Protruding Sculpted Gilded Top Title Plaque with Ruyi Cloud End Trims */}
         <div
           style={{
             alignSelf: 'center',
             marginTop: isShort ? -16 : -20,
             marginBottom: subtitle ? 1 : 2,
-            padding: isShort ? '3px 22px' : '5px 28px',
+            padding: isShort ? '3px 16px' : '5px 22px',
             borderRadius: 999,
             background: 'linear-gradient(180deg, #b91c1c 0%, #7f1010 60%, #4d0808 100%)',
             border: '2px solid #fde047',
             boxShadow:
               '0 4px 0 #380505, 0 8px 18px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,248,210,0.55)',
-            textAlign: 'center',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
             flexShrink: 0,
-            zIndex: 3,
+            zIndex: 5,
           }}
         >
+          <RuyiCloudEndSVG />
           <div
             className="gold-text"
             style={{
@@ -81,6 +116,7 @@ export const ModalShell: React.FC<{
           >
             {title}
           </div>
+          <RuyiCloudEndSVG flip />
         </div>
 
         {subtitle && (
@@ -100,43 +136,60 @@ export const ModalShell: React.FC<{
         )}
 
         {/* Protruding Circular 3D Cinnabar Close Orb */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            onClose();
-          }}
-          aria-label="关闭"
-          className="btn-red"
-          style={{
-            position: 'absolute',
-            top: -11,
-            right: -11,
-            zIndex: 5,
-            width: isShort ? 30 : 34,
-            height: isShort ? 30 : 34,
-            borderRadius: '50%',
-            fontSize: isShort ? 13 : 15,
-            fontWeight: 900,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 3px 0 #4a0707, 0 6px 14px rgba(0,0,0,0.68)',
-          }}
-        >
-          ✕
-        </button>
+        {!hideClose && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onClose();
+            }}
+            aria-label="关闭"
+            className="btn-red"
+            style={{
+              position: 'absolute',
+              top: -11,
+              right: -11,
+              zIndex: 6,
+              width: isShort ? 30 : 34,
+              height: isShort ? 30 : 34,
+              borderRadius: '50%',
+              fontSize: isShort ? 13 : 15,
+              fontWeight: 900,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 3px 0 #4a0707, 0 6px 14px rgba(0,0,0,0.68)',
+            }}
+          >
+            ✕
+          </button>
+        )}
 
-        {/* Scrollable Body */}
-        <div
-          style={{
-            padding: isShort ? '8px 14px' : '12px 16px',
-            overflowY: 'auto',
-            flex: 1,
-            minHeight: 0,
-          }}
-        >
-          {children}
+        {/* Scrollable Body with Subtle Bottom Fade Cue */}
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div
+            style={{
+              padding: isShort ? '8px 14px 12px' : '12px 16px 14px',
+              overflowY: 'auto',
+              flex: 1,
+              minHeight: 0,
+            }}
+          >
+            {children}
+          </div>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 6,
+              right: 6,
+              bottom: 0,
+              height: 16,
+              pointerEvents: 'none',
+              background: 'linear-gradient(180deg, rgba(26, 10, 6, 0) 0%, rgba(26, 10, 6, 0.72) 100%)',
+              borderRadius: footer ? 0 : '0 0 12px 12px',
+            }}
+          />
         </div>
 
         {/* Sticky Non-Scrolling Footer Action Bar (never cropped on short screens!) */}
@@ -148,6 +201,8 @@ export const ModalShell: React.FC<{
               borderTop: '1px solid rgba(245, 203, 92, 0.3)',
               background: 'linear-gradient(180deg, rgba(36, 14, 7, 0.92), rgba(20, 8, 4, 0.98))',
               borderRadius: '0 0 14px 14px',
+              position: 'relative',
+              zIndex: 5,
             }}
           >
             {footer}
@@ -209,33 +264,45 @@ export const CreateRoomModal: React.FC<{
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
-        padding: '6px 10px',
+        gap: 6,
+        padding: '5px 7px',
         borderRadius: 8,
-        border: checked ? '1px solid #34d399' : '1px solid rgba(230,182,71,0.3)',
-        background: checked ? 'rgba(16, 108, 70, 0.42)' : 'rgba(0,0,0,0.3)',
+        border: checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.28)',
+        background: checked
+          ? 'linear-gradient(180deg, rgba(164, 96, 18, 0.36), rgba(74, 34, 8, 0.44))'
+          : 'rgba(0,0,0,0.3)',
         textAlign: 'left',
+        minWidth: 0,
       }}
     >
       <span
         style={{
-          width: 16,
-          height: 16,
+          width: 15,
+          height: 15,
           borderRadius: 4,
-          background: checked ? '#22c55e' : 'rgba(255,255,255,0.12)',
-          color: '#052e16',
+          flexShrink: 0,
+          background: checked
+            ? 'linear-gradient(180deg, #fde047, #ca8a04)'
+            : 'rgba(255,255,255,0.12)',
+          border: checked ? '1px solid #fff7cc' : '1px solid rgba(236,190,82,0.4)',
+          color: '#3b1106',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: 900,
+          boxShadow: checked ? '0 0 6px rgba(250,204,21,0.4)' : 'none',
         }}
       >
         {checked ? '✓' : ''}
       </span>
-      <div>
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#fff6df' }}>{label}</div>
-        {desc && <div style={{ fontSize: 10, color: '#cbb78e' }}>{desc}</div>}
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap' }}>{label}</div>
+        {desc && (
+          <div style={{ fontSize: 9.5, color: '#cbb78e', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {desc}
+          </div>
+        )}
       </div>
     </button>
   );
@@ -299,25 +366,25 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'start', gap: 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, paddingTop: 6 }}>特色选项</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>特色选项</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
             <TogglePill
               checked={cfg.zhongZhuang}
               label="中庄 / 连中"
-              desc="连庄胡牌番数倍增"
+              desc="连庄翻倍"
               onToggle={() => setCfg({ ...cfg, zhongZhuang: !cfg.zhongZhuang, lianZhong: !cfg.zhongZhuang })}
             />
             <TogglePill
               checked={cfg.biHu}
               label="有胡必胡"
-              desc="满足胡牌条件自动必胡"
+              desc="可胡自动必胡"
               onToggle={() => setCfg({ ...cfg, biHu: !cfg.biHu })}
             />
             <TogglePill
               checked={cfg.aiFill}
               label="智能AI补位"
-              desc="不足4人时一键补齐开局"
+              desc="不足4人补齐"
               onToggle={() => setCfg({ ...cfg, aiFill: !cfg.aiFill })}
             />
           </div>
@@ -398,7 +465,7 @@ export const JoinRoomModal: React.FC<{
                   pushDigit(k);
                 }
               }}
-              className="btn-wood"
+              className="btn-wood-tile"
               style={{ height: 40, fontSize: k.length > 1 ? 13 : 18 }}
             >
               {k}
@@ -443,603 +510,647 @@ export const SettingsModal: React.FC<{
   const packs = soundEngine.getAvailableVoicePacks();
   const hasMale = packs.includes('male');
   const [themePrefs, setThemePrefs] = useThemePrefs();
+  const [settingsTab, setSettingsTab] = useState<'audio' | 'visual' | 'system'>('audio');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
 
   return (
-    <ModalShell title="系统与影音设置" subtitle="国风音乐、出牌语音、音效与联机地址配置" onClose={onClose} width={470}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-        {/* Master Mute */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, fontWeight: 700 }}>总静音开关</span>
-          <button
-            type="button"
-            className={audio.muted ? 'btn-red' : 'btn-jade'}
-            style={{ padding: '4px 16px', fontSize: 12 }}
-            onClick={() => onUpdateAudio({ muted: !audio.muted })}
-          >
-            {audio.muted ? '已静音' : '已开启'}
-          </button>
-        </div>
-
-        {/* BGM Toggle + Volume */}
+    <ModalShell title="系统与影音设置" subtitle="影音播报 · 3D 画面牌桌 · 系统与账号" onClose={onClose} width={520}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* 3 Guofeng Jade Segmented Tabs (zero thousand-pixel scrolling wall!) */}
         <div
           style={{
-            background: 'rgba(0,0,0,0.26)',
-            border: '1px solid rgba(230,182,71,0.22)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 5,
+            padding: 3,
+            borderRadius: 11,
+            background: 'rgba(12, 5, 3, 0.62)',
+            border: '1px solid rgba(236, 190, 82, 0.34)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <MusicIcon size={14} /> 国风背景音乐 (BGM)
-            </span>
-            <button
-              type="button"
-              className={audio.bgmEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-              style={{ padding: '3px 14px', fontSize: 11.5 }}
-              onClick={() => onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false })}
-            >
-              {audio.bgmEnabled && !audio.muted ? '开启' : '关闭'}
-            </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
-            <span>音量</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={audio.bgmVolume}
-              onChange={(e) =>
-                onUpdateAudio({ bgmVolume: Number(e.target.value), bgmEnabled: true, muted: false })
-              }
-              style={{ flex: 1, accentColor: '#e6b647' }}
-            />
-            <span style={{ width: 34, textAlign: 'right' }}>{Math.round(audio.bgmVolume * 100)}%</span>
-          </div>
-        </div>
-
-        {/* SFX Toggle + Volume */}
-        <div
-          style={{
-            background: 'rgba(0,0,0,0.26)',
-            border: '1px solid rgba(230,182,71,0.22)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <SoundIcon size={14} /> 牌桌落牌音效
-            </span>
-            <button
-              type="button"
-              className={audio.sfxEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-              style={{ padding: '3px 14px', fontSize: 11.5 }}
-              onClick={() => onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false })}
-            >
-              {audio.sfxEnabled && !audio.muted ? '开启' : '关闭'}
-            </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
-            <span>音量</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={audio.sfxVolume}
-              onChange={(e) =>
-                onUpdateAudio({ sfxVolume: Number(e.target.value), sfxEnabled: true, muted: false })
-              }
-              onMouseUp={() => soundEngine.playTileClack()}
-              style={{ flex: 1, accentColor: '#e6b647' }}
-            />
-            <span style={{ width: 34, textAlign: 'right' }}>{Math.round(audio.sfxVolume * 100)}%</span>
-          </div>
-        </div>
-
-        {/* Voice Toggle + Pack Selector */}
-        <div
-          style={{
-            background: 'rgba(0,0,0,0.26)',
-            border: '1px solid rgba(230,182,71,0.22)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 7,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <VoiceIcon size={14} /> 出牌与吃碰胡语音
-            </span>
-            <button
-              type="button"
-              className={audio.voiceEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-              style={{ padding: '3px 14px', fontSize: 11.5 }}
-              onClick={() => onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false })}
-            >
-              {audio.voiceEnabled && !audio.muted ? '开启' : '关闭'}
-            </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 6 }}>
+          {(
+            [
+              ['audio', '影音播报'],
+              ['visual', '画面与牌桌'],
+              ['system', '系统与账号'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = settingsTab === id;
+            return (
               <button
-                type="button"
-                className={audio.voicePack === 'female' ? 'btn-gold' : 'btn-wood'}
-                style={{ padding: '3px 12px', fontSize: 11.5 }}
-                onClick={() => {
-                  onUpdateAudio({ voicePack: 'female', voiceEnabled: true, muted: false });
-                  setTimeout(() => soundEngine.playTileVoice(7, true), 30);
-                }}
-              >
-                女声播报
-              </button>
-              {hasMale && (
-                <button
-                  type="button"
-                  className={audio.voicePack === 'male' ? 'btn-gold' : 'btn-wood'}
-                  style={{ padding: '3px 12px', fontSize: 11.5 }}
-                  onClick={() => {
-                    onUpdateAudio({ voicePack: 'male', voiceEnabled: true, muted: false });
-                    setTimeout(() => soundEngine.playTileVoice(7, true), 30);
-                  }}
-                >
-                  男声播报
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn-wood"
-              style={{ padding: '3px 10px', fontSize: 11 }}
-              onClick={() => soundEngine.playTileVoice(2, false)}
-            >
-              试听「小二」
-            </button>
-          </div>
-        </div>
-
-        {/* Table Theme & Card Back Picker */}
-        <div
-          style={{
-            background: 'rgba(0,0,0,0.26)',
-            border: '1px solid rgba(230,182,71,0.22)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 7,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <PaletteIcon size={14} /> 牌桌皮肤与牌背
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {TABLE_THEMES.map((t) => (
-              <button
-                key={t.id}
+                key={id}
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setThemePrefs({ tableTheme: t.id });
+                  setSettingsTab(id);
                 }}
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '3px 9px',
+                  padding: '6px 6px',
                   borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  border:
-                    themePrefs.tableTheme === t.id
-                      ? '1.5px solid #fde047'
-                      : '1px solid rgba(230,182,71,0.3)',
-                  background: themePrefs.tableTheme === t.id ? 'rgba(180,115,22,0.35)' : 'rgba(0,0,0,0.3)',
-                  color: '#fff6df',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  border: active ? '1px solid #fef08a' : '1px solid transparent',
+                  background: active
+                    ? 'linear-gradient(180deg, #fae298, #c28316)'
+                    : 'transparent',
+                  color: active ? '#2b1004' : '#e6d3ad',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
+                  position: 'relative',
                 }}
               >
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: t.swatch }} />
-                {t.name}
-              </button>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {CARD_BACKS.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setThemePrefs({ cardBack: b.id });
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '3px 9px',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  border:
-                    themePrefs.cardBack === b.id
-                      ? '1.5px solid #6ee7b7'
-                      : '1px solid rgba(230,182,71,0.3)',
-                  background: themePrefs.cardBack === b.id ? 'rgba(16,104,68,0.38)' : 'rgba(0,0,0,0.3)',
-                  color: '#fff6df',
-                }}
-              >
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: b.swatch }} />
-                {b.name}
-              </button>
-            ))}
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              paddingTop: 5,
-              borderTop: '1px solid rgba(230,182,71,0.18)',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
-                牌桌渲染引擎
-              </div>
-              <div style={{ fontSize: 10, color: '#cbb78e' }}>
-                Three.js 真 3D 立体牌桌与实体骨牌（不支持时自动降级 2D）
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-              <button
-                type="button"
-                className={themePrefs.renderMode === '3d' ? 'btn-gold' : 'btn-wood'}
-                style={{ padding: '4px 10px', fontSize: 11 }}
-                onClick={() => {
-                  soundEngine.playClick();
-                  setThemePrefs({ renderMode: '3d' });
-                }}
-              >
-                真 3D 牌桌
-              </button>
-              <button
-                type="button"
-                className={themePrefs.renderMode === '2d' ? 'btn-gold' : 'btn-wood'}
-                style={{ padding: '4px 10px', fontSize: 11 }}
-                onClick={() => {
-                  soundEngine.playClick();
-                  setThemePrefs({ renderMode: '2d' });
-                }}
-              >
-                2D 经典手绘
-              </button>
-            </div>
-          </div>
-          {themePrefs.renderMode === '3d' && (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  paddingTop: 5,
-                  borderTop: '1px solid rgba(230,182,71,0.18)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
-                    3D 牌桌镜头视角
-                  </div>
-                  <div style={{ fontSize: 10, color: '#cbb78e' }}>
-                    坐姿经典 3D 纵深感，或高俯视全景清晰看牌
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className={themePrefs.cameraPreset === 'classic3d' ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '4px 10px', fontSize: 11 }}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setThemePrefs({ cameraPreset: 'classic3d' });
+                {label}
+                {id === 'system' && hasAppUpdate && (
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      background: '#ef4444',
+                      marginLeft: 4,
+                      verticalAlign: 'middle',
                     }}
-                  >
-                    经典 3D
-                  </button>
-                  <button
-                    type="button"
-                    className={themePrefs.cameraPreset === 'top3d' ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '4px 10px', fontSize: 11 }}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setThemePrefs({ cameraPreset: 'top3d' });
-                    }}
-                  >
-                    高俯视 3D
-                  </button>
-                </div>
-              </div>
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-              {/* 4-Tier 3D PBR / Auto-LOD Quality Segmented Control */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 5,
-                  paddingTop: 5,
-                  borderTop: '1px solid rgba(230,182,71,0.18)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>3D 画质与 PBR 材质</span>
-                  <span style={{ fontSize: 10, color: '#cbb78e' }}>和田玉清漆 · 智能帧率调优</span>
-                </div>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
-                    gap: 4,
-                    padding: 3,
-                    borderRadius: 10,
-                    background: 'rgba(12, 5, 3, 0.62)',
-                    border: '1px solid rgba(236,190,82,0.28)',
-                  }}
-                >
-                  {(
-                    [
-                      ['auto', '自动优化'],
-                      ['high', '极高 PBR'],
-                      ['medium', '均衡'],
-                      ['low', '流畅省电'],
-                    ] as const
-                  ).map(([tier, label]) => {
-                    const active = themePrefs.qualityTier === tier;
-                    return (
-                      <button
-                        key={tier}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setThemePrefs({ qualityTier: tier });
-                        }}
-                        style={{
-                          padding: '4px 4px',
-                          borderRadius: 7,
-                          fontSize: 10.5,
-                          fontWeight: 800,
-                          border: active ? '1px solid #fef08a' : '1px solid transparent',
-                          background: active
-                            ? 'linear-gradient(180deg, #fae298, #c28316)'
-                            : 'transparent',
-                          color: active ? '#2b1004' : '#e6d3ad',
-                          boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3D Interactive Hand Tiles & 3D Teahouse Lobby Toggles */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: 6,
-                  paddingTop: 5,
-                  borderTop: '1px solid rgba(230,182,71,0.18)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    background: 'rgba(0,0,0,0.24)',
-                    border: '1px solid rgba(236,190,82,0.2)',
-                    borderRadius: 8,
-                    padding: '5px 8px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#fff3c4' }}>3D 实体手牌</div>
-                    <div style={{ fontSize: 9.5, color: '#cbb78e' }}>射线拾取拖拽</div>
-                  </div>
-                  <button
-                    type="button"
-                    className={themePrefs.hand3DEnabled ? 'btn-jade' : 'btn-wood'}
-                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setThemePrefs({ hand3DEnabled: !themePrefs.hand3DEnabled });
-                    }}
-                  >
-                    {themePrefs.hand3DEnabled ? '3D手牌' : '2D手牌'}
-                  </button>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    background: 'rgba(0,0,0,0.24)',
-                    border: '1px solid rgba(236,190,82,0.2)',
-                    borderRadius: 8,
-                    padding: '5px 8px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#fff3c4' }}>3D 茶楼大厅</div>
-                    <div style={{ fontSize: 9.5, color: '#cbb78e' }}>实景视差漫游</div>
-                  </div>
-                  <button
-                    type="button"
-                    className={themePrefs.lobby3DEnabled ? 'btn-jade' : 'btn-wood'}
-                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setThemePrefs({ lobby3DEnabled: !themePrefs.lobby3DEnabled });
-                    }}
-                  >
-                    {themePrefs.lobby3DEnabled ? '3D茶楼' : '2D静态'}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              paddingTop: 5,
-              borderTop: '1px solid rgba(230,182,71,0.18)',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
-                精简 3D 动效（低配省电模式）
-              </div>
-              <div style={{ fontSize: 10, color: '#cbb78e' }}>
-                关闭 3D 粒子/光尘/震屏，保留极速 120ms 轻柔过渡
-              </div>
-            </div>
-            <button
-              type="button"
-              className={themePrefs.reducedMotion ? 'btn-gold' : 'btn-wood'}
-              style={{ padding: '4px 12px', fontSize: 11, flexShrink: 0 }}
-              onClick={() => {
-                soundEngine.playClick();
-                setThemePrefs({ reducedMotion: !themePrefs.reducedMotion });
+        {/* Tab 1: 影音播报 */}
+        {settingsTab === 'audio' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            {/* Master Mute */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '7px 10px',
               }}
             >
-              {themePrefs.reducedMotion ? '已开启精简' : '完整 3D'}
-            </button>
-          </div>
-        </div>
-
-        <div style={{ paddingTop: 4, borderTop: '1px solid rgba(230,182,71,0.22)' }}>
-          <ServerConfigControl />
-        </div>
-
-        {/* Version & In-App Auto-Update Check */}
-        <div
-          style={{
-            background: 'rgba(0,0,0,0.28)',
-            border: '1px solid rgba(230,182,71,0.26)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 5,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <PackageUpdateIcon size={14} /> 版本与检查更新 {hasAppUpdate && <span style={{ color: '#f87171' }}>● 有新版</span>}
-              </div>
-              <div style={{ fontSize: 11, color: '#d7c094' }}>
-                当前版本：v{APP_VERSION} (Build {APP_VERSION_CODE})
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>总静音开关</span>
+              <div style={{ display: 'flex', gap: 7 }}>
+                <button
+                  type="button"
+                  className="btn-wood"
+                  style={{ padding: '4px 11px', fontSize: 11.5 }}
+                  onClick={() => soundEngine.playAction('hu')}
+                >
+                  试听胡牌音效
+                </button>
+                <button
+                  type="button"
+                  className={audio.muted ? 'btn-red' : 'btn-jade'}
+                  style={{ padding: '4px 14px', fontSize: 11.5 }}
+                  onClick={() => onUpdateAudio({ muted: !audio.muted })}
+                >
+                  {audio.muted ? '已静音' : '已开启'}
+                </button>
               </div>
             </div>
-            {onCheckUpdate && (
-              <button
-                type="button"
-                disabled={checkingUpdate}
-                onClick={async () => {
-                  soundEngine.playClick();
-                  setCheckingUpdate(true);
-                  setUpdateCheckMsg(null);
-                  try {
-                    const res = await onCheckUpdate();
-                    if (!res.hasUpdate) {
-                      setUpdateCheckMsg(
-                        res.status === 'offline'
-                          ? '当前未连接网络，暂无法检查更新'
-                          : '✓ 当前已是最新版本',
-                      );
-                    }
-                  } finally {
-                    setCheckingUpdate(false);
-                  }
-                }}
-                className={hasAppUpdate ? 'btn-gold' : 'btn-wood'}
-                style={{ padding: '5px 13px', fontSize: 11.5, minHeight: 34 }}
-              >
-                {checkingUpdate ? '检查中...' : '检查更新'}
-              </button>
-            )}
-          </div>
-          {updateCheckMsg && (
-            <div style={{ fontSize: 11, color: '#86efac' }}>{updateCheckMsg}</div>
-          )}
-        </div>
 
-        {onOpenRealName && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid rgba(230,182,71,0.22)' }}>
-            <span style={{ fontSize: 13 }}>实名防沉迷认证</span>
-            {realNameVerified ? (
-              <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名认证</span>
-            ) : (
-              <button
-                type="button"
-                className="btn-gold"
-                style={{ padding: '4px 14px', fontSize: 12 }}
-                onClick={() => {
-                  soundEngine.playClick();
-                  onOpenRealName();
-                }}
-              >
-                前往认证
-              </button>
-            )}
+            {/* BGM Toggle + Custom Gilded Slider */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <MusicIcon size={14} /> 国风背景音乐 (BGM)
+                </span>
+                <button
+                  type="button"
+                  className={audio.bgmEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
+                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  onClick={() => onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false })}
+                >
+                  {audio.bgmEnabled && !audio.muted ? '开启' : '关闭'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
+                <span>音量</span>
+                <input
+                  type="range"
+                  className="xiang-range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audio.bgmVolume}
+                  onChange={(e) =>
+                    onUpdateAudio({ bgmVolume: Number(e.target.value), bgmEnabled: true, muted: false })
+                  }
+                  style={{ flex: 1 }}
+                />
+                <span style={{ width: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                  {Math.round(audio.bgmVolume * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {/* SFX Toggle + Custom Gilded Slider */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <SoundIcon size={14} /> 牌桌落牌音效
+                </span>
+                <button
+                  type="button"
+                  className={audio.sfxEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
+                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  onClick={() => onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false })}
+                >
+                  {audio.sfxEnabled && !audio.muted ? '开启' : '关闭'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
+                <span>音量</span>
+                <input
+                  type="range"
+                  className="xiang-range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audio.sfxVolume}
+                  onChange={(e) =>
+                    onUpdateAudio({ sfxVolume: Number(e.target.value), sfxEnabled: true, muted: false })
+                  }
+                  onMouseUp={() => soundEngine.playTileClack()}
+                  style={{ flex: 1 }}
+                />
+                <span style={{ width: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                  {Math.round(audio.sfxVolume * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {/* Voice Toggle + Pack Selector */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <VoiceIcon size={14} /> 出牌与吃碰胡语音
+                </span>
+                <button
+                  type="button"
+                  className={audio.voiceEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
+                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  onClick={() => onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false })}
+                >
+                  {audio.voiceEnabled && !audio.muted ? '开启' : '关闭'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={audio.voicePack === 'female' ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '3px 12px', fontSize: 11.5 }}
+                    onClick={() => {
+                      onUpdateAudio({ voicePack: 'female', voiceEnabled: true, muted: false });
+                      setTimeout(() => soundEngine.playTileVoice(7, true), 30);
+                    }}
+                  >
+                    女声播报
+                  </button>
+                  {hasMale && (
+                    <button
+                      type="button"
+                      className={audio.voicePack === 'male' ? 'btn-gold' : 'btn-wood'}
+                      style={{ padding: '3px 12px', fontSize: 11.5 }}
+                      onClick={() => {
+                        onUpdateAudio({ voicePack: 'male', voiceEnabled: true, muted: false });
+                        setTimeout(() => soundEngine.playTileVoice(7, true), 30);
+                      }}
+                    >
+                      男声播报
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn-wood"
+                  style={{ padding: '3px 11px', fontSize: 11 }}
+                  onClick={() => soundEngine.playTileVoice(2, false)}
+                >
+                  试听「小二」
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, paddingTop: 4 }}>
-          <button
-            type="button"
-            className="btn-wood"
-            style={{ padding: '7px 14px', fontSize: 12 }}
-            onClick={() => soundEngine.playAction('hu')}
-          >
-            试听胡牌音效
-          </button>
-          {onLogout && (
-            <button
-              type="button"
-              className="btn-red"
-              style={{ padding: '7px 18px', fontSize: 12 }}
-              onClick={() => {
-                soundEngine.playClick();
-                onLogout();
+        {/* Tab 2: 画面与牌桌 */}
+        {settingsTab === 'visual' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {/* Table Skins & Card Backs with Real Artwork Thumbnails */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
               }}
             >
-              返回登录页 / 切换模式
-            </button>
-          )}
-        </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <PaletteIcon size={14} /> 牌桌皮肤与字牌牌背
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {TABLE_THEMES.map((t) => {
+                  const active = themePrefs.tableTheme === t.id;
+                  const thumb =
+                    t.id === 'mahogany'
+                      ? './art/table_bg_rosewood.webp'
+                      : t.id === 'porcelain'
+                        ? './art/table_bg_porcelain.webp'
+                        : './art/table_bg_jade.webp';
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setThemePrefs({ tableTheme: t.id });
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 7px',
+                        borderRadius: 8,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
+                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.3)',
+                        color: '#fff6df',
+                      }}
+                    >
+                      <img
+                        src={thumb}
+                        alt={t.name}
+                        draggable={false}
+                        style={{ width: 28, height: 18, borderRadius: 4, objectFit: 'cover', border: '1px solid rgba(245,203,92,0.6)', flexShrink: 0 }}
+                      />
+                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                {CARD_BACKS.map((b) => {
+                  const active = themePrefs.cardBack === b.id;
+                  const backThumb = b.id === 'celadon' ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp';
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setThemePrefs({ cardBack: b.id });
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
+                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.3)',
+                        color: '#fff6df',
+                      }}
+                    >
+                      <img
+                        src={backThumb}
+                        alt={b.name}
+                        draggable={false}
+                        style={{ width: 14, height: 26, borderRadius: 3, objectFit: 'cover', border: '1px solid #f5cb5c', flexShrink: 0 }}
+                      />
+                      <span>{b.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3D Engine & Camera & Quality Tier */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.26)',
+                border: '1px solid rgba(230,182,71,0.22)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>牌桌渲染引擎</span>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <button
+                    type="button"
+                    className={themePrefs.renderMode === '3d' ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '4px 11px', fontSize: 11 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ renderMode: '3d' });
+                    }}
+                  >
+                    真 3D 牌桌
+                  </button>
+                  <button
+                    type="button"
+                    className={themePrefs.renderMode === '2d' ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '4px 11px', fontSize: 11 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ renderMode: '2d' });
+                    }}
+                  >
+                    2D 经典手绘
+                  </button>
+                </div>
+              </div>
+
+              {themePrefs.renderMode === '3d' && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>3D 镜头视角</span>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button
+                        type="button"
+                        className={themePrefs.cameraPreset === 'classic3d' ? 'btn-gold' : 'btn-wood'}
+                        style={{ padding: '3px 11px', fontSize: 11 }}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setThemePrefs({ cameraPreset: 'classic3d' });
+                        }}
+                      >
+                        经典 3D
+                      </button>
+                      <button
+                        type="button"
+                        className={themePrefs.cameraPreset === 'top3d' ? 'btn-gold' : 'btn-wood'}
+                        style={{ padding: '3px 11px', fontSize: 11 }}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setThemePrefs({ cameraPreset: 'top3d' });
+                        }}
+                      >
+                        高俯视 3D
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4-Tier 3D PBR / Auto-LOD Quality */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>3D 画质与 PBR 材质</span>
+                      <span style={{ fontSize: 10, color: '#cbb78e' }}>和田玉清漆 · 智能帧率</span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(4, 1fr)',
+                        gap: 4,
+                        padding: 3,
+                        borderRadius: 10,
+                        background: 'rgba(12, 5, 3, 0.62)',
+                        border: '1px solid rgba(236,190,82,0.28)',
+                      }}
+                    >
+                      {(
+                        [
+                          ['auto', '自动优化'],
+                          ['high', '极高 PBR'],
+                          ['medium', '均衡'],
+                          ['low', '流畅省电'],
+                        ] as const
+                      ).map(([tier, label]) => {
+                        const active = themePrefs.qualityTier === tier;
+                        return (
+                          <button
+                            key={tier}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setThemePrefs({ qualityTier: tier });
+                            }}
+                            style={{
+                              padding: '4px 4px',
+                              borderRadius: 7,
+                              fontSize: 10.5,
+                              fontWeight: 800,
+                              border: active ? '1px solid #fef08a' : '1px solid transparent',
+                              background: active ? 'linear-gradient(180deg, #fae298, #c28316)' : 'transparent',
+                              color: active ? '#2b1004' : '#e6d3ad',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
+                    <button
+                      type="button"
+                      className={themePrefs.hand3DEnabled ? 'btn-jade' : 'btn-wood'}
+                      style={{ padding: '4px 6px', fontSize: 10.5 }}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setThemePrefs({ hand3DEnabled: !themePrefs.hand3DEnabled });
+                      }}
+                    >
+                      {themePrefs.hand3DEnabled ? '✓ 3D手牌' : '2D手牌'}
+                    </button>
+                    <button
+                      type="button"
+                      className={themePrefs.lobby3DEnabled ? 'btn-jade' : 'btn-wood'}
+                      style={{ padding: '4px 6px', fontSize: 10.5 }}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setThemePrefs({ lobby3DEnabled: !themePrefs.lobby3DEnabled });
+                      }}
+                    >
+                      {themePrefs.lobby3DEnabled ? '✓ 3D茶楼' : '2D大厅'}
+                    </button>
+                    <button
+                      type="button"
+                      className={themePrefs.reducedMotion ? 'btn-gold' : 'btn-wood'}
+                      style={{ padding: '4px 6px', fontSize: 10.5 }}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setThemePrefs({ reducedMotion: !themePrefs.reducedMotion });
+                      }}
+                    >
+                      {themePrefs.reducedMotion ? '✓ 省电动效' : '完整动效'}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {themePrefs.renderMode === '2d' && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>精简动效（低配省电）</span>
+                  <button
+                    type="button"
+                    className={themePrefs.reducedMotion ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '4px 12px', fontSize: 11 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ reducedMotion: !themePrefs.reducedMotion });
+                    }}
+                  >
+                    {themePrefs.reducedMotion ? '已开启精简' : '完整动效'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: 系统与账号 */}
+        {settingsTab === 'system' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <ServerConfigControl />
+
+            {/* Version & In-App Auto-Update Check */}
+            <div
+              style={{
+                background: 'rgba(0,0,0,0.28)',
+                border: '1px solid rgba(230,182,71,0.26)',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <PackageUpdateIcon size={14} /> 版本与检查更新 {hasAppUpdate && <span style={{ color: '#f87171' }}>● 有新版</span>}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#d7c094' }}>
+                    当前版本：v{APP_VERSION} (Build {APP_VERSION_CODE})
+                  </div>
+                </div>
+                {onCheckUpdate && (
+                  <button
+                    type="button"
+                    disabled={checkingUpdate}
+                    onClick={async () => {
+                      soundEngine.playClick();
+                      setCheckingUpdate(true);
+                      setUpdateCheckMsg(null);
+                      try {
+                        const res = await onCheckUpdate();
+                        if (!res.hasUpdate) {
+                          setUpdateCheckMsg(
+                            res.status === 'offline'
+                              ? '当前未连接网络，暂无法检查更新'
+                              : '✓ 当前已是最新版本',
+                          );
+                        }
+                      } finally {
+                        setCheckingUpdate(false);
+                      }
+                    }}
+                    className={hasAppUpdate ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '5px 14px', fontSize: 11.5 }}
+                  >
+                    {checkingUpdate ? '检查中...' : '检查更新'}
+                  </button>
+                )}
+              </div>
+              {updateCheckMsg && <div style={{ fontSize: 11, color: '#86efac' }}>{updateCheckMsg}</div>}
+            </div>
+
+            {onOpenRealName && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: 'rgba(0,0,0,0.26)',
+                  border: '1px solid rgba(230,182,71,0.22)',
+                  borderRadius: 10,
+                  padding: '8px 10px',
+                }}
+              >
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>实名防沉迷认证</span>
+                {realNameVerified ? (
+                  <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名认证</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    style={{ padding: '4px 14px', fontSize: 12 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenRealName();
+                    }}
+                  >
+                    前往认证
+                  </button>
+                )}
+              </div>
+            )}
+
+            {onLogout && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn-red"
+                  style={{ padding: '7px 20px', fontSize: 12.5 }}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onLogout();
+                  }}
+                >
+                  返回登录页 / 切换模式
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </ModalShell>
   );
@@ -1117,52 +1228,147 @@ export const RealNameModal: React.FC<{
   );
 };
 
-/* ===== Authentic Youxian Penghu Rules Guide Modal ===== */
-export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <ModalShell title="湖南攸县碰胡玩法说明" subtitle="正宗四人碰胡子规则指南" onClose={onClose} width={620}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12.5, lineHeight: 1.65, color: '#f3e5c8' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0,0,0,0.28)', padding: 10, borderRadius: 10 }}>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <TileSVG value={2} isBig={false} size="xs" />
-          <TileSVG value={7} isBig={false} size="xs" />
-          <TileSVG value={10} isBig={false} size="xs" />
-          <TileSVG value={2} isBig={true} size="xs" />
-          <TileSVG value={7} isBig={true} size="xs" />
-          <TileSVG value={10} isBig={true} size="xs" />
+/* ===== Authentic Youxian Penghu Rules Guide Modal (3-Tab Illustrated Cards) ===== */
+export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [tab, setTab] = useState<'deck' | 'actions' | 'hu'>('deck');
+
+  return (
+    <ModalShell title="湖南攸县碰胡玩法说明" subtitle="正宗四人碰胡子规则图解" onClose={onClose} width={600}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.6, color: '#f3e5c8' }}>
+        {/* 3 Segmented Tabs */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 5,
+            padding: 3,
+            borderRadius: 11,
+            background: 'rgba(12, 5, 3, 0.62)',
+            border: '1px solid rgba(236, 190, 82, 0.34)',
+          }}
+        >
+          {(
+            [
+              ['deck', '字牌与发牌'],
+              ['actions', '吃碰扫跑提'],
+              ['hu', '经典胡型加番'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTab(id);
+                }}
+                style={{
+                  padding: '5px 6px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 800,
+                  border: active ? '1px solid #fef08a' : '1px solid transparent',
+                  background: active ? 'linear-gradient(180deg, #fae298, #c28316)' : 'transparent',
+                  color: active ? '#2b1004' : '#e6d3ad',
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
-        <div>
-          <strong style={{ color: '#f7cf63' }}>80 张传统字牌：</strong>
-          小写「一~十」、大写「壹~拾」各 4 张。其中<strong>二、七、十 / 贰、柒、拾</strong>为朱砂红字，其余为墨黑字。
-        </div>
-      </div>
 
-      <div>
-        <h4 style={{ margin: '0 0 4px', color: '#f7cf63' }}>一、发牌与特色</h4>
-        <p style={{ margin: 0 }}>
-          4 人同桌，庄家起手 <strong>15 张</strong>，闲家各 <strong>14 张</strong>，剩余 <strong>23 张</strong>为底牌。攸县碰胡核心乐趣在于<strong>碰、扫（偎）、扫穿（提）、跑</strong>与<strong>无 15 胡息门槛</strong>的快节奏胡牌体验。
-        </p>
-      </div>
+        {tab === 'deck' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(236,190,82,0.28)', padding: 10, borderRadius: 10 }}>
+              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                <TileSVG value={2} isBig={false} size="xs" />
+                <TileSVG value={7} isBig={false} size="xs" />
+                <TileSVG value={10} isBig={false} size="xs" />
+                <TileSVG value={2} isBig={true} size="xs" />
+                <TileSVG value={7} isBig={true} size="xs" />
+                <TileSVG value={10} isBig={true} size="xs" />
+              </div>
+              <div>
+                <div style={{ color: '#fde047', fontWeight: 800, marginBottom: 2 }}>80 张传统湖南字牌（闲逸碰胡权威规则）</div>
+                小写「一~十」、大写「壹~拾」各 4 张。其中<strong style={{ color: '#fca5a5' }}>二、七、十 / 贰、柒、拾</strong>为朱砂红字，其余为墨黑字。
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              {[
+                ['4 人发牌与起手分', '庄家起手 15 张（不示众）、闲家各 14 张，余 23 张底牌。起手每坎「起手摸」每人 2 倍，起手提每人 10 倍。'],
+                ['明暗展示规范', '手坎暗放不示众、暗偎全暗、亮偎「两暗一明」、提牌「三暗一明」、跑牌四张全明，严防信息泄露。'],
+                ['零胡息与五福报警', '无 15 胡息门槛；凑齐「四清」且手牌仅剩一对时自动触发「五福报警」，随后成胡按五福/跑双 40 倍大番！'],
+              ].map(([t, d]) => (
+                <div key={t} style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px' }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{t}</div>
+                  <div style={{ fontSize: 11, color: '#e6d3ad' }}>{d}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-      <div>
-        <h4 style={{ margin: '0 0 4px', color: '#f7cf63' }}>二、动作优先级与吃牌下比</h4>
-        <p style={{ margin: 0 }}>
-          动作优先级：<strong>胡 &gt; 提（扫穿） &gt; 跑 &gt; 扫（偎） &gt; 碰 &gt; 吃</strong>。吃牌仅限上家打出或自己翻出的牌；若手中仍有与所吃牌相同的牌，则必须同时组成合法门子<strong>下比</strong>；放弃碰/吃后形成<strong>过张（臭牌）</strong>，本圈内不可再对同牌执行该动作。
-        </p>
-      </div>
+        {tab === 'actions' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ background: 'rgba(16, 104, 68, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 9, padding: '6px 10px', fontSize: 12 }}>
+              <strong style={{ color: '#6ee7b7' }}>动作优先级：</strong>
+              胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', gap: 9, alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                  <TileSVG value={2} isBig={true} size="xs" />
+                  <TileSVG value={7} isBig={true} size="xs" />
+                  <TileSVG value={10} isBig={true} size="xs" />
+                </div>
+                <div style={{ fontSize: 11 }}>
+                  <strong style={{ color: '#fde047' }}>基础喜分（摸 / 放）：</strong>碰 1/3 倍 · 偎(扫) 2 倍 · 跑 4/12 倍 · 提 8 倍 · 起手摸 2 倍 · 起手提 10 倍。吃牌同张须下比，过张成臭。
+                </div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', gap: 9, alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                  <TileSVG value={5} isBig={false} size="xs" />
+                  <TileSVG value={5} isBig={false} size="xs" />
+                  <TileSVG value={5} isBig={false} size="xs" />
+                  <TileSVG value={5} isBig={false} size="xs" />
+                </div>
+                <div style={{ fontSize: 11 }}>
+                  <strong style={{ color: '#fde047' }}>三大 &amp; 四清喜分：</strong>已有 2 组碰/偎/坎/跑/提再碰偎为<strong>三大</strong>（碰 5/15 倍 · 偎 6 倍）；已有 3 组为<strong>四清</strong>（碰 5/30 倍 · 偎 6 倍）！
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
-      <div>
-        <h4 style={{ margin: '0 0 4px', color: '#f7cf63' }}>三、经典胡牌番型与计分</h4>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li><strong>平胡 / 碰胡 / 扫胡 / 跑胡 / 提胡</strong>：听牌后通过自摸、点炮、碰、扫、跑、提达成全牌成坎成句即可胡牌。</li>
-          <li><strong>五福（重跑/双提）</strong>：单局累计扫/提/跑等特定大组合达成五福大番。</li>
-          <li><strong>中庄 / 连中</strong>：庄家连庄获胜触发连中翻倍，刺激爽快。</li>
-          <li><strong>红胡 / 黑胡 / 对子胡 / 天胡 / 地胡</strong>：全红、全黑、全碰对子及起手胡享有额外加番。</li>
-          <li><strong>翻醒 / 跟醒</strong>：胡牌后按规则翻底牌定醒牌，手中与门子每含一张醒牌额外加分。</li>
-        </ul>
+        {tab === 'hu' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+            {[
+              ['常规胡型（自摸 / 放炮）', '平胡 4/12 · 碰胡 5/15 · 偎胡 6 · 跑/破跑胡 8/24 · 提胡 12'],
+              ['三大 & 四清成胡', '碰三大胡 9/27 · 偎三大胡 10 · 碰四清胡 9/42（包付 42 倍！）· 偎四清胡 10'],
+              ['天地胡 & 特级大番', '天胡 每人 20 倍（消起手龙/坎分）· 地胡 庄家包付 24 倍 · 小七对 / 双龙 / 五福 / 跑双 均 40 倍大番！'],
+              ['五福报警 & 加番规则', '四清剩 1 对触发五福报警，后续成胡或四清后再跑提计五福/跑双；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。'],
+            ].map(([title, desc]) => (
+              <div
+                key={title}
+                style={{
+                  background: 'rgba(0,0,0,0.3)',
+                  border: '1px solid rgba(230,182,71,0.28)',
+                  borderRadius: 9,
+                  padding: '8px 10px',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{title}</div>
+                <div style={{ fontSize: 11, color: '#f3e5c8' }}>{desc}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
-  </ModalShell>
-);
+    </ModalShell>
+  );
+};
 
 /* ===== 单机自定义开局面板 (Offline Match Setup) ===== */
 export interface OfflineLaunchOptions {
@@ -1361,26 +1567,75 @@ export const OfflineSetupModal: React.FC<{
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>封顶与特色</span>
+              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {[80, 128, 256, 0].map((cap) => (
+                {[64, 128, 256, 0].map((cap) => (
                   <OptionBtn
                     key={cap}
                     active={cfg.maxCap === cap}
-                    label={cap === 0 ? '不封顶' : `${cap}封顶`}
+                    label={cap === 0 ? '不封顶' : `${cap}分封顶`}
                     onClick={() => setCfg({ ...cfg, maxCap: cap })}
                   />
                 ))}
-                <OptionBtn
-                  active={cfg.zhongZhuang}
-                  label={cfg.zhongZhuang ? '✓ 中庄连中' : '关闭连中'}
-                  onClick={() => setCfg({ ...cfg, zhongZhuang: !cfg.zhongZhuang, lianZhong: !cfg.zhongZhuang })}
-                />
-                <OptionBtn
-                  active={cfg.biHu}
-                  label={cfg.biHu ? '✓ 有胡必胡' : '可过胡'}
-                  onClick={() => setCfg({ ...cfg, biHu: !cfg.biHu })}
-                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>特色规则</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {[
+                  {
+                    checked: cfg.zhongZhuang,
+                    label: '中庄连中',
+                    onToggle: () => setCfg({ ...cfg, zhongZhuang: !cfg.zhongZhuang, lianZhong: !cfg.zhongZhuang }),
+                  },
+                  {
+                    checked: cfg.biHu,
+                    label: '有胡必胡',
+                    onToggle: () => setCfg({ ...cfg, biHu: !cfg.biHu }),
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      opt.onToggle();
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 11px',
+                      borderRadius: 8,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      border: opt.checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.3)',
+                      background: opt.checked
+                        ? 'linear-gradient(180deg, rgba(164, 96, 18, 0.36), rgba(74, 34, 8, 0.44))'
+                        : 'rgba(0,0,0,0.3)',
+                      color: '#fff6df',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 4,
+                        background: opt.checked ? 'linear-gradient(180deg, #fde047, #ca8a04)' : 'rgba(255,255,255,0.12)',
+                        color: '#3b1106',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 10,
+                        fontWeight: 900,
+                      }}
+                    >
+                      {opt.checked ? '✓' : ''}
+                    </span>
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -1439,50 +1694,72 @@ export const OnlineRequiredModal: React.FC<{
   </ModalShell>
 );
 
-/* ===== 牌桌牌型速查浮窗 (In-Table Quick Scoring Reference) ===== */
+/* ===== 牌桌牌型速查浮窗 (In-Table Quick Scoring Reference — 闲逸碰胡权威倍数表) ===== */
 export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <ModalShell title="攸县碰胡 · 牌型与倍率速查" subtitle="对局中随时查阅，不中断当前牌局" onClose={onClose} width={540}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12, color: '#f5e4c3' }}>
+  <ModalShell title="攸县碰胡 · 闲逸权威倍数速查" subtitle="自摸=每人给 · 放炮=出牌者包付 · 不中断牌局" onClose={onClose} width={580}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, fontSize: 11.5, color: '#f5e4c3' }}>
       <div
         style={{
           background: 'rgba(16, 104, 68, 0.3)',
           border: '1px solid rgba(110, 231, 183, 0.4)',
           borderRadius: 9,
-          padding: '7px 10px',
+          padding: '6px 10px',
         }}
       >
-        <strong style={{ color: '#6ee7b7' }}>动作优先级：</strong>
-        胡 &gt; 提(扫穿) &gt; 跑 &gt; 扫(偎) &gt; 碰 &gt; 吃（手坎三张不可拆打，吃牌同张须下比）
+        <strong style={{ color: '#6ee7b7' }}>优先级与亮牌：</strong>
+        胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；四清剩一对触发「五福报警」。
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6 }}>
-        {[
-          ['碰 / 扫', '+1 / +2 喜分'],
-          ['跑 / 提', '+4 / +8 喜分'],
-          ['起手提', '+10 喜分'],
-          ['平胡 / 碰胡', '4分 / 5分'],
-          ['扫胡 / 跑胡', '6分 / 8分'],
-          ['破跑胡 / 提胡', '8分 / 12分'],
-          ['天胡 / 地胡', '10分'],
-          ['跑双', '16分'],
-          ['五福 / 七小对 / 双龙', '40分大番'],
-          ['红胡 / 大红胡 / 黑胡', '翻倍加番'],
-          ['对子胡', '全对碰扫翻倍'],
-          ['中庄 / 连中 / 翻醒', '连庄加倍 + 醒牌加分'],
-        ].map(([name, val]) => (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+        {(
+          [
+            ['起手摸(坎) / 起手提', '2倍 / 10倍', false],
+            ['碰(摸/放) · 偎(扫)', '1/3倍 · 2倍', false],
+            ['跑(摸/放) · 提', '4/12倍 · 8倍', false],
+            ['碰三大 / 偎三大', '5/15倍 · 6倍', false],
+            ['碰四清 / 偎四清', '5/30倍 · 6倍', true],
+            ['平胡 / 碰胡 / 偎胡', '4/12 · 5/15 · 6', false],
+            ['跑(破跑)胡 / 提胡', '8/24 · 12倍', false],
+            ['碰三大胡 / 偎三大胡', '9/27 · 10倍', true],
+            ['碰四清胡 / 偎四清胡', '9/42 · 10倍', true],
+            ['天胡 / 地胡', '20倍 / 庄包24', true],
+            ['小七对 / 双龙 / 五福 / 跑双', '40倍大番', true],
+            ['红胡 / 黑胡 / 连中 / 翻醒', '翻倍 + 醒牌加分', false],
+          ] as const
+        ).map(([name, val, highlight]) => (
           <div
             key={name}
             style={{
               display: 'flex',
+              alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 6,
               padding: '5px 8px',
-              borderRadius: 7,
-              background: 'rgba(0,0,0,0.34)',
-              border: '1px solid rgba(230,182,71,0.25)',
+              borderRadius: 8,
+              background: highlight
+                ? 'linear-gradient(95deg, rgba(138, 22, 20, 0.42), rgba(58, 16, 10, 0.56))'
+                : 'rgba(0,0,0,0.34)',
+              border: highlight
+                ? '1px solid rgba(248, 113, 113, 0.58)'
+                : '1px solid rgba(230,182,71,0.26)',
             }}
           >
-            <span style={{ fontWeight: 700, color: '#fff6df' }}>{name}</span>
-            <span style={{ color: '#fde047', fontWeight: 800 }}>{val}</span>
+            <span style={{ fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap', fontSize: 11 }}>{name}</span>
+            <span
+              style={{
+                background: highlight ? 'rgba(185, 28, 28, 0.65)' : 'rgba(180, 115, 22, 0.28)',
+                border: highlight ? '1px solid #fde047' : '1px solid rgba(245, 203, 92, 0.45)',
+                color: highlight ? '#fffbeb' : '#fde047',
+                fontWeight: 800,
+                fontSize: 10,
+                padding: '1px 7px',
+                borderRadius: 999,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              {val}
+            </span>
           </div>
         ))}
       </div>

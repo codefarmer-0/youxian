@@ -63,6 +63,10 @@ export type HuType =
   | 'PAO_HU'
   | 'PO_PAO_HU'
   | 'TI_HU'
+  | 'PENG_SAN_DA_HU'
+  | 'SAO_SAN_DA_HU'
+  | 'PENG_SI_QING_HU'
+  | 'SAO_SI_QING_HU'
   | 'PAO_SHUANG'
   | 'WU_FU'
   | 'TIAN_HU'
@@ -79,6 +83,18 @@ export type HuType =
   | 'LIAN_ZHONG'
   | 'FAN_XING'
   | 'GEN_XING';
+
+export type ActionScoreType =
+  | 'PENG'
+  | 'SAO'
+  | 'PAO'
+  | 'TI'
+  | 'OPENING_TI'
+  | 'OPENING_KAN'
+  | 'PENG_SAN_DA'
+  | 'SAO_SAN_DA'
+  | 'PENG_SI_QING'
+  | 'SAO_SI_QING';
 
 export interface AvailableAction {
   type: ActionType;
@@ -102,6 +118,7 @@ export interface PlayerActionInput {
 export type XingMode = 'NONE' | 'FAN_XING' | 'GEN_XING';
 export type RoomMode = 'FRIEND' | 'GOLD' | 'CLUB' | 'PRACTICE';
 export type GoldTier = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+export type RoomPayMode = 'owner' | 'aa';
 export type AiDifficulty = 'EASY' | 'NORMAL' | 'HARD';
 
 export interface SerializedGameEnvelope<TMeta = Record<string, unknown>> {
@@ -127,6 +144,8 @@ export interface RoomConfig {
   allowAiFill: boolean;
   turnTimeoutSec: number;
   roomMode: RoomMode;
+  /** 好友房房卡支付方式：'owner' 房主支付（默认）| 'aa' AA 均摊 */
+  payMode?: RoomPayMode;
   goldTier?: GoldTier;
   clubId?: string;
 }
@@ -149,10 +168,11 @@ export interface ActiveTileState {
 export interface LastActionNotice {
   seq: number;
   seat: SeatIndex;
-  type: ActionType | 'DRAW' | 'OPENING_TI';
+  type: ActionType | 'DRAW' | 'OPENING_TI' | 'OPENING_KAN';
   /** 对他家暗扫时脱敏为 -1 */
   tileId?: TileId;
   tiles?: TileId[];
+  hidden?: boolean;
   label?: string;
 }
 
@@ -166,10 +186,12 @@ export interface ScoreLineItem {
 export interface ActionScoreEvent {
   seq: number;
   seat: SeatIndex;
-  action: 'PENG' | 'SAO' | 'PAO' | 'TI' | 'OPENING_TI';
-  /** 若为暗扫，在脱敏视图中隐藏为 undefined */
+  action: ActionScoreType;
+  /** 若为暗扫或起手暗坎，在脱敏视图中隐藏为 undefined */
   tileCode?: TileCode;
   fromSeat?: SeatIndex;
+  /** 若为暗牌事件（暗偎/起手摸暗坎），脱敏视图对他家隐藏 tileCode */
+  hidden?: boolean;
   isPackagePay: boolean;
   deltas: [number, number, number, number];
   label: string;

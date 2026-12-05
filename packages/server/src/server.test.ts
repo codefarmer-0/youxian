@@ -140,6 +140,14 @@ function assertSanitizedStateSecure(state: SanitizedGameState): void {
             assert.equal(t, MASKED_TILE_ID, `Leaked hidden SAO tileId for seat ${p.seat}`);
           }
         }
+        if (!isReveal && m.type === 'CHOU_SAO') {
+          const hiddenCnt = m.tiles.filter((t) => t === MASKED_TILE_ID).length;
+          assert.equal(hiddenCnt, 2, `CHOU_SAO for seat ${p.seat} must show 2 hidden + 1 revealed`);
+        }
+        if (!isReveal && m.type === 'TI') {
+          const hiddenCnt = m.tiles.filter((t) => t === MASKED_TILE_ID).length;
+          assert.equal(hiddenCnt, 3, `TI for seat ${p.seat} must show 3 hidden + 1 revealed`);
+        }
       }
     } else {
       assert.ok(Array.isArray(p.hand), 'Viewer should see own hand');
@@ -1345,9 +1353,11 @@ test('WS in-room text chat, voice relay, 12 emojis, interactive props, sanitizat
 });
 
 test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev/max-assets, and production guard', async () => {
-  // Verify config defaults: dev -> true, prod -> false
+    // Verify config defaults: dev -> true, prod -> false
   assert.equal(loadConfig({ nodeEnv: 'development' }).testMaxAssets, true);
   assert.equal(loadConfig({ nodeEnv: 'production' }).testMaxAssets, false);
+  assert.equal(loadConfig({ nodeEnv: 'development' }).sandboxPayment, true);
+  assert.equal(loadConfig({ nodeEnv: 'production' }).sandboxPayment, false);
 
   const tmpDb = path.join(os.tmpdir(), `youxian-maxassets-${Date.now()}.sqlite`);
   // First create DB in prod mode so demo starts at 50,000 / 100
@@ -1510,5 +1520,271 @@ test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev
     for (const suffix of ['', '-wal', '-shm']) {
       if (fs.existsSync(`${tmpDb}${suffix}`)) fs.unlinkSync(`${tmpDb}${suffix}`);
     }
+  }
+});
+
+test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, club IDOR, PATCH /api/me, AA payMode, zombie AI rollback, malformed URL 400, ROUND_END disconnect auto-next', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    turnTimeoutMs: 4000,
+    roundEndAutoNextMs: 250,
+    testMaxAssets: false,
+    sandboxPayment: true,
+    httpRateLimitPerMin: 1000,
+    wsRateLimitPerSec: 200,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+  try {
+    // 1. Unified Yuanbao shop copy (P2 #9)
+    const shopRes = await api<Array<{ id: string; name: string; description: string }>>(
+      baseUrl,
+      'GET',
+      '/api/shop/products'
+    );
+    assert.equal(shopRes.status, 200);
+    assert.equal(shopRes.body.ok, true);
+    if (shopRes.body.ok) {
+      const names = shopRes.body.data.map((i) => `${i.name} ${i.description}`).join(' | ');
+      assert.ok(names.includes('30 枚鎏金元宝'));
+      assert.ok(names.includes('200 枚馆主元宝箱'));
+      assert.ok(names.includes('25 枚元宝'));
+      assert.equal(names.includes('房卡(钻石)'), false);
+    }
+
+    // 2. Malformed URL percent-encoding returns 400 instead of 500 (P2 #12)
+    const auth1 = await api<{ user: { id: string; roomCards: number }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '玩家甲' } }
+    );
+    const auth2 = await api<{ user: { id: string; roomCards: number }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '玩家乙' } }
+    );
+    assert.equal(auth1.body.ok, true);
+    assert.equal(auth2.body.ok, true);
+    if (!auth1.body.ok || !auth2.body.ok) return;
+    const u1 = auth1.body.data.user;
+    const t1 = auth1.body.data.tokens.accessToken;
+    const u2 = auth2.body.data.user;
+    const t2 = auth2.body.data.tokens.accessToken;
+
+    const badUrl = await api(baseUrl, 'GET', '/api/rooms/%E0%A4%A', { token: t1 });
+    assert.equal(badUrl.status, 400);
+    assert.equal(badUrl.body.ok, false);
+
+    // 3. Club IDOR check: GET /api/clubs/:clubId blocks non-members & pending users (P1 #4)
+    const clubRes = await api<{ id: string; clubCode: string }>(baseUrl, 'POST', '/api/clubs', {
+      token: t1,
+      body: { name: '安全茶楼' },
+    });
+    assert.equal(clubRes.status, 201);
+    if (!clubRes.body.ok) return;
+    const clubId = clubRes.body.data.id;
+
+    // Non-member cannot read private club details
+    const idorDenied = await api(baseUrl, 'GET', `/api/clubs/${clubId}`, { token: t2 });
+    assert.equal(idorDenied.status, 403);
+    // Still able to look up by clubCode and request join
+    const byCode = await api(baseUrl, 'GET', `/api/clubs/by-code/${clubRes.body.data.clubCode}`, {
+      token: t2,
+    });
+    assert.equal(byCode.status, 200);
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: t2 });
+    // Pending member still cannot read private club details
+    const pendingDenied = await api(baseUrl, 'GET', `/api/clubs/${clubId}`, { token: t2 });
+    assert.equal(pendingDenied.status, 403);
+    // After approval, member can read club details
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/members/${u2.id}/review`, {
+      token: t1,
+      body: { approve: true },
+    });
+    const approvedOk = await api(baseUrl, 'GET', `/api/clubs/${clubId}`, { token: t2 });
+    assert.equal(approvedOk.status, 200);
+
+    // 4. Forged roomMode/baseScore/scoreCap/goldTier/turnTimeoutSec locked down (P0 #1 & P1 #6)
+    const forgedRoom = await api<{
+      roomCode: string;
+      config: {
+        roomMode: string;
+        baseScore: number;
+        scoreCap: number;
+        goldTier?: string;
+        turnTimeoutSec: number;
+        payMode?: string;
+      };
+    }>(baseUrl, 'POST', '/api/rooms', {
+      token: t1,
+      body: {
+        config: {
+          roomMode: 'GOLD',
+          goldTier: 'ADVANCED',
+          baseScore: 999999,
+          scoreCap: 999999,
+          turnTimeoutSec: -5,
+        },
+      },
+    });
+    assert.equal(forgedRoom.status, 201);
+    assert.equal(forgedRoom.body.ok, true);
+    if (!forgedRoom.body.ok) return;
+    assert.equal(forgedRoom.body.data.config.roomMode, 'FRIEND');
+    assert.equal(forgedRoom.body.data.config.goldTier, undefined);
+    assert.equal(forgedRoom.body.data.config.baseScore, 1);
+    assert.equal(forgedRoom.body.data.config.scoreCap, 128);
+    assert.equal(forgedRoom.body.data.config.turnTimeoutSec, 10);
+
+    // Also verify high turnTimeoutSec clamped to 60 and PRACTICE blocked
+    const c1 = await WsTestClient.connect(`${wsUrl}?token=${t1}`);
+    await c1.waitFor((m) => m.type === 'AUTH_OK');
+    c1.send({ type: 'LEAVE_ROOM' });
+    // Wait briefly for LEAVE_ROOM to process
+    await new Promise((r) => setTimeout(r, 40));
+
+    c1.send({
+      type: 'CREATE_ROOM',
+      config: {
+        roomMode: 'PRACTICE',
+        totalRounds: 4,
+        baseScore: 5,
+        scoreCap: 256,
+        turnTimeoutSec: 999,
+        payMode: 'aa',
+      },
+    });
+    const aaRoomMsg = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.payMode === 'aa'
+    );
+    assert.equal(aaRoomMsg.room.config.roomMode, 'FRIEND');
+    assert.equal(aaRoomMsg.room.config.baseScore, 5);
+    assert.equal(aaRoomMsg.room.config.scoreCap, 256);
+    assert.equal(aaRoomMsg.room.config.turnTimeoutSec, 60);
+    const aaRoomCode = aaRoomMsg.room.roomCode;
+
+    // 5. PATCH /api/me persists nickname & avatar AND broadcasts ROOM_STATE to room (P2 #9)
+    const c2 = await WsTestClient.connect(`${wsUrl}?token=${t2}`);
+    await c2.waitFor((m) => m.type === 'AUTH_OK');
+    c2.send({ type: 'JOIN_ROOM', roomCode: aaRoomCode });
+    await c2.waitFor((m) => m.type === 'ROOM_STATE');
+
+    const badNick = await api(baseUrl, 'PATCH', '/api/me', {
+      token: t1,
+      body: { nickname: '   ' },
+    });
+    assert.equal(badNick.status, 400);
+
+    const patchRes = await api<{ nickname: string; avatar: string }>(baseUrl, 'PATCH', '/api/me', {
+      token: t1,
+      body: { nickname: '攸县新掌柜', avatar: 'portrait-scholar' },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.body.ok, true);
+    if (patchRes.body.ok) {
+      assert.equal(patchRes.body.data.nickname, '攸县新掌柜');
+      assert.equal(patchRes.body.data.avatar, 'portrait-scholar');
+    }
+    const syncedRoom = await c2.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[0]?.nickname === '攸县新掌柜'
+    );
+    assert.equal(syncedRoom.room.players[0]?.avatar, 'portrait-scholar');
+
+    // Verify persisted in GET /api/me
+    const meRes = await api<{ user: { nickname: string; avatar: string } }>(baseUrl, 'GET', '/api/me', {
+      token: t1,
+    });
+    assert.equal(meRes.body.ok, true);
+    if (meRes.body.ok) {
+      assert.equal(meRes.body.data.user.nickname, '攸县新掌柜');
+      assert.equal(meRes.body.data.user.avatar, 'portrait-scholar');
+    }
+
+    // 6. Zombie AI rollback when owner lacks cards at START_GAME (P2 #11)
+    // Drain u2 to 0 room cards -> AA payMode start MUST fail & leave ZERO zombie AI!
+    const u2Before = app.auth.getUserById(u2.id)!.diamonds;
+    app.economy.applyLedgerChange({
+      userId: u2.id,
+      currency: 'ROOM_CARD',
+      delta: -u2Before,
+      reason: 'drain_cards_for_test',
+      idempotencyKey: 'drain_u2_cards',
+    });
+    c1.send({ type: 'START_GAME', fillAi: true });
+    const aaFailErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INSUFFICIENT_ROOM_CARDS'
+    );
+    assert.equal(aaFailErr.code, 'INSUFFICIENT_ROOM_CARDS');
+    const roomAfterFail = await api<{ status: string; players: Array<{ isAi: boolean } | null> }>(
+      baseUrl,
+      'GET',
+      `/api/rooms/${aaRoomCode}`,
+      { token: t1 }
+    );
+    assert.equal(roomAfterFail.body.ok, true);
+    if (roomAfterFail.body.ok) {
+      assert.equal(roomAfterFail.body.data.status, 'WAITING');
+      assert.equal(
+        roomAfterFail.body.data.players.filter((p) => p !== null && p.isAi).length,
+        0,
+        'Failed START_GAME must NOT leave zombie AI seats'
+      );
+    }
+
+    // Restore u2 room cards and start AA match -> BOTH u1 and u2 charged 1 room card (P2 #9)
+    app.economy.applyLedgerChange({
+      userId: u2.id,
+      currency: 'ROOM_CARD',
+      delta: 10,
+      reason: 'restore_cards_for_test',
+      idempotencyKey: 'restore_u2_cards',
+    });
+    const u1CardsBefore = app.auth.getUserById(u1.id)!.diamonds;
+    const u2CardsBefore = app.auth.getUserById(u2.id)!.diamonds;
+
+    c1.send({ type: 'START_GAME', fillAi: true });
+    await c1.waitFor((m) => m.type === 'GAME_STATE');
+    await c2.waitFor((m) => m.type === 'GAME_STATE');
+
+    assert.equal(app.auth.getUserById(u1.id)!.diamonds, u1CardsBefore - 1);
+    assert.equal(app.auth.getUserById(u2.id)!.diamonds, u2CardsBefore - 1);
+
+    // 7. ROUND_END opponent disconnect must NOT deadlock multi-human match (P1 #5)
+    // Enable auto-play for both humans to reach ROUND_END quickly
+    c1.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    c2.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    const round1End = await c1.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
+      (m) => m.type === 'ROUND_SETTLEMENT' && m.result.roundIndex === 1,
+      8000
+    );
+    assert.equal(round1End.result.roundIndex, 1);
+
+    // c1 clicks NEXT_ROUND, c2 disconnects -> should advance immediately to round 2!
+    c1.send({ type: 'NEXT_ROUND' });
+    await c2.close();
+    const round2State = await c1.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+      (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 2,
+      4000
+    );
+    assert.equal(round2State.state.roundIndex, 2);
+
+    // Also verify ROUND_END auto-next timeout (250ms) advances round 2 -> round 3 even without NEXT_ROUND
+    await c1.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
+      (m) => m.type === 'ROUND_SETTLEMENT' && m.result.roundIndex === 2,
+      8000
+    );
+    const round3State = await c1.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+      (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 3,
+      4000
+    );
+    assert.equal(round3State.state.roundIndex, 3);
+
+    await c1.close();
+  } finally {
+    await app.stop();
   }
 });

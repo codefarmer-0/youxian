@@ -85,8 +85,11 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     const char = getTileChar(value, isBig);
 
     const inkFill = red ? `url(#zp-red-${uid})` : `url(#zp-ink-${uid})`;
-    const ringColor = red ? '#c62828' : '#3a2c1e';
-    const accentColor = red ? '#d9534f' : '#9c7c4e';
+    const ringColor = red ? '#b51b1b' : '#2c2219';
+    const accentColor = red ? '#c86428' : '#9c7c48';
+    const frameOuter = red ? 'rgba(186, 30, 26, 0.34)' : 'rgba(72, 56, 38, 0.36)';
+    const frameInner = red ? 'rgba(212, 152, 46, 0.36)' : 'rgba(176, 142, 82, 0.32)';
+    const embossHighlight = 'rgba(255, 253, 244, 0.72)';
 
     const wrapClasses = [
       'zipai-tile-wrap',
@@ -119,89 +122,109 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
           style={{ display: 'block', overflow: 'visible' }}
         >
           <defs>
-            {/* Warm Jade-Ivory Bone Surface (Authentic Hunan Zipai) */}
-            <linearGradient id={`zp-ivory-${uid}`} x1="0" y1="0" x2="0.85" y2="1">
-              <stop offset="0%" stopColor="#fffffc" />
-              <stop offset="32%" stopColor="#fdf6e6" />
-              <stop offset="76%" stopColor="#f3e4c3" />
-              <stop offset="100%" stopColor="#e5cb9b" />
+            {/* Ancient Xuan-Paper Ivory Face Gradient (Authentic Hunan Zipai) */}
+            <linearGradient id={`zp-ivory-${uid}`} x1="0" y1="0" x2="0.88" y2="1">
+              <stop offset="0%" stopColor="#fffef9" />
+              <stop offset="28%" stopColor="#fbf2df" />
+              <stop offset="74%" stopColor="#efe0bc" />
+              <stop offset="100%" stopColor="#e0c28c" />
             </linearGradient>
-            {/* Subtle top glass sheen & luminous jade rim */}
+            {/* Warm Amber Edge Vignette & Soft Xuan-Paper Sheen */}
+            <radialGradient id={`zp-vignette-${uid}`} cx="50%" cy="46%" r="64%">
+              <stop offset="56%" stopColor="#ffffff" stopOpacity="0" />
+              <stop offset="100%" stopColor="#b07f36" stopOpacity="0.16" />
+            </radialGradient>
             <linearGradient id={`zp-sheen-${uid}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.82" />
-              <stop offset="24%" stopColor="#ffffff" stopOpacity="0.1" />
-              <stop offset="86%" stopColor="#d4ab62" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="#a77d36" stopOpacity="0.16" />
+              <stop offset="22%" stopColor="#ffffff" stopOpacity="0.08" />
+              <stop offset="84%" stopColor="#c99c4e" stopOpacity="0.05" />
+              <stop offset="100%" stopColor="#946825" stopOpacity="0.18" />
             </linearGradient>
-            {/* Cinnabar Seal Vermilion Red Ink (二七十 / 贰柒拾) */}
+            {/* Big Tile Medallion Soft Warm-Gold Glow */}
+            <radialGradient id={`zp-medallion-${uid}`} cx="50%" cy="46%" r="54%">
+              <stop offset="0%" stopColor={red ? '#f59e0b' : '#d4a652'} stopOpacity="0.12" />
+              <stop offset="72%" stopColor={red ? '#c21d1d' : '#6e522d'} stopOpacity="0.05" />
+              <stop offset="100%" stopColor={red ? '#c21d1d' : '#2c2219'} stopOpacity="0.09" />
+            </radialGradient>
+            {/* Imperial Palace Cinnabar Red Ink (二七十 / 贰柒拾: #c21d1d -> #8b1010) */}
             <linearGradient id={`zp-red-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#e11d26" />
-              <stop offset="52%" stopColor="#be121b" />
-              <stop offset="100%" stopColor="#880c12" />
+              <stop offset="0%" stopColor="#c82020" />
+              <stop offset="52%" stopColor="#ac1717" />
+              <stop offset="100%" stopColor="#8b1010" />
             </linearGradient>
-            {/* Pine-Soot Sumi Black Ink */}
+            {/* Deep Huimo Pine-Soot Ink (#201b18 -> #0c0a08) */}
             <linearGradient id={`zp-ink-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#26201c" />
-              <stop offset="55%" stopColor="#14100e" />
-              <stop offset="100%" stopColor="#070605" />
+              <stop offset="0%" stopColor="#201b18" />
+              <stop offset="56%" stopColor="#14110f" />
+              <stop offset="100%" stopColor="#0c0a08" />
             </linearGradient>
-            {/* Card Back Gradient (Crimson Brocade OR Celadon Jade) */}
+            {/* Deep Lacquer / Longquan Celadon Back Base */}
             <linearGradient id={`zp-back-${uid}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={isCeladon ? '#0f766e' : '#9d1b1b'} />
-              <stop offset="48%" stopColor={isCeladon ? '#0b4f4a' : '#6c1010'} />
-              <stop offset="100%" stopColor={isCeladon ? '#042624' : '#3a0606'} />
+              <stop offset="0%" stopColor={isCeladon ? '#0e5e56' : '#7b1414'} />
+              <stop offset="50%" stopColor={isCeladon ? '#083b36' : '#4e0a0a'} />
+              <stop offset="100%" stopColor={isCeladon ? '#041f1c' : '#260404'} />
             </linearGradient>
             {/* Imperial Gold Trim */}
             <linearGradient id={`zp-gold-${uid}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#fff7cc" />
               <stop offset="50%" stopColor="#eab949" />
-              <stop offset="100%" stopColor="#a16207" />
+              <stop offset="100%" stopColor="#9a5c08" />
             </linearGradient>
-            {/* 3D Bottom Jade/Sandstone Thickness Edge */}
+            {/* 3D Bamboo-Bone Sandwich Bottom Edge */}
             <linearGradient id={`zp-bevel-${uid}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={faceDown ? (isCeladon ? '#062623' : '#2c0505') : '#9c7842'} />
-              <stop offset="50%" stopColor={faceDown ? (isCeladon ? '#0e4d46' : '#470a0a') : '#c6a46c'} />
-              <stop offset="100%" stopColor={faceDown ? (isCeladon ? '#041d1a' : '#220303') : '#856231'} />
+              <stop offset="0%" stopColor={faceDown ? (isCeladon ? '#051f1c' : '#240404') : '#82602f'} />
+              <stop offset="48%" stopColor={faceDown ? (isCeladon ? '#0d4741' : '#480a0a') : '#caa66a'} />
+              <stop offset="100%" stopColor={faceDown ? (isCeladon ? '#031715' : '#1b0303') : '#6e4e24'} />
             </linearGradient>
-            {/* Rounded clip path for hand-painted Song Brocade / Celadon card-back artwork */}
+            {/* Rounded clip path for card-back artwork */}
             <clipPath id={`zp-back-clip-${uid}`}>
-              <rect x="1.8" y="1.6" width="40.4" height="114.9" rx="5.2" />
+              <rect x="2.2" y="2" width="39.6" height="114.1" rx="4.8" />
             </clipPath>
           </defs>
 
-          {/* Grounded Soft Contact Drop Shadow (kept tight so selected tile lifts cleanly with shadow separation) */}
+          {/* Grounded Soft Contact Drop Shadow */}
           {!selected && (
-            <rect x="2.2" y="6.2" width="42.4" height="117.2" rx="7" fill="rgba(0,0,0,0.46)" />
+            <rect x="2.2" y="6.3" width="42.4" height="117.1" rx="7" fill="rgba(0,0,0,0.48)" />
           )}
 
-          {/* 3.5px Sculpted 3D Antique-Bone Bottom Thickness & 1.5px Right Side Bevel Ridge */}
+          {/* 3-Layer Sculpted Bamboo-Bone Sandwich Edge (竹骨夹心阴影线) */}
           <rect
             x="2.2"
-            y="4.4"
+            y="4.6"
             width="43"
-            height="118.4"
+            height="118.2"
             rx="6.8"
-            fill={faceDown ? '#210303' : '#856231'}
+            fill={faceDown ? (isCeladon ? '#031614' : '#1c0303') : '#6a4b21'}
           />
           <rect
             x="1.6"
-            y="3.1"
+            y="3.3"
             width="42.8"
-            height="118.1"
+            height="117.9"
             rx="6.5"
             fill={`url(#zp-bevel-${uid})`}
           />
+          {/* Thin lacquer sandwich core seam */}
+          <rect
+            x="1.35"
+            y="2.55"
+            width="42.5"
+            height="117.5"
+            rx="6.3"
+            fill={faceDown ? (isCeladon ? '#0f5c54' : '#731414') : isCeladon ? '#17544c' : '#7b2219'}
+            opacity={faceDown ? 0.85 : 0.45}
+          />
           <rect
             x="1.1"
-            y="1.9"
+            y="1.8"
             width="42.3"
-            height="117.4"
+            height="117.3"
             rx="6.2"
-            fill={faceDown ? '#590d0d' : '#e4cca0'}
+            fill={faceDown ? (isCeladon ? '#0c4e47' : '#590d0d') : '#ead4aa'}
           />
 
           {faceDown ? (
-            /* Hand-Painted Song Brocade / Longquan Celadon Back Artwork (1:1 parity with 3D sculpted tile!) */
+            /* Refined Song Brocade / Longquan Celadon Lacquer Back + Double Gilded Huiwen Frame */
             <g>
               <rect
                 x="1"
@@ -213,14 +236,71 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
               />
               <image
                 href={isCeladon ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp'}
+                x="2.2"
+                y="2"
+                width="39.6"
+                height="114.1"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath={`url(#zp-back-clip-${uid})`}
+                opacity="0.62"
+              />
+              {/* Deepen & harmonize tone so back reads as regal silk/lacquer */}
+              <rect
                 x="1.8"
                 y="1.6"
                 width="40.4"
                 height="114.9"
-                preserveAspectRatio="xMidYMid slice"
-                clipPath={`url(#zp-back-clip-${uid})`}
+                rx="5.2"
+                fill={isCeladon ? 'rgba(4, 38, 35, 0.34)' : 'rgba(46, 5, 5, 0.34)'}
               />
-              {/* Subtle top jade/lacquer specular glaze & outer gilded frame */}
+              {/* Double Gilded Huiwen Inner Frame + Four Corner Ruyi Brackets */}
+              <rect
+                x="3.6"
+                y="3.4"
+                width="36.8"
+                height="111.3"
+                rx="3.8"
+                fill="none"
+                stroke="#f5cb5c"
+                strokeOpacity="0.72"
+                strokeWidth="0.95"
+              />
+              <rect
+                x="5.6"
+                y="5.4"
+                width="32.8"
+                height="107.3"
+                rx="2.6"
+                fill="none"
+                stroke="#fde68a"
+                strokeOpacity="0.42"
+                strokeWidth="0.55"
+                strokeDasharray="2.4 1.2"
+              />
+              <path
+                d="M6.2 11.2 V6.2 H11.2 M37.8 11.2 V6.2 H32.8 M6.2 106.8 V111.8 H11.2 M37.8 106.8 V111.8 H32.8"
+                fill="none"
+                stroke="#fef08a"
+                strokeOpacity="0.78"
+                strokeWidth="0.9"
+              />
+              {/* Refined Central Lacquer Diamond Emblem */}
+              <polygon
+                points="22,48 29.5,59 22,70 14.5,59"
+                fill={isCeladon ? 'rgba(6, 48, 44, 0.72)' : 'rgba(60, 8, 8, 0.74)'}
+                stroke="#f5cb5c"
+                strokeOpacity="0.82"
+                strokeWidth="0.9"
+              />
+              <polygon
+                points="22,52.5 26.2,59 22,65.5 17.8,59"
+                fill="none"
+                stroke="#fef08a"
+                strokeOpacity="0.6"
+                strokeWidth="0.55"
+              />
+              <circle cx="22" cy="59" r="1.8" fill="#fde047" opacity="0.88" />
+              {/* Subtle lacquer specular glaze & outer gold edge */}
               <rect
                 x="1.5"
                 y="1.3"
@@ -228,7 +308,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 height="115.5"
                 rx="5.5"
                 fill={`url(#zp-sheen-${uid})`}
-                opacity="0.34"
+                opacity="0.28"
               />
               <rect
                 x="1"
@@ -238,11 +318,11 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 rx="6"
                 fill="none"
                 stroke={`url(#zp-gold-${uid})`}
-                strokeWidth="1.5"
+                strokeWidth="1.45"
               />
             </g>
           ) : (
-            /* Premium Ivory-Jade Hunan Zipai Face */
+            /* Premium Ancient Xuan-Paper Hunan Zipai Face */
             <g>
               <rect
                 x="1"
@@ -256,14 +336,22 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     ? `url(#zp-gold-${uid})`
                     : kanProtected
                       ? '#e9bc54'
-                      : '#dfc79e'
+                      : '#d6ba8b'
                 }
                 strokeWidth={selected || highlighted ? '2.2' : kanProtected ? '1.65' : '1.15'}
               />
-              {/* Subtle Xuan-paper jade sheen */}
+              {/* Warm amber edge glow + ultra-fine Xuan paper fiber streaks + silk sheen */}
+              <rect x="1.5" y="1.3" width="41" height="115.5" rx="5.5" fill={`url(#zp-vignette-${uid})`} />
+              <path
+                d="M9 10 V108 M17 8 V110 M27 9 V109 M35 11 V107"
+                stroke="#9a7438"
+                strokeWidth="0.35"
+                strokeOpacity="0.065"
+                strokeDasharray="6 4 2 5"
+              />
               <rect x="1.5" y="1.3" width="41" height="115.5" rx="5.5" fill={`url(#zp-sheen-${uid})`} />
 
-              {/* Protected Hand Kan: ultra-thin golden top sheen line & warm pale-gold inner frame (NO gray dimming!) */}
+              {/* Protected Hand Kan: luminous warm-gold inner rim & top highlight glint */}
               {kanProtected && (
                 <g>
                   <line
@@ -276,74 +364,94 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     strokeLinecap="round"
                   />
                   <rect
-                    x="2.6"
-                    y="2.4"
-                    width="38.8"
-                    height="113.3"
+                    x="2.5"
+                    y="2.3"
+                    width="39"
+                    height="113.5"
                     rx="4.6"
-                    fill="rgba(253, 224, 71, 0.055)"
-                    stroke="rgba(245, 203, 92, 0.72)"
-                    strokeWidth="0.95"
+                    fill="rgba(253, 224, 71, 0.065)"
+                    stroke="rgba(245, 203, 92, 0.8)"
+                    strokeWidth="1"
                   />
                 </g>
               )}
 
-              {/* Refined Classical Double-Thin Gold Inner Frame + Corner Filigree Ticks */}
+              {/* Authentic Double-Thin Huiwen Inner Frame + Four-Corner Mini Ruyi Brackets */}
               <rect
-                x="3.6"
-                y="3.4"
-                width="36.8"
-                height="111.2"
-                rx="4"
+                x="3.4"
+                y="3.2"
+                width="37.2"
+                height="111.6"
+                rx="3.9"
                 fill="none"
-                stroke={red ? 'rgba(185, 22, 22, 0.3)' : 'rgba(148, 114, 62, 0.38)'}
-                strokeWidth="0.85"
+                stroke={frameOuter}
+                strokeWidth="0.9"
               />
               <rect
-                x="5.3"
-                y="5.1"
-                width="33.4"
-                height="107.8"
-                rx="2.8"
+                x="5.1"
+                y="4.9"
+                width="33.8"
+                height="108.2"
+                rx="2.6"
                 fill="none"
-                stroke={red ? 'rgba(217, 119, 6, 0.28)' : 'rgba(180, 146, 92, 0.28)'}
-                strokeWidth="0.5"
+                stroke={frameInner}
+                strokeWidth="0.55"
               />
+              {/* Four-Corner Mini Ruyi Fretwork Clasps */}
               <path
-                d="M6.5 9.5 V6.5 H9.5 M37.5 9.5 V6.5 H34.5 M6.5 108.5 V111.5 H9.5 M37.5 108.5 V111.5 H34.5"
+                d="M5.6 10.6 V5.6 H10.6 M7.3 9.2 V7.3 H9.2 M38.4 10.6 V5.6 H33.4 M36.7 9.2 V7.3 H34.8 M5.6 107.4 V112.4 H10.6 M7.3 108.8 V110.7 H9.2 M38.4 107.4 V112.4 H33.4 M36.7 108.8 V110.7 H34.8"
                 fill="none"
-                stroke={red ? 'rgba(190, 24, 24, 0.34)' : 'rgba(156, 118, 56, 0.42)'}
-                strokeWidth="0.7"
+                stroke={frameOuter}
+                strokeWidth="0.72"
+                strokeLinecap="square"
               />
 
-              {/* Top Character Zone (large & super legible when stacked!) */}
+              {/* Top Character Zone (Instant 0.1s Big vs Small Visual Distinction!) */}
               {isBig ? (
                 <g>
-                  {/* Classical Circular Medallion Ring for Big Tiles (壹~拾) */}
+                  {/* Classical Double-Ring Scalloped Ancient Medallion (双环花边古圆徽) */}
                   <circle
                     cx="22"
                     cy="25.5"
-                    r="15.2"
-                    fill={red ? 'rgba(220,38,38,0.05)' : 'rgba(30,24,18,0.04)'}
+                    r="15.3"
+                    fill={`url(#zp-medallion-${uid})`}
                     stroke={ringColor}
-                    strokeWidth="1.25"
-                    strokeOpacity="0.68"
+                    strokeWidth="1.4"
+                    strokeOpacity="0.78"
                   />
                   <circle
                     cx="22"
                     cy="25.5"
-                    r="13.4"
+                    r="13.2"
                     fill="none"
                     stroke={accentColor}
-                    strokeWidth="0.45"
-                    strokeOpacity="0.55"
+                    strokeWidth="0.65"
+                    strokeDasharray="2.3 1.1"
+                    strokeOpacity="0.72"
                   />
+                  {/* Cardinal floral bead dots on medallion */}
+                  <circle cx="22" cy="10.2" r="0.9" fill={ringColor} opacity="0.72" />
+                  <circle cx="22" cy="40.8" r="0.9" fill={ringColor} opacity="0.72" />
+                  <circle cx="6.7" cy="25.5" r="0.9" fill={ringColor} opacity="0.72" />
+                  <circle cx="37.3" cy="25.5" r="0.9" fill={ringColor} opacity="0.72" />
+                  {/* Subtle ivory emboss highlight behind calligraphy */}
                   <text
-                    x="22"
-                    y="34.5"
+                    x="22.3"
+                    y="34.9"
                     textAnchor="middle"
                     fontFamily="var(--font-serif)"
-                    fontSize="24.5"
+                    fontSize="24"
+                    fontWeight="900"
+                    fill={embossHighlight}
+                  >
+                    {char}
+                  </text>
+                  <text
+                    x="22"
+                    y="34.3"
+                    textAnchor="middle"
+                    fontFamily="var(--font-serif)"
+                    fontSize="24"
                     fontWeight="900"
                     fill={inkFill}
                   >
@@ -351,59 +459,102 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                   </text>
                 </g>
               ) : (
-                <text
-                  x="22"
-                  y="36.5"
-                  textAnchor="middle"
-                  fontFamily="var(--font-serif)"
-                  fontSize="28.5"
-                  fontWeight="900"
-                  fill={inkFill}
-                >
-                  {char}
-                </text>
+                <g>
+                  {/* Small Tile: Open-face traditional legibility + subtle upper/lower calligraphic arcs */}
+                  <path
+                    d="M14.5 12.2 Q22 9.4 29.5 12.2"
+                    fill="none"
+                    stroke={accentColor}
+                    strokeWidth="0.65"
+                    strokeLinecap="round"
+                    strokeOpacity="0.52"
+                  />
+                  <path
+                    d="M15.5 41.2 Q22 43.4 28.5 41.2"
+                    fill="none"
+                    stroke={accentColor}
+                    strokeWidth="0.65"
+                    strokeLinecap="round"
+                    strokeOpacity="0.46"
+                  />
+                  <text
+                    x="22.35"
+                    y="36.9"
+                    textAnchor="middle"
+                    fontFamily="var(--font-serif)"
+                    fontSize="28.5"
+                    fontWeight="900"
+                    fill={embossHighlight}
+                  >
+                    {char}
+                  </text>
+                  <text
+                    x="22"
+                    y="36.3"
+                    textAnchor="middle"
+                    fontFamily="var(--font-serif)"
+                    fontSize="28.5"
+                    fontWeight="900"
+                    fill={inkFill}
+                  >
+                    {char}
+                  </text>
+                </g>
               )}
 
-              {/* Center Ornamental Divider */}
+              {/* Center Ornamental Waist Divider (菱形寿纹 / 花萼中腰饰) */}
               <line
-                x1="8.5"
+                x1="7.8"
                 y1="59"
-                x2="16.5"
+                x2="15.8"
                 y2="59"
                 stroke={accentColor}
-                strokeWidth="0.9"
-                strokeOpacity="0.52"
+                strokeWidth="0.85"
+                strokeOpacity="0.55"
               />
               <line
-                x1="27.5"
+                x1="28.2"
                 y1="59"
-                x2="35.5"
+                x2="36.2"
                 y2="59"
                 stroke={accentColor}
-                strokeWidth="0.9"
-                strokeOpacity="0.52"
+                strokeWidth="0.85"
+                strokeOpacity="0.55"
               />
+              <circle cx="15.8" cy="59" r="0.85" fill={accentColor} opacity="0.65" />
+              <circle cx="28.2" cy="59" r="0.85" fill={accentColor} opacity="0.65" />
               {isBig ? (
                 <g>
                   <polygon
-                    points="22,54.2 26.2,59 22,63.8 17.8,59"
-                    fill={red ? '#b91616' : '#2a211b'}
-                    opacity="0.82"
+                    points="22,53.6 26.8,59 22,64.4 17.2,59"
+                    fill={red ? '#b51b1b' : '#261e17'}
+                    opacity="0.86"
                   />
-                  <circle cx="22" cy="59" r="1.4" fill="#fff7dc" />
+                  <polygon
+                    points="22,55.8 24.8,59 22,62.2 19.2,59"
+                    fill="none"
+                    stroke="#fde68a"
+                    strokeWidth="0.65"
+                    opacity="0.92"
+                  />
+                  <circle cx="22" cy="59" r="1.2" fill="#fff7dc" />
                 </g>
               ) : (
                 <g>
-                  <circle
-                    cx="22"
-                    cy="59"
-                    r="3"
+                  {/* Classical diamond-shou calyx motif for small tiles */}
+                  <polygon
+                    points="22,55 25.8,59 22,63 18.2,59"
                     fill="none"
                     stroke={accentColor}
-                    strokeWidth="0.8"
-                    opacity="0.6"
+                    strokeWidth="0.85"
+                    opacity="0.78"
                   />
-                  <circle cx="22" cy="59" r="1.6" fill={red ? '#c62828' : '#2c241e'} opacity="0.78" />
+                  <polygon
+                    points="22,56.8 24,59 22,61.2 20,59"
+                    fill={red ? '#b51b1b' : '#261e17'}
+                    opacity="0.82"
+                  />
+                  <circle cx="22" cy="59" r="0.75" fill="#fff7dc" />
                 </g>
               )}
 
@@ -414,27 +565,43 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     <circle
                       cx="22"
                       cy="25.5"
-                      r="15.2"
-                      fill={red ? 'rgba(220,38,38,0.05)' : 'rgba(30,24,18,0.04)'}
+                      r="15.3"
+                      fill={`url(#zp-medallion-${uid})`}
                       stroke={ringColor}
-                      strokeWidth="1.25"
-                      strokeOpacity="0.68"
+                      strokeWidth="1.4"
+                      strokeOpacity="0.78"
                     />
                     <circle
                       cx="22"
                       cy="25.5"
-                      r="13.4"
+                      r="13.2"
                       fill="none"
                       stroke={accentColor}
-                      strokeWidth="0.45"
-                      strokeOpacity="0.55"
+                      strokeWidth="0.65"
+                      strokeDasharray="2.3 1.1"
+                      strokeOpacity="0.72"
                     />
+                    <circle cx="22" cy="10.2" r="0.9" fill={ringColor} opacity="0.72" />
+                    <circle cx="22" cy="40.8" r="0.9" fill={ringColor} opacity="0.72" />
+                    <circle cx="6.7" cy="25.5" r="0.9" fill={ringColor} opacity="0.72" />
+                    <circle cx="37.3" cy="25.5" r="0.9" fill={ringColor} opacity="0.72" />
                     <text
-                      x="22"
-                      y="34.5"
+                      x="22.3"
+                      y="34.9"
                       textAnchor="middle"
                       fontFamily="var(--font-serif)"
-                      fontSize="24.5"
+                      fontSize="24"
+                      fontWeight="900"
+                      fill={embossHighlight}
+                    >
+                      {char}
+                    </text>
+                    <text
+                      x="22"
+                      y="34.3"
+                      textAnchor="middle"
+                      fontFamily="var(--font-serif)"
+                      fontSize="24"
                       fontWeight="900"
                       fill={inkFill}
                     >
@@ -442,17 +609,46 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     </text>
                   </g>
                 ) : (
-                  <text
-                    x="22"
-                    y="36.5"
-                    textAnchor="middle"
-                    fontFamily="var(--font-serif)"
-                    fontSize="28.5"
-                    fontWeight="900"
-                    fill={inkFill}
-                  >
-                    {char}
-                  </text>
+                  <g>
+                    <path
+                      d="M14.5 12.2 Q22 9.4 29.5 12.2"
+                      fill="none"
+                      stroke={accentColor}
+                      strokeWidth="0.65"
+                      strokeLinecap="round"
+                      strokeOpacity="0.52"
+                    />
+                    <path
+                      d="M15.5 41.2 Q22 43.4 28.5 41.2"
+                      fill="none"
+                      stroke={accentColor}
+                      strokeWidth="0.65"
+                      strokeLinecap="round"
+                      strokeOpacity="0.46"
+                    />
+                    <text
+                      x="22.35"
+                      y="36.9"
+                      textAnchor="middle"
+                      fontFamily="var(--font-serif)"
+                      fontSize="28.5"
+                      fontWeight="900"
+                      fill={embossHighlight}
+                    >
+                      {char}
+                    </text>
+                    <text
+                      x="22"
+                      y="36.3"
+                      textAnchor="middle"
+                      fontFamily="var(--font-serif)"
+                      fontSize="28.5"
+                      fontWeight="900"
+                      fill={inkFill}
+                    >
+                      {char}
+                    </text>
+                  </g>
                 )}
               </g>
             </g>

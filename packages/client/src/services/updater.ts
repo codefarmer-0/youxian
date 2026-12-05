@@ -3,9 +3,9 @@ import { getApiBaseUrl, isNativeCapacitorApp } from './serverConfig';
 const _envVersion = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim();
 const _envCode = Number(import.meta.env.VITE_APP_VERSION_CODE);
 
-export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.1.0';
+export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.2.0';
 export const APP_VERSION_CODE =
-  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 8;
+  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 9;
 export const PUBLIC_LATEST_MANIFEST_URL = 'https://fail2banclientaws4.petsanything.com/apk/latest.json';
 
 const DISMISS_STORAGE_KEY = 'yxph_update_dismissed_v1';
@@ -135,7 +135,7 @@ export function dismissUpdateForToday(versionCode: number) {
   }
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<unknown> {
+async function fetchJsonWithTimeout(url: string, timeoutMs = 10000): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -230,8 +230,8 @@ export async function checkAppUpdate(options?: {
   const local = await getLocalAppInfo();
 
   // In H5 browser offline mode, respect zero-network-call rule during silent background checks.
-  // In native Capacitor Android APK, ALWAYS allow a silent 4s-timeout update check even in offline mode
-  // so installed APKs (e.g. v1.0.3 -> v1.0.4) always receive automatic upgrade prompts!
+  // In native Capacitor Android APK, ALWAYS allow a silent 10s-timeout update check even in offline mode
+  // so installed APKs always receive automatic upgrade prompts!
   if (!manual && offlineMode && !local.isNative) {
     return {
       status: 'skipped_offline',
@@ -251,7 +251,7 @@ export async function checkAppUpdate(options?: {
 
   const candidateUrls: string[] = [];
   if (local.isNative && offlineMode && !manual) {
-    // Native APK offline-mode silent check: hit public HTTPS release manifest directly (4s timeout)
+    // Native APK offline-mode silent check: hit public HTTPS release manifest directly (10s timeout)
     candidateUrls.push(`${PUBLIC_LATEST_MANIFEST_URL}?t=${ts}`);
   } else {
     if (apiBase) {
@@ -267,7 +267,7 @@ export async function checkAppUpdate(options?: {
   let remote: RemoteAppRelease | null = null;
   for (const url of candidateUrls) {
     try {
-      const raw = await fetchJsonWithTimeout(url, 4000);
+      const raw = await fetchJsonWithTimeout(url, 10000);
       const parsed = normalizeRelease(raw, url.startsWith('http') ? url : window.location.origin);
       if (parsed) {
         remote = parsed;

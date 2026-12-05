@@ -49,6 +49,30 @@ export function getKanCodes(hand: readonly TileId[]): Set<TileCode> {
   return kans;
 }
 
+/**
+ * 统计玩家当前有效的「碰、偎（暗偎/亮偎）、手坎（3张同牌）、跑、提」总组数（严禁包含 CHI）。
+ * 用于闲逸碰胡三大（已有2组第3次碰/偎）、四清（已有3组第4次碰/偎）及五福报警的精确判定。
+ */
+export function countEffectiveTripletOrQuadGroups(
+  hand: readonly TileId[],
+  tableMelds: readonly Meld[],
+): number {
+  let count = 0;
+  for (const m of tableMelds) {
+    if (
+      m.type === 'PENG' ||
+      m.type === 'SAO' ||
+      m.type === 'CHOU_SAO' ||
+      m.type === 'PAO' ||
+      m.type === 'TI'
+    ) {
+      count += 1;
+    }
+  }
+  count += getKanCodes(hand).size;
+  return count;
+}
+
 /** 给定目标牌码，返回所有可与该牌组成 3 张吃牌门子的“另外 2 张牌码组合” */
 export function getChiPartnerCodePairs(targetCode: TileCode): [TileCode, TileCode][] {
   const rank = codeToRank(targetCode);
@@ -531,6 +555,8 @@ export function evaluateHuCandidates(params: {
   isOpeningTianHu?: boolean;
   isDealerFirstDiscardDiHu?: boolean;
   enableWuFu?: boolean;
+  /** 是否已触发四清五福报警（传入时严格按报警状态判定五福/跑双；未传时按当前牌面>=4组非吃门子推断） */
+  wufuAlarm?: boolean;
 }): HuCandidate[] {
   const {
     hand,
@@ -543,8 +569,14 @@ export function evaluateHuCandidates(params: {
   } = params;
 
   const candidates: HuCandidate[] = [];
+  const existingEffectiveGroups = countEffectiveTripletOrQuadGroups(hand, tableMelds);
+  const hasTableChi = tableMelds.some((m) => m.type === 'CHI');
+  const isSiQingAlarmed =
+    enableWuFu &&
+    (params.wufuAlarm === true ||
+      (params.wufuAlarm === undefined && existingEffectiveGroups >= 4 && !hasTableChi));
 
-  // 情况 A：检查当前手牌本身（例如天胡，或刚执行完 1st TI/PAO 后是否直接胡牌）
+  // 情况 A：检查当前手牌本身（例如天胡）
   if (candidateTileId === null) {
     const counts = countTilesByCode(hand);
     const needPair = tiPaoCount >= 1;
@@ -555,7 +587,8 @@ export function evaluateHuCandidates(params: {
       const primaryHuType = determinePrimaryHuType({
         baseKind: 'PING_HU',
         allMelds,
-        tiPaoCount,
+        formedFourMeldType: null,
+        isSiQingAlarmed,
         isOpeningTianHu: params.isOpeningTianHu,
         enableWuFu,
       });
@@ -590,7 +623,7 @@ export function evaluateHuCandidates(params: {
 
   const hasHandKanOfTarget = handCounts[targetCode] === 3;
 
-  // 1. 提胡 / 跑胡（通过桌上 扫/碰 升级为 4 张）
+  // 1. 提胡 / 跑胡 / 跑双（通过桌上 扫/碰 升级为 4 张）
   if (saoMeldIdx !== -1 || (pengMeldIdx !== -1 && source === 'DECK')) {
     const idx = saoMeldIdx !== -1 ? saoMeldIdx : pengMeldIdx;
     const fourType: 'TI' | 'PAO' = saoMeldIdx !== -1 && isSelfDraw ? 'TI' : 'PAO';
@@ -604,12 +637,12 @@ export function evaluateHuCandidates(params: {
       );
       const handMelds = materializeHandMelds(hand, d);
       const allMelds = [...clonedTable, ...handMelds];
-      const baseKind: HuType =
-        nextTiPao >= 2 ? 'PAO_SHUANG' : fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
+      const baseKind: HuType = fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
       const primaryHuType = determinePrimaryHuType({
         baseKind,
         allMelds,
-        tiPaoCount: nextTiPao,
+        formedFourMeldType: fourType,
+        isSiQingAlarmed,
         isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
         enableWuFu,
       });
@@ -626,7 +659,7 @@ export function evaluateHuCandidates(params: {
     }
   }
 
-  // 2. 手中有坎(3张)，第4张到来 -> 提胡 / 跑胡
+  // 2. 手中有坎(3张)，第4张到来 -> 提胡 / 跑胡 / 跑双
   if (hasHandKanOfTarget) {
     const fourType: 'TI' | 'PAO' = isSelfDraw ? 'TI' : 'PAO';
     const nextTiPao = tiPaoCount + 1;
@@ -645,12 +678,12 @@ export function evaluateHuCandidates(params: {
       };
       const handMelds = materializeHandMelds(restTiles, d);
       const allMelds = [...tableMelds.map((m) => ({ ...m, tiles: [...m.tiles] })), fourMeld, ...handMelds];
-      const baseKind: HuType =
-        nextTiPao >= 2 ? 'PAO_SHUANG' : fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
+      const baseKind: HuType = fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
       const primaryHuType = determinePrimaryHuType({
         baseKind,
         allMelds,
-        tiPaoCount: nextTiPao,
+        formedFourMeldType: fourType,
+        isSiQingAlarmed,
         isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
         enableWuFu,
       });
@@ -667,7 +700,7 @@ export function evaluateHuCandidates(params: {
     }
   }
 
-  // 3. 常规胡 / 碰胡 / 扫胡 / 破跑胡
+  // 3. 常规胡 / 碰胡 / 偎胡 / 三大胡 / 四清胡 / 破跑胡 / 五福
   // 遵循“破跑不破提”：若是自摸触发手坎暗提或桌上扫/臭扫补提，不允许破提作顺子胡
   const allowRegularSolve = !(isSelfDraw && (hasHandKanOfTarget || saoMeldIdx !== -1));
   if (allowRegularSolve) {
@@ -684,13 +717,19 @@ export function evaluateHuCandidates(params: {
         // 原本触发跑牌条件，但以顺子/编子或组合成胡 -> 破跑胡
         baseKind = 'PO_PAO_HU';
       } else if (handCounts[targetCode] === 2) {
-        // 检查拆分中是否把 targetCode 作为刻子（碰胡/扫胡）
+        // 检查拆分中是否把 targetCode 作为刻子（碰胡/偎胡/碰三大胡/偎三大胡/碰四清胡/偎四清胡）
         const usedAsTriplet = d.handMelds.some(
           (g) => g.kind === 'KAN' && g.codes[0] === targetCode,
         );
         if (usedAsTriplet) {
-          baseKind = isSelfDraw ? 'SAO_HU' : 'PENG_HU';
           formedTripletType = isSelfDraw ? 'SAO' : 'PENG';
+          if (existingEffectiveGroups === 2) {
+            baseKind = isSelfDraw ? 'SAO_SAN_DA_HU' : 'PENG_SAN_DA_HU';
+          } else if (existingEffectiveGroups === 3) {
+            baseKind = isSelfDraw ? 'SAO_SI_QING_HU' : 'PENG_SI_QING_HU';
+          } else {
+            baseKind = isSelfDraw ? 'SAO_HU' : 'PENG_HU';
+          }
         }
       }
 
@@ -704,7 +743,8 @@ export function evaluateHuCandidates(params: {
       const primaryHuType = determinePrimaryHuType({
         baseKind,
         allMelds,
-        tiPaoCount,
+        formedFourMeldType: null,
+        isSiQingAlarmed,
         isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
         enableWuFu,
       });
@@ -728,28 +768,37 @@ export function evaluateHuCandidates(params: {
 function determinePrimaryHuType(params: {
   baseKind: HuType;
   allMelds: readonly Meld[];
-  tiPaoCount: number;
+  formedFourMeldType: 'TI' | 'PAO' | null;
+  isSiQingAlarmed: boolean;
   isOpeningTianHu?: boolean;
   isDealerFirstDiscardDiHu?: boolean;
   enableWuFu: boolean;
 }): HuType {
-  const { baseKind, allMelds, enableWuFu } = params;
+  const { baseKind, allMelds, formedFourMeldType, isSiQingAlarmed, enableWuFu } = params;
 
-  // 检查五福：5组有效门子（不含将牌对子）全部为碰/扫/跑/提/坎（即无任何 CHI 顺子/编子）
-  if (enableWuFu) {
-    const fullGroups = allMelds.filter((m) => m.tiles.length >= 3);
-    const hasAnyChi = fullGroups.some((m) => m.type === 'CHI');
-    // 5组全刻/碰/扫/跑/提（若无提跑则为5组3张；若有提跑则为4组>=3张+1对将）
-    const nonChiCount = fullGroups.filter((m) => m.type !== 'CHI').length;
-    const tableNonChiCount = allMelds.filter(
-      (m) => m.type === 'PENG' || m.type === 'SAO' || m.type === 'CHOU_SAO' || m.type === 'PAO' || m.type === 'TI',
-    ).length;
-    if (!hasAnyChi && nonChiCount >= 4 && tableNonChiCount >= 4) {
-      return 'WU_FU';
-    }
+  const fullGroups = allMelds.filter((m) => m.tiles.length >= 3);
+  const hasAnyChi = fullGroups.some((m) => m.type === 'CHI');
+
+  // 1. 跑双（40分/120包付）：四清报警后，前面四组中的任意一组再跑或提成胡
+  if (enableWuFu && isSiQingAlarmed && formedFourMeldType !== null) {
+    return 'PAO_SHUANG';
   }
 
+  // 2. 五福（40分/120包付）：四清报警后，手中最后一对碰/偎或成对胡牌（全无顺子/吃牌）
+  if (enableWuFu && isSiQingAlarmed && formedFourMeldType === null && !hasAnyChi) {
+    return 'WU_FU';
+  }
+
+  // 3. 天胡（20分/家）
   if (params.isOpeningTianHu) return 'TIAN_HU';
-  if (params.isDealerFirstDiscardDiHu) return 'DI_HU';
+
+  // 4. 地胡（庄家给 24 倍）：若本身已高于地胡包付分（如碰三大胡 27 / 碰四清胡 42）则保留更高番型
+  if (params.isDealerFirstDiscardDiHu) {
+    if (baseKind === 'PENG_SAN_DA_HU' || baseKind === 'PENG_SI_QING_HU') {
+      return baseKind;
+    }
+    return 'DI_HU';
+  }
+
   return baseKind;
 }

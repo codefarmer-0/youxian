@@ -129,6 +129,14 @@ export const api = {
     return res.user;
   },
 
+  updateProfile: async (patch: { nickname?: string; avatar?: string }): Promise<UserProfile> => {
+    const res = await request<UserProfile | { user: UserProfile }>('/api/me', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    return 'user' in res && res.user ? res.user : (res as UserProfile);
+  },
+
   verifyRealName: async (realName: string, idCard: string): Promise<UserProfile> => {
     await request('/api/compliance/real-name', {
       method: 'POST',

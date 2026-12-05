@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { TileSVG } from './TileSVG';
 import { GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
 import {
+  BronzeCornerClasps,
   CloudPedestalHaloSVG,
   FullscreenIcon,
   MusicIcon,
@@ -15,34 +16,6 @@ import { AmbientDust3D } from './AmbientDust3D';
 import { APP_VERSION } from '../services/updater';
 import { AudioSettings, soundEngine } from '../utils/audio';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
-
-const BronzeCornerClasps: React.FC<{ color?: string }> = ({ color = '#fff2b2' }) => (
-  <svg
-    aria-hidden="true"
-    viewBox="0 0 100 40"
-    preserveAspectRatio="none"
-    style={{
-      position: 'absolute',
-      inset: 3,
-      width: 'calc(100% - 6px)',
-      height: 'calc(100% - 6px)',
-      pointerEvents: 'none',
-      opacity: 0.78,
-    }}
-  >
-    <path
-      d="M1 11 V1 H9 M99 11 V1 H91 M1 29 V39 H9 M99 29 V39 H91"
-      fill="none"
-      stroke={color}
-      strokeWidth="1.35"
-      vectorEffect="non-scaling-stroke"
-    />
-    <circle cx="4.5" cy="4.5" r="1.2" fill={color} />
-    <circle cx="95.5" cy="4.5" r="1.2" fill={color} />
-    <circle cx="4.5" cy="35.5" r="1.2" fill={color} />
-    <circle cx="95.5" cy="35.5" r="1.2" fill={color} />
-  </svg>
-);
 
 interface LoginScreenProps {
   loading: boolean;
@@ -152,12 +125,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
-            background: 'rgba(18, 8, 5, 0.62)',
-            backdropFilter: 'blur(4px)',
-            border: '1px solid rgba(242, 196, 86, 0.42)',
+            gap: vp.height <= 450 ? 0 : 6,
+            background: vp.height <= 450 ? 'transparent' : 'rgba(18, 8, 5, 0.62)',
+            backdropFilter: vp.height <= 450 ? undefined : 'blur(4px)',
+            border: vp.height <= 450 ? 'none' : '1px solid rgba(242, 196, 86, 0.42)',
             borderRadius: 999,
-            padding: '3px 10px 3px 5px',
+            padding: vp.height <= 450 ? '2px 0' : '3px 10px 3px 5px',
             fontSize: 10.5,
             color: '#f5deb3',
           }}
@@ -167,10 +140,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
               border: '1px solid #fde047',
               borderRadius: 999,
-              padding: '0 6px',
+              padding: '1px 7px',
               color: '#fff7d6',
               fontWeight: 900,
               fontSize: 10,
+              boxShadow: '0 2px 8px rgba(0,0,0,0.55)',
             }}
           >
             18+
@@ -281,7 +255,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
             <div style={{ marginTop: -12, position: 'relative', zIndex: 1 }}>
-              {/* Luminous Cloud-Qi Light Array Pedestal Aura */}
+              {/* Pure Soft Radial Warm-Gold Cloud-Qi Aura (zero hard geometric oval border!) */}
               <div
                 aria-hidden="true"
                 style={{
@@ -289,12 +263,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   left: '50%',
                   top: '50%',
                   transform: 'translate(-50%, -46%)',
-                  width: vp.isUltraShort ? 185 : 240,
-                  height: vp.isUltraShort ? 36 : 46,
+                  width: vp.isUltraShort ? 190 : 248,
+                  height: vp.isUltraShort ? 38 : 48,
                   borderRadius: '50%',
                   background:
-                    'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.34) 0%, rgba(234, 150, 28, 0.16) 46%, transparent 76%)',
-                  border: '1px solid rgba(253, 224, 71, 0.24)',
+                    'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.32) 0%, rgba(234, 150, 28, 0.14) 44%, transparent 74%)',
                   pointerEvents: 'none',
                 }}
               />
@@ -780,7 +753,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           width={390}
         >
           {authDialog === 'server' ? (
-            <ServerConfigControl />
+            <ServerConfigControl embedded />
           ) : authDialog === 'offlineNick' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input

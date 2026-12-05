@@ -2,9 +2,61 @@ import React from 'react';
 
 interface IconProps {
   size?: number;
+  color?: string;
   className?: string;
   style?: React.CSSProperties;
 }
+
+/**
+ * Shared Equal-Aspect 4-Corner Chinese Key-Fret Bronze Clasps with True Circular Rivets
+ * (Reused by LoginScreen plaques/CTAs, ModalShell panels & Lobby hero plaques — zero distortion!)
+ */
+export const BronzeCornerClasps: React.FC<{
+  color?: string;
+  size?: number;
+  inset?: number;
+  opacity?: number;
+}> = ({ color = '#fde68a', size = 16, inset = 4, opacity = 0.82 }) => {
+  const corners: Array<{ style: React.CSSProperties; rotate: number }> = [
+    { style: { top: inset, left: inset }, rotate: 0 },
+    { style: { top: inset, right: inset }, rotate: 90 },
+    { style: { bottom: inset, right: inset }, rotate: 180 },
+    { style: { bottom: inset, left: inset }, rotate: 270 },
+  ];
+  return (
+    <>
+      {corners.map((c, idx) => (
+        <svg
+          key={idx}
+          aria-hidden="true"
+          width={size}
+          height={size}
+          viewBox="0 0 16 16"
+          fill="none"
+          style={{
+            position: 'absolute',
+            ...c.style,
+            pointerEvents: 'none',
+            opacity,
+            transform: c.rotate ? `rotate(${c.rotate}deg)` : undefined,
+            zIndex: 4,
+          }}
+        >
+          {/* Traditional Huiwen Key-Fret Corner Bracket */}
+          <path
+            d="M1.2 13 V1.2 H13 M1.2 6.8 H6.8 V1.2"
+            stroke={color}
+            strokeWidth="1.4"
+            strokeLinecap="square"
+            strokeLinejoin="miter"
+          />
+          {/* True Circular Gilded Rivet Stud */}
+          <circle cx="4" cy="4" r="1.5" fill={color} />
+        </svg>
+      ))}
+    </>
+  );
+};
 
 /* =========================================================================
  * 1. Lobby Bottom Dock 7 Core Gilded Guofeng Icons
@@ -135,16 +187,27 @@ export const SoundIcon: React.FC<IconProps & { muted?: boolean }> = ({ size = 15
 );
 
 /** 真人报牌语音 */
-export const VoiceIcon: React.FC<IconProps & { muted?: boolean }> = ({ size = 15, muted, className, style }) => (
+export const VoiceIcon: React.FC<IconProps & { muted?: boolean }> = ({
+  size = 15,
+  muted,
+  color,
+  className,
+  style,
+}) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style}>
-    <circle cx="9.2" cy="8.5" r="3.4" fill="#f5cb5c" />
-    <path d="M3.8 19.2 C4.2 15.2, 6.8 13.4, 9.2 13.4 C11.6 13.4, 14.2 15.2, 14.6 19.2" stroke="#fde68a" strokeWidth="1.8" strokeLinecap="round" />
+    <circle cx="9.2" cy="8.5" r="3.4" fill={color || '#f5cb5c'} />
+    <path
+      d="M3.8 19.2 C4.2 15.2, 6.8 13.4, 9.2 13.4 C11.6 13.4, 14.2 15.2, 14.6 19.2"
+      stroke={color || '#fde68a'}
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
     {muted ? (
       <path d="M16 9 L21 14 M21 9 L16 14" stroke="#f87171" strokeWidth="2" strokeLinecap="round" />
     ) : (
       <>
-        <path d="M16 9.2 C17.6 10.6, 17.6 12.6, 16 14" stroke="#6ee7b7" strokeWidth="1.7" strokeLinecap="round" />
-        <path d="M18.6 7 C21.2 9.6, 21.2 13.6, 18.6 16.2" stroke="#6ee7b7" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M16 9.2 C17.6 10.6, 17.6 12.6, 16 14" stroke={color || '#6ee7b7'} strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M18.6 7 C21.2 9.6, 21.2 13.6, 18.6 16.2" stroke={color || '#6ee7b7'} strokeWidth="1.5" strokeLinecap="round" />
       </>
     )}
   </svg>
@@ -174,18 +237,18 @@ export const FullscreenIcon: React.FC<IconProps & { active?: boolean }> = ({ siz
 );
 
 /** 聊天互动 */
-export const ChatIcon: React.FC<IconProps> = ({ size = 15, className, style }) => (
+export const ChatIcon: React.FC<IconProps> = ({ size = 15, color, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style}>
     <path
       d="M4.5 6.5 C4.5 5.1, 5.6 4, 7 4 H17 C18.4 4, 19.5 5.1, 19.5 6.5 V14.2 C19.5 15.6, 18.4 16.7, 17 16.7 H10.2 L6.2 20 V16.7 H7 C5.6 16.7, 4.5 15.6, 4.5 14.2 Z"
-      fill="rgba(245,203,92,0.18)"
-      stroke="#fde68a"
-      strokeWidth="1.6"
+      fill={color ? 'rgba(43,16,4,0.12)' : 'rgba(245,203,92,0.18)'}
+      stroke={color || '#fde68a'}
+      strokeWidth="1.7"
       strokeLinejoin="round"
     />
-    <circle cx="9.2" cy="10.4" r="1.2" fill="#fde047" />
-    <circle cx="12" cy="10.4" r="1.2" fill="#fde047" />
-    <circle cx="14.8" cy="10.4" r="1.2" fill="#fde047" />
+    <circle cx="9.2" cy="10.4" r="1.2" fill={color || '#fde047'} />
+    <circle cx="12" cy="10.4" r="1.2" fill={color || '#fde047'} />
+    <circle cx="14.8" cy="10.4" r="1.2" fill={color || '#fde047'} />
   </svg>
 );
 
@@ -310,20 +373,40 @@ export const PhoneLandscapeIcon: React.FC<IconProps> = ({ size = 14, className, 
 );
 
 /** 快捷语/表情/道具 Tab 图标 */
-export const EmojiMaskIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+export const EmojiMaskIcon: React.FC<IconProps> = ({ size = 14, color, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style}>
-    <circle cx="12" cy="12" r="8.5" fill="rgba(245,203,92,0.18)" stroke="#fde68a" strokeWidth="1.5" />
-    <circle cx="9.2" cy="10" r="1.2" fill="#fde047" />
-    <circle cx="14.8" cy="10" r="1.2" fill="#fde047" />
-    <path d="M8.6 14.2 C9.8 16.2, 14.2 16.2, 15.4 14.2" stroke="#fde68a" strokeWidth="1.5" strokeLinecap="round" />
+    <circle
+      cx="12"
+      cy="12"
+      r="8.5"
+      fill={color ? 'rgba(43,16,4,0.1)' : 'rgba(245,203,92,0.18)'}
+      stroke={color || '#fde68a'}
+      strokeWidth="1.6"
+    />
+    <circle cx="9.2" cy="10" r="1.25" fill={color || '#fde047'} />
+    <circle cx="14.8" cy="10" r="1.25" fill={color || '#fde047'} />
+    <path d="M8.6 14.2 C9.8 16.2, 14.2 16.2, 15.4 14.2" stroke={color || '#fde68a'} strokeWidth="1.6" strokeLinecap="round" />
   </svg>
 );
 
-export const GiftPropIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+export const GiftPropIcon: React.FC<IconProps> = ({ size = 14, color, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style}>
-    <rect x="4.5" y="10" width="15" height="10" rx="2" fill="rgba(220,38,38,0.35)" stroke="#fde68a" strokeWidth="1.5" />
-    <line x1="12" y1="10" x2="12" y2="20" stroke="#fde047" strokeWidth="1.5" />
-    <path d="M12 10 C9 10, 7 7.6, 8.4 6.2 C9.8 4.8, 12 7.5, 12 10 C12 7.5, 14.2 4.8, 15.6 6.2 C17 7.6, 15 10, 12 10 Z" stroke="#fde047" strokeWidth="1.4" />
+    <rect
+      x="4.5"
+      y="10"
+      width="15"
+      height="10"
+      rx="2"
+      fill={color ? 'rgba(43,16,4,0.14)' : 'rgba(220,38,38,0.35)'}
+      stroke={color || '#fde68a'}
+      strokeWidth="1.6"
+    />
+    <line x1="12" y1="10" x2="12" y2="20" stroke={color || '#fde047'} strokeWidth="1.6" />
+    <path
+      d="M12 10 C9 10, 7 7.6, 8.4 6.2 C9.8 4.8, 12 7.5, 12 10 C12 7.5, 14.2 4.8, 15.6 6.2 C17 7.6, 15 10, 12 10 Z"
+      stroke={color || '#fde047'}
+      strokeWidth="1.5"
+    />
   </svg>
 );
 

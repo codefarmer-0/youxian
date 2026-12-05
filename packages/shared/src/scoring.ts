@@ -1,7 +1,9 @@
 import {
   ACTION_BASE_SCORES,
+  ACTION_DISCARD_PACKAGE_SCORES,
   ALL_SEATS,
   HU_BASE_SCORES,
+  HU_DISCARD_PACKAGE_SCORES,
   HU_TYPE_LABELS,
   isRedTile,
   nextSeat,
@@ -10,11 +12,11 @@ import {
 import type { HuCandidate } from './handUtils.js';
 import type {
   ActionScoreEvent,
+  ActionScoreType,
   GameState,
   HuType,
   MatchPlayerSummary,
   MatchSummary,
-  Meld,
   RoomConfig,
   RoundResult,
   ScoreLineItem,
@@ -24,30 +26,43 @@ import type {
   TileSource,
 } from './types.js';
 
-/** 计算即时动作喜分变动（碰/扫/跑/提/起手提） */
+/** 计算即时动作喜分变动（闲逸碰胡完整动作分表：起手摸/起手提/碰/偎/跑/提/碰三大/偎三大/碰四清/偎四清） */
 export function createActionScoreEvent(params: {
   seq: number;
   seat: SeatIndex;
-  action: 'PENG' | 'SAO' | 'PAO' | 'TI' | 'OPENING_TI';
+  action: ActionScoreType;
   tileCode: TileCode;
   fromSeat?: SeatIndex;
   source: TileSource;
   baseScore: number;
+  /** 可选独立点炮包付倍数（例如碰四清他人打出包付 30 倍） */
+  discardPackagePoints?: number;
+  /** 暗偎或起手暗坎为 true，亮偎为 false */
+  hidden?: boolean;
+  /** 自定义展示标签（例如亮偎/亮偎三大/亮偎四清） */
+  labelOverride?: string;
 }): ActionScoreEvent {
   const { seq, seat, action, tileCode, fromSeat, source, baseScore } = params;
   const unit = ACTION_BASE_SCORES[action] * baseScore;
   const deltas: [number, number, number, number] = [0, 0, 0, 0];
 
-  // 他人打出导致的碰、跑由出牌者一人包付 3 份；其余均由三家各自支付 1 份
+  // 他人打出导致的碰 / 跑 / 碰三大 / 碰四清由出牌者一人包付；其余均由三家各自支付 1 份
+  const canPackagePay =
+    action === 'PENG' ||
+    action === 'PAO' ||
+    action === 'PENG_SAN_DA' ||
+    action === 'PENG_SI_QING';
   const isPackagePay =
-    (action === 'PENG' || action === 'PAO') &&
+    canPackagePay &&
     source === 'DISCARD' &&
     fromSeat !== undefined &&
     fromSeat !== seat;
 
   if (isPackagePay && fromSeat !== undefined) {
-    deltas[fromSeat] -= unit * 3;
-    deltas[seat] += unit * 3;
+    const pkgBase = params.discardPackagePoints ?? ACTION_DISCARD_PACKAGE_SCORES[action] ?? ACTION_BASE_SCORES[action] * 3;
+    const totalPay = pkgBase * baseScore;
+    deltas[fromSeat] -= totalPay;
+    deltas[seat] += totalPay;
   } else {
     for (const s of ALL_SEATS) {
       if (s === seat) {
@@ -58,24 +73,35 @@ export function createActionScoreEvent(params: {
     }
   }
 
-  const labelMap: Record<typeof action, string> = {
+  const labelMap: Record<ActionScoreType, string> = {
     PENG: isPackagePay ? '放碰包付' : '碰牌喜分',
-    SAO: '扫牌喜分',
+    SAO: '偎牌喜分',
     PAO: isPackagePay ? '放跑包付' : '跑牌喜分',
-    TI: '扫穿提喜分',
-    OPENING_TI: '起手提喜分',
+    TI: '提牌喜分',
+    OPENING_TI: '起手提',
+    OPENING_KAN: '起手摸',
+    PENG_SAN_DA: isPackagePay ? '碰三大(包付)' : '碰三大',
+    SAO_SAN_DA: '偎三大',
+    PENG_SI_QING: isPackagePay ? '碰四清(包付)' : '碰四清',
+    SAO_SI_QING: '偎四清',
   };
 
-  return {
+  const ev: ActionScoreEvent = {
     seq,
     seat,
     action,
     tileCode,
-    fromSeat,
     isPackagePay,
     deltas,
-    label: labelMap[action],
+    label: params.labelOverride ?? labelMap[action],
   };
+  if (fromSeat !== undefined) {
+    ev.fromSeat = fromSeat;
+  }
+  if (params.hidden !== undefined) {
+    ev.hidden = params.hidden;
+  }
+  return ev;
 }
 
 export interface EvaluatedHuScore {
@@ -85,6 +111,8 @@ export interface EvaluatedHuScore {
   baseHuScore: number;
   totalMultiplier: number;
   perOpponentHuScore: number;
+  /** 点炮包付总分（非点炮时为 perOpponentHuScore * 3） */
+  packageHuScore: number;
   xingMatches: number;
 }
 
@@ -170,8 +198,12 @@ export function scoreHuCandidate(params: {
     }
   }
 
-  // 2. 对子胡（全部门子均为刻/碰/扫/跑/提，且非五福/七小对/双龙）
-  const isSpecialGrand = primary === 'WU_FU' || primary === 'QI_XIAO_DUI' || primary === 'SHUANG_LONG';
+  // 2. 对子胡（全部门子均为刻/碰/扫/跑/提，且非五福/跑双/小七对/双龙）
+  const isSpecialGrand =
+    primary === 'WU_FU' ||
+    primary === 'PAO_SHUANG' ||
+    primary === 'QI_XIAO_DUI' ||
+    primary === 'SHUANG_LONG';
   if (!isSpecialGrand) {
     const fullGroups = candidate.finalMelds.filter((m) => m.tiles.length >= 3);
     const hasChi = fullGroups.some((m) => m.type === 'CHI');
@@ -182,8 +214,14 @@ export function scoreHuCandidate(params: {
     }
   }
 
-  // 3. 中庄 / 连中（按正宗攸县规则：五福不叠加中庄）
-  if (config.enableLianZhong && winnerSeat === dealerSeat && dealerStreak >= 1 && primary !== 'WU_FU') {
+  // 3. 中庄 / 连中（按正宗攸县规则：五福/跑双不叠加中庄）
+  if (
+    config.enableLianZhong &&
+    winnerSeat === dealerSeat &&
+    dealerStreak >= 1 &&
+    primary !== 'WU_FU' &&
+    primary !== 'PAO_SHUANG'
+  ) {
     const mult = dealerStreak + 1;
     const tag: HuType = dealerStreak === 1 ? 'ZHONG_ZHUANG' : 'LIAN_ZHONG';
     huTypes.push(tag);
@@ -217,7 +255,7 @@ export function scoreHuCandidate(params: {
     }
   }
 
-  // 5. 自摸 / 点炮包付标签
+  // 5. 自摸 / 点炮包付标签与精确包付分（支持独立点炮包付倍数：如碰四清胡 42 倍、地胡庄家 24 倍）
   const isDianPao = winSource === 'DISCARD' && loserSeat !== null && loserSeat !== winnerSeat;
   if (isDianPao) {
     huTypes.push('DIAN_PAO');
@@ -227,9 +265,17 @@ export function scoreHuCandidate(params: {
     scoreBreakdown.push({ code: 'ZI_MO', label: HU_TYPE_LABELS.ZI_MO, points: 0 });
   }
 
-  const uncapped = baseHuScore * totalMultiplier;
-  const capped = config.scoreCap > 0 ? Math.min(uncapped, config.scoreCap) : uncapped;
-  const perOpponentHuScore = capped * config.baseScore;
+  const uncappedPerOpp = baseHuScore * totalMultiplier;
+  const cappedPerOpp = config.scoreCap > 0 ? Math.min(uncappedPerOpp, config.scoreCap) : uncappedPerOpp;
+  const perOpponentHuScore = cappedPerOpp * config.baseScore;
+
+  let packageHuScore = perOpponentHuScore * 3;
+  if (isDianPao) {
+    const basePkg = HU_DISCARD_PACKAGE_SCORES[primary as keyof typeof HU_BASE_SCORES] ?? baseHuScore * 3;
+    const uncappedPkg = basePkg * totalMultiplier;
+    const cappedPkg = config.scoreCap > 0 ? Math.min(uncappedPkg, config.scoreCap * 3) : uncappedPkg;
+    packageHuScore = cappedPkg * config.baseScore;
+  }
 
   return {
     huTypes,
@@ -238,6 +284,7 @@ export function scoreHuCandidate(params: {
     baseHuScore,
     totalMultiplier,
     perOpponentHuScore,
+    packageHuScore,
     xingMatches,
   };
 }
@@ -261,7 +308,7 @@ export function pickBestHuCandidate(params: {
   for (let i = 1; i < params.candidates.length; i++) {
     const cand = params.candidates[i];
     const ev = scoreHuCandidate({ ...params, candidate: cand });
-    if (ev.perOpponentHuScore > bestEval.perOpponentHuScore) {
+    if (ev.packageHuScore > bestEval.packageHuScore) {
       best = cand;
       bestEval = ev;
     }
@@ -299,8 +346,8 @@ export function buildWinRoundResult(params: {
 
   const isDianPao = winSource === 'DISCARD' && loserSeat !== null && loserSeat !== winnerSeat;
   if (isDianPao && loserSeat !== null) {
-    huScoreDeltas[loserSeat] -= evaluation.perOpponentHuScore * 3;
-    huScoreDeltas[winnerSeat] += evaluation.perOpponentHuScore * 3;
+    huScoreDeltas[loserSeat] -= evaluation.packageHuScore;
+    huScoreDeltas[winnerSeat] += evaluation.packageHuScore;
   } else {
     for (const s of ALL_SEATS) {
       if (s === winnerSeat) {

@@ -45,7 +45,15 @@ function countVisibleCodesFromSanitized(sanitized: SanitizedGameState): number[]
   for (const seat of ALL_SEATS) {
     const p = sanitized.players[seat];
     for (const m of p.melds) {
-      for (const id of m.tiles) mark(id);
+      // 他家亮偎(两暗一明)与提牌(三暗一明)公开 tileCode，整组张数均为同牌码公开信息
+      if (m.tileCode !== undefined && m.tiles.some((id) => id < 0)) {
+        counts[m.tileCode] += m.tiles.length;
+        for (const id of m.tiles) {
+          if (id >= 0) seenIds.add(id);
+        }
+      } else {
+        for (const id of m.tiles) mark(id);
+      }
     }
     for (const id of p.discards) mark(id);
   }
@@ -155,6 +163,7 @@ function computeTingHintsForHand(params: {
       source: 'DECK',
       isSelfDraw: true,
       enableWuFu: sanitized.config.enableWuFu,
+      wufuAlarm: viewer.wufuAlarm,
     });
 
     // 2. 若手中有坎或桌上有暗扫，额外检查非自摸触发的破跑胡（不遗漏破跑听口）
@@ -168,6 +177,7 @@ function computeTingHintsForHand(params: {
         source: 'DISCARD',
         isSelfDraw: false,
         enableWuFu: sanitized.config.enableWuFu,
+        wufuAlarm: viewer.wufuAlarm,
       });
       if (otherCandidates.length > 0) {
         allCandidates = selfCandidates.length > 0 ? [...selfCandidates, ...otherCandidates] : otherCandidates;

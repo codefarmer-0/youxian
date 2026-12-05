@@ -10,6 +10,8 @@ import type { ChatHistoryItemVM, DismissVoteVM, SeatVM } from '../types/viewMode
 import { soundEngine } from '../utils/audio';
 import { voicePlaybackQueue } from '../utils/voiceRecorder';
 import { BellIcon, ChatIcon, EmojiMaskIcon, GiftPropIcon, MicIcon, VoiceIcon } from './GuofengIcons';
+import { PlayerAvatar } from './Avatars';
+import { ModalShell } from './Modals';
 
 export const PROP_ART_MAP: Record<string, string> = {
   p_flower: './art/prop_flower.webp',
@@ -20,10 +22,34 @@ export const PROP_ART_MAP: Record<string, string> = {
   p_slipper: './art/prop_slipper.webp',
 };
 
+export const EMOJI_ART_MAP: Record<string, string> = {
+  e1: './art/emoji_e1.webp',
+  e2: './art/emoji_e2.webp',
+  e3: './art/emoji_e3.webp',
+  e4: './art/emoji_e4.webp',
+  e5: './art/emoji_e5.webp',
+  e6: './art/emoji_e6.webp',
+  e7: './art/emoji_e7.webp',
+  e8: './art/emoji_e8.webp',
+  e9: './art/emoji_e9.webp',
+  e10: './art/emoji_e10.webp',
+  e11: './art/emoji_e11.webp',
+  e12: './art/emoji_e12.webp',
+};
+
 export function resolvePropArt(propId?: string, symbol?: string, label?: string): string {
   if (propId && PROP_ART_MAP[propId]) return PROP_ART_MAP[propId];
   const matched = INTERACTIVE_PROPS.find((p) => p.symbol === symbol || p.label === label);
   return (matched && PROP_ART_MAP[matched.id]) || './art/prop_flower.webp';
+}
+
+export function resolveEmojiArt(emojiId?: string, symbol?: string): string | null {
+  if (emojiId && EMOJI_ART_MAP[emojiId]) return EMOJI_ART_MAP[emojiId];
+  if (symbol) {
+    const matched = CHAT_EMOJIS.find((e) => e.symbol === symbol || e.label === symbol || e.id === symbol);
+    if (matched && EMOJI_ART_MAP[matched.id]) return EMOJI_ART_MAP[matched.id];
+  }
+  return null;
 }
 
 export const QuickChatDrawer: React.FC<{
@@ -116,7 +142,13 @@ export const QuickChatDrawer: React.FC<{
               <BellIcon size={12} muted={muteOthersChat} />
               {muteOthersChat ? '已屏蔽他人' : '屏蔽他人语音/表情'}
             </button>
-            <button type="button" onClick={onClose} style={{ color: '#e6d3ad', fontSize: 15 }}>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭聊天"
+              className="game-orb-btn"
+              style={{ width: 26, height: 26, fontSize: 12, fontWeight: 900, color: '#fde68a' }}
+            >
               ✕
             </button>
           </div>
@@ -135,37 +167,50 @@ export const QuickChatDrawer: React.FC<{
         >
           {(
             [
-              ['text', <ChatIcon size={12} />, '文字'],
-              ['emoji', <EmojiMaskIcon size={12} />, '表情'],
-              ['quick', <VoiceIcon size={12} />, '快捷语'],
-              ['prop', <GiftPropIcon size={12} />, '道具'],
+              ['text', '文字'],
+              ['emoji', '表情'],
+              ['quick', '快捷语'],
+              ['prop', '道具'],
             ] as const
-          ).map(([k, icon, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setTab(k);
-              }}
-              style={{
-                padding: '5px 0',
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: 800,
-                background:
-                  tab === k ? 'linear-gradient(180deg, #f3c85c, #ba7f19)' : 'transparent',
-                color: tab === k ? '#2b1005' : '#e6d3ad',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 4,
-              }}
-            >
-              {icon}
-              {label}
-            </button>
-          ))}
+          ).map(([k, label]) => {
+            const active = tab === k;
+            const iconColor = active ? '#2b1004' : '#fde68a';
+            const icon =
+              k === 'text' ? (
+                <ChatIcon size={12} color={iconColor} />
+              ) : k === 'emoji' ? (
+                <EmojiMaskIcon size={12} color={iconColor} />
+              ) : k === 'quick' ? (
+                <VoiceIcon size={12} color={iconColor} />
+              ) : (
+                <GiftPropIcon size={12} color={iconColor} />
+              );
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTab(k);
+                }}
+                style={{
+                  padding: '5px 0',
+                  borderRadius: 7,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  background: active ? 'linear-gradient(180deg, #f3c85c, #ba7f19)' : 'transparent',
+                  color: active ? '#2b1004' : '#e6d3ad',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                }}
+              >
+                {icon}
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Tab 1: Text Chat + Voice Replay History */}
@@ -262,32 +307,52 @@ export const QuickChatDrawer: React.FC<{
           </div>
         )}
 
-        {/* Tab 2: 12 Guofeng Emojis */}
+        {/* Tab 2: 12 Hand-Painted Guofeng Chibi Sticker Emojis */}
         {tab === 'emoji' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-            {CHAT_EMOJIS.map((em) => (
-              <button
-                key={em.id}
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onSendEmoji(em.id, em.symbol);
-                  onClose();
-                }}
-                className="btn-wood"
-                style={{
-                  height: 44,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 1,
-                }}
-              >
-                <span style={{ fontSize: 20, lineHeight: 1.1 }}>{em.symbol}</span>
-                <span style={{ fontSize: 9.5, color: '#f3dfb0' }}>{em.label}</span>
-              </button>
-            ))}
+            {CHAT_EMOJIS.map((em) => {
+              const artSrc = resolveEmojiArt(em.id, em.symbol);
+              return (
+                <button
+                  key={em.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onSendEmoji(em.id, em.symbol);
+                    onClose();
+                  }}
+                  className="btn-wood-tile"
+                  style={{
+                    height: 60,
+                    padding: '3px 2px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 2,
+                  }}
+                >
+                  {artSrc ? (
+                    <img
+                      src={artSrc}
+                      alt={em.label}
+                      draggable={false}
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 8,
+                        objectFit: 'cover',
+                        display: 'block',
+                        border: '1px solid rgba(245, 203, 92, 0.35)',
+                      }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 20, lineHeight: 1.1 }}>{em.symbol}</span>
+                  )}
+                  <span style={{ fontSize: 9.5, color: '#f3dfb0', fontWeight: 700 }}>{em.label}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -365,7 +430,7 @@ export const QuickChatDrawer: React.FC<{
                     onSendProp(prop.id, targetSeat);
                     onClose();
                   }}
-                  className="btn-wood"
+                  className="btn-wood-tile"
                   style={{
                     height: 62,
                     padding: '4px 4px',
@@ -409,54 +474,17 @@ export const DismissVoteModal: React.FC<{
 }> = ({ vote, seats, mySeat, onVote }) => {
   const myStatus = vote.votes[mySeat] || 'pending';
   const remainSec = Math.max(0, Math.ceil((vote.expiresAt - Date.now()) / 1000));
+  const pct = Math.max(0, Math.min(100, (remainSec / 60) * 100));
 
   return (
-    <div className="modal-backdrop">
-      <div
-        className="wood-panel animate-pop"
-        style={{ width: 'min(420px, 92vw)', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}
-      >
-        <div
-          className="gold-text"
-          style={{ fontFamily: 'var(--font-serif)', fontSize: 20, fontWeight: 900, textAlign: 'center' }}
-        >
-          申请解散房间
-        </div>
-        <div style={{ fontSize: 12.5, color: '#f3e5c8', textAlign: 'center' }}>
-          玩家 <strong style={{ color: '#fde047' }}>{vote.initiatorName}</strong> 申请解散当前牌局（剩余{' '}
-          {remainSec}s）
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {seats.map((s) => {
-            const st = vote.votes[s.seatIndex] || 'pending';
-            return (
-              <div
-                key={s.seatIndex}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '6px 10px',
-                  borderRadius: 8,
-                  background: 'rgba(0,0,0,0.35)',
-                  fontSize: 12,
-                }}
-              >
-                <span>{s.nickname}</span>
-                <span
-                  style={{
-                    color: st === 'agree' ? '#4ade80' : st === 'reject' ? '#f87171' : '#fde68a',
-                    fontWeight: 700,
-                  }}
-                >
-                  {st === 'agree' ? '同意' : st === 'reject' ? '拒绝' : '等待中'}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-
-        {myStatus === 'pending' ? (
+    <ModalShell
+      title="申请解散房间"
+      subtitle={`玩家「${vote.initiatorName}」发起解散表决 · 剩余 ${remainSec} 秒`}
+      onClose={() => {}}
+      hideClose
+      width={440}
+      footer={
+        myStatus === 'pending' ? (
           <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
             <button
               type="button"
@@ -465,7 +493,7 @@ export const DismissVoteModal: React.FC<{
                 onVote(false);
               }}
               className="btn-wood"
-              style={{ padding: '8px 24px', fontSize: 13 }}
+              style={{ padding: '7px 22px', fontSize: 13 }}
             >
               拒绝继续打
             </button>
@@ -476,17 +504,84 @@ export const DismissVoteModal: React.FC<{
                 onVote(true);
               }}
               className="btn-red"
-              style={{ padding: '8px 24px', fontSize: 13 }}
+              style={{ padding: '7px 22px', fontSize: 13 }}
             >
               同意解散
             </button>
           </div>
         ) : (
-          <div style={{ textAlign: 'center', fontSize: 12, color: '#cbb78e' }}>
-            您已表决，等待其他玩家响应...
+          <div style={{ textAlign: 'center', fontSize: 12, color: '#fde68a', fontWeight: 700 }}>
+            您已表决，等待其他牌友响应...
           </div>
-        )}
+        )
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* Golden Countdown Progress Bar */}
+        <div
+          style={{
+            width: '100%',
+            height: 6,
+            borderRadius: 999,
+            background: 'rgba(0,0,0,0.48)',
+            border: '1px solid rgba(245,203,92,0.42)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: `${pct}%`,
+              height: '100%',
+              background: 'linear-gradient(90deg, #b91c1c 0%, #f59e0b 50%, #fef08a 100%)',
+              transition: 'width 0.5s linear',
+            }}
+          />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          {seats.map((s) => {
+            const st = vote.votes[s.seatIndex] || 'pending';
+            return (
+              <div
+                key={s.seatIndex}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '6px 9px',
+                  borderRadius: 10,
+                  background: 'rgba(0,0,0,0.34)',
+                  border:
+                    st === 'agree'
+                      ? '1px solid rgba(74,222,128,0.45)'
+                      : st === 'reject'
+                        ? '1px solid rgba(248,113,113,0.45)'
+                        : '1px solid rgba(230,182,71,0.25)',
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <PlayerAvatar seed={s.avatar || s.userId} name={s.nickname} size={28} isDealer={s.isDealer} />
+                  <span style={{ color: '#fff6df', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {s.nickname}
+                  </span>
+                </div>
+                <span
+                  style={{
+                    color: st === 'agree' ? '#4ade80' : st === 'reject' ? '#f87171' : '#fde68a',
+                    fontWeight: 800,
+                    fontSize: 11,
+                    flexShrink: 0,
+                  }}
+                >
+                  {st === 'agree' ? '✓ 同意' : st === 'reject' ? '✕ 拒绝' : '表决中'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

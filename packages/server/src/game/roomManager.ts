@@ -72,6 +72,7 @@ interface InternalRoom {
   turnTimer: ReturnType<typeof setTimeout> | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
   dissolveTimer: ReturnType<typeof setTimeout> | null;
+  roundEndTimer: ReturnType<typeof setTimeout> | null;
   lastSummary: MatchSummary | null;
 }
 
@@ -141,9 +142,25 @@ function validateVoiceMime(rawMime: string): string {
   return clean;
 }
 
+const ALLOWED_FRIEND_BASE_SCORES = new Set([1, 2, 5, 10]);
+const ALLOWED_FRIEND_SCORE_CAPS = new Set([0, 64, 128, 256]);
+const ALLOWED_XING_MODES = new Set<RoomConfig['xingMode']>(['NONE', 'FAN_XING', 'GEN_XING']);
+
+function clampTurnTimeoutSec(raw?: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return 20;
+  }
+  return Math.min(60, Math.max(10, Math.round(raw)));
+}
+
 function roomCardCostForRounds(totalRounds: number): number {
   if (totalRounds >= 16) return 2;
   return 1;
+}
+
+function perHumanAaCardCost(totalRounds: number, humanCount: number): number {
+  const totalCost = roomCardCostForRounds(totalRounds);
+  return Math.max(1, Math.ceil(totalCost / Math.max(1, humanCount)));
 }
 
 function getWaitingSeats(state: GameState): SeatIndex[] {
@@ -224,6 +241,12 @@ export class RoomManager implements RoomApiHooks {
         isOnline: false,
         isAutoPlay: room.players[seat]!.isAutoPlay,
       });
+
+      // Prevent multi-human deadlock during ROUND_END if an opponent disconnects
+      if (room.status === 'PLAYING' && room.gameState?.phase === 'ROUND_END') {
+        room.nextRoundReadySeats.add(seat);
+        this.tryAdvanceRoundIfAllReady(room);
+      }
     }
   }
 
@@ -285,6 +308,18 @@ export class RoomManager implements RoomApiHooks {
     this.cancelQuickMatch(userId, false);
   }
 
+  public syncUserProfile(user: UserRow): void {
+    const roomCode = this.userRoomCode.get(user.id);
+    if (!roomCode) return;
+    const room = this.roomsByCode.get(roomCode);
+    if (!room || room.status === 'FINISHED') return;
+    const seat = this.findUserSeat(room, user.id);
+    if (seat === null || !room.players[seat]) return;
+    room.players[seat]!.nickname = user.nickname;
+    room.players[seat]!.avatar = user.avatar;
+    this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+  }
+
   public broadcastAnnouncement(announcement: unknown): void {
     for (const conn of this.connections.values()) {
       conn.send({ type: 'ANNOUNCEMENT', announcement: announcement as Announcement });
@@ -330,31 +365,68 @@ export class RoomManager implements RoomApiHooks {
       this.userRoomCode.delete(user.id);
     }
 
+    const rawCfg = options.config ?? {};
     const sanitizedTotalRounds: 4 | 8 | 16 =
-      options.config?.totalRounds === 4 || options.config?.totalRounds === 16
-        ? options.config.totalRounds
-        : 8;
+      rawCfg.totalRounds === 4 || rawCfg.totalRounds === 16 ? rawCfg.totalRounds : 8;
+    const sanitizedBaseScore =
+      typeof rawCfg.baseScore === 'number' && ALLOWED_FRIEND_BASE_SCORES.has(rawCfg.baseScore)
+        ? rawCfg.baseScore
+        : 1;
+    const sanitizedScoreCap =
+      typeof rawCfg.scoreCap === 'number' && ALLOWED_FRIEND_SCORE_CAPS.has(rawCfg.scoreCap)
+        ? rawCfg.scoreCap
+        : 128;
+    const sanitizedXingMode =
+      rawCfg.xingMode && ALLOWED_XING_MODES.has(rawCfg.xingMode)
+        ? rawCfg.xingMode
+        : DEFAULT_ROOM_CONFIG.xingMode;
+    const sanitizedPayMode: 'owner' | 'aa' = rawCfg.payMode === 'aa' ? 'aa' : 'owner';
 
+    // SECURITY: Friend & club rooms NEVER accept client-supplied roomMode ('GOLD'/'PRACTICE') or goldTier
     const mergedConfig: RoomConfig = {
-      ...DEFAULT_ROOM_CONFIG,
-      ...(options.config ?? {}),
       maxPlayers: 4,
       totalRounds: sanitizedTotalRounds,
-      turnTimeoutSec:
-        options.config?.turnTimeoutSec ?? Math.max(5, Math.round(this.config.turnTimeoutMs / 1000)),
-      roomMode: options.clubId ? 'CLUB' : (options.config?.roomMode ?? 'FRIEND'),
+      baseScore: sanitizedBaseScore,
+      enableLianZhong:
+        typeof rawCfg.enableLianZhong === 'boolean'
+          ? rawCfg.enableLianZhong
+          : DEFAULT_ROOM_CONFIG.enableLianZhong,
+      xingMode: sanitizedXingMode,
+      mustHu: typeof rawCfg.mustHu === 'boolean' ? rawCfg.mustHu : DEFAULT_ROOM_CONFIG.mustHu,
+      autoWinSpecialHand:
+        typeof rawCfg.autoWinSpecialHand === 'boolean'
+          ? rawCfg.autoWinSpecialHand
+          : DEFAULT_ROOM_CONFIG.autoWinSpecialHand,
+      enableWuFu:
+        typeof rawCfg.enableWuFu === 'boolean' ? rawCfg.enableWuFu : DEFAULT_ROOM_CONFIG.enableWuFu,
+      enableRedBlackHu:
+        typeof rawCfg.enableRedBlackHu === 'boolean'
+          ? rawCfg.enableRedBlackHu
+          : DEFAULT_ROOM_CONFIG.enableRedBlackHu,
+      scoreCap: sanitizedScoreCap,
+      huangZhuangKeepActionScore:
+        typeof rawCfg.huangZhuangKeepActionScore === 'boolean'
+          ? rawCfg.huangZhuangKeepActionScore
+          : DEFAULT_ROOM_CONFIG.huangZhuangKeepActionScore,
+      allowAiFill:
+        typeof rawCfg.allowAiFill === 'boolean'
+          ? rawCfg.allowAiFill
+          : DEFAULT_ROOM_CONFIG.allowAiFill,
+      turnTimeoutSec: clampTurnTimeoutSec(rawCfg.turnTimeoutSec),
+      roomMode: options.clubId ? 'CLUB' : 'FRIEND',
+      payMode: sanitizedPayMode,
+      goldTier: undefined,
       clubId: options.clubId,
     };
 
-    if (mergedConfig.roomMode === 'FRIEND' || mergedConfig.roomMode === 'CLUB') {
-      const requiredCards = roomCardCostForRounds(mergedConfig.totalRounds);
-      if (user.diamonds < requiredCards) {
-        throw new HttpError(
-          400,
-          'INSUFFICIENT_ROOM_CARDS',
-          `创建${mergedConfig.totalRounds}局房间需要 ${requiredCards} 张房卡（当前 ${user.diamonds} 张）`
-        );
-      }
+    const requiredCreatorCards =
+      sanitizedPayMode === 'aa' ? 1 : roomCardCostForRounds(mergedConfig.totalRounds);
+    if (user.diamonds < requiredCreatorCards) {
+      throw new HttpError(
+        400,
+        'INSUFFICIENT_ROOM_CARDS',
+        `创建${mergedConfig.totalRounds}局房间需要 ${requiredCreatorCards} 枚元宝（当前 ${user.diamonds} 枚）`
+      );
     }
 
     const roomId = randomId('rm');
@@ -396,6 +468,7 @@ export class RoomManager implements RoomApiHooks {
       turnTimer: null,
       aiTimer: null,
       dissolveTimer: null,
+      roundEndTimer: null,
       lastSummary: null,
     };
 
@@ -552,18 +625,33 @@ export class RoomManager implements RoomApiHooks {
     }
 
     const hasEmptySeat = room.players.some((p) => p === null);
-    if (hasEmptySeat) {
-      if (!fillAi && !room.config.allowAiFill) {
-        throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
-      }
-      this.fillRoomWithAi(room);
+    if (hasEmptySeat && !fillAi && !room.config.allowAiFill) {
+      throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
     }
 
-    if (!room.players.every((p) => p !== null && p.isReady)) {
+    // Verify all currently seated human players are ready BEFORE filling AI
+    if (!room.players.every((p) => p === null || p.isReady)) {
       throw new HttpError(400, 'PLAYERS_NOT_READY', 'All players must be ready');
     }
 
-    this.beginMatch(room);
+    // Pre-validate room card balances BEFORE filling AI seats to avoid zombie AI on failure
+    this.validateStartRoomCards(room);
+
+    const prevPlayersSnapshot = room.players.map((p) =>
+      p ? { ...p } : null
+    ) as InternalRoom['players'];
+
+    if (hasEmptySeat) {
+      this.fillRoomWithAi(room);
+    }
+
+    try {
+      this.beginMatch(room);
+    } catch (err) {
+      // Roll back any newly added AI seats if match start fails
+      room.players = prevPlayersSnapshot;
+      throw err;
+    }
   }
 
   public joinQuickMatch(user: UserRow, tier: GoldTier): void {
@@ -658,13 +746,19 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null) return;
 
     room.nextRoundReadySeats.add(seat);
+    this.tryAdvanceRoundIfAllReady(room);
+  }
+
+  private tryAdvanceRoundIfAllReady(room: InternalRoom): void {
+    if (room.status !== 'PLAYING' || !room.gameState || room.gameState.phase !== 'ROUND_END') {
+      return;
+    }
     for (const s of ALL_SEATS) {
       const p = room.players[s];
       if (p && (p.isAi || !p.isOnline)) {
         room.nextRoundReadySeats.add(s);
       }
     }
-
     if (room.nextRoundReadySeats.size >= 4) {
       this.advanceToNextRound(room);
     }
@@ -968,7 +1062,7 @@ export class RoomManager implements RoomApiHooks {
       totalRounds: 4,
       baseScore: tierCfg.baseScore,
       allowAiFill: true,
-      turnTimeoutSec: Math.max(5, Math.round(this.config.turnTimeoutMs / 1000)),
+      turnTimeoutSec: clampTurnTimeoutSec(Math.round(this.config.turnTimeoutMs / 1000)),
       roomMode: 'GOLD',
       goldTier: tier,
     };
@@ -1013,6 +1107,7 @@ export class RoomManager implements RoomApiHooks {
       turnTimer: null,
       aiTimer: null,
       dissolveTimer: null,
+      roundEndTimer: null,
       lastSummary: null,
     };
 
@@ -1047,18 +1142,66 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
+  private validateStartRoomCards(room: InternalRoom): void {
+    if (room.config.roomMode !== 'FRIEND' && room.config.roomMode !== 'CLUB') return;
+
+    if (room.config.payMode === 'aa') {
+      const humans = room.players.filter((p): p is RoomPlayerInfo => p !== null && !p.isAi);
+      const perHuman = perHumanAaCardCost(room.config.totalRounds, humans.length);
+      for (const h of humans) {
+        const fresh = this.auth.getUserById(h.userId);
+        const bal = fresh?.diamonds ?? 0;
+        if (bal < perHuman) {
+          throw new HttpError(
+            400,
+            'INSUFFICIENT_ROOM_CARDS',
+            `AA支付开局失败：玩家「${h.nickname}」元宝不足（需 ${perHuman} 枚，当前 ${bal} 枚）`
+          );
+        }
+      }
+      return;
+    }
+
+    const cardCost = roomCardCostForRounds(room.config.totalRounds);
+    const owner = this.auth.getUserById(room.ownerUserId);
+    const ownerBal = owner?.diamonds ?? 0;
+    if (ownerBal < cardCost) {
+      throw new HttpError(
+        400,
+        'INSUFFICIENT_ROOM_CARDS',
+        `开局失败：房主元宝不足（需 ${cardCost} 枚，当前 ${ownerBal} 枚）`
+      );
+    }
+  }
+
   private beginMatch(room: InternalRoom): void {
-    // Charge room cards for FRIEND/CLUB mode or service fee for GOLD mode
+    // Charge room cards for FRIEND/CLUB mode (owner or AA) or service fee for GOLD mode
     if (room.config.roomMode === 'FRIEND' || room.config.roomMode === 'CLUB') {
-      const cardCost = roomCardCostForRounds(room.config.totalRounds);
-      this.economy.applyLedgerChange({
-        userId: room.ownerUserId,
-        currency: 'ROOM_CARD',
-        delta: -cardCost,
-        reason: 'room_create_fee',
-        idempotencyKey: `room_card:${room.roomId}`,
-        refId: room.roomId,
-      });
+      this.validateStartRoomCards(room);
+      if (room.config.payMode === 'aa') {
+        const humans = room.players.filter((p): p is RoomPlayerInfo => p !== null && !p.isAi);
+        const perHuman = perHumanAaCardCost(room.config.totalRounds, humans.length);
+        for (const h of humans) {
+          this.economy.applyLedgerChange({
+            userId: h.userId,
+            currency: 'ROOM_CARD',
+            delta: -perHuman,
+            reason: 'room_aa_fee',
+            idempotencyKey: `room_card:${room.roomId}:${h.userId}`,
+            refId: room.roomId,
+          });
+        }
+      } else {
+        const cardCost = roomCardCostForRounds(room.config.totalRounds);
+        this.economy.applyLedgerChange({
+          userId: room.ownerUserId,
+          currency: 'ROOM_CARD',
+          delta: -cardCost,
+          reason: 'room_create_fee',
+          idempotencyKey: `room_card:${room.roomId}`,
+          refId: room.roomId,
+        });
+      }
     } else if (room.config.roomMode === 'GOLD' && room.config.goldTier) {
       const fee = GOLD_TIER_CONFIGS[room.config.goldTier].serviceFee;
       for (const p of room.players) {
@@ -1153,11 +1296,13 @@ export class RoomManager implements RoomApiHooks {
       const la = state.lastAction;
       if (la.type !== 'DRAW' && la.type !== 'DISCARD' && la.type !== 'PASS') {
         const isReveal = isRoundOver(state);
+        const isHiddenAction =
+          la.type === 'SAO' || la.type === 'OPENING_KAN' || la.hidden === true;
         for (const seat of ALL_SEATS) {
           const p = room.players[seat];
           if (!p || p.isAi) continue;
           const maskedTile =
-            !isReveal && la.type === 'SAO' && la.seat !== seat ? MASKED_TILE_ID : la.tileId;
+            !isReveal && isHiddenAction && la.seat !== seat ? MASKED_TILE_ID : la.tileId;
           const payload: ActionEffectPayload = {
             seq: la.seq,
             seat: la.seat,
@@ -1167,6 +1312,21 @@ export class RoomManager implements RoomApiHooks {
           };
           this.sendToUser(p.userId, { type: 'ACTION_EFFECT', payload });
         }
+      }
+    }
+
+    // Emit WUFU_ALARM effect when any seat newly enters four-clear / wufu alarm state
+    for (const s of ALL_SEATS) {
+      if (state.players[s].wufuAlarm && !prevState?.players[s].wufuAlarm) {
+        this.broadcastToRoom(room, {
+          type: 'ACTION_EFFECT',
+          payload: {
+            seq: state.seq,
+            seat: s,
+            effect: 'WUFU_ALARM',
+            text: '五福报警',
+          },
+        });
       }
     }
 
@@ -1225,6 +1385,15 @@ export class RoomManager implements RoomApiHooks {
         this.finalizeMatch(room);
       } else {
         this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+        // Auto-advance timer prevents multi-human rooms from stalling indefinitely at ROUND_END
+        room.roundEndTimer = setTimeout(() => {
+          room.roundEndTimer = null;
+          if (room.status === 'PLAYING' && room.gameState?.phase === 'ROUND_END') {
+            this.advanceToNextRound(room);
+          }
+        }, this.config.roundEndAutoNextMs);
+        // If all humans are already offline, advance immediately
+        this.tryAdvanceRoundIfAllReady(room);
       }
       return;
     }
@@ -1429,6 +1598,10 @@ export class RoomManager implements RoomApiHooks {
     if (room.aiTimer) {
       clearTimeout(room.aiTimer);
       room.aiTimer = null;
+    }
+    if (room.roundEndTimer) {
+      clearTimeout(room.roundEndTimer);
+      room.roundEndTimer = null;
     }
   }
 
