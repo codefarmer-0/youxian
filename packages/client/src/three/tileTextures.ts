@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CardBackId, TableThemeId } from '../utils/themePrefs';
+import type { EffectiveQualityTier } from './types';
 
 const SMALL_CHARS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
 const BIG_CHARS = ['', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'] as const;
@@ -47,8 +48,8 @@ function mulberry32(seed: number): () => number {
 
 /**
  * Generates a high-DPI 256x512 authentic Hunan Zipai face CanvasTexture.
- * Bold +12% enlarged calligraphy + crisp double-gold inner frame + big-tile circular medallion,
- * tuned for instant 1-second legibility even on far melds at 844x390.
+ * Uses warm mutton-fat jade-ivory base (#faf3e3 -> #efe1c4, zero pure-white ACES clipping)
+ * and +12% enlarged high-contrast calligraphy for razor-sharp 3D legibility.
  */
 function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: number): THREE.CanvasTexture {
   const W = 256;
@@ -62,21 +63,21 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   const char = isBig ? BIG_CHARS[v] : SMALL_CHARS[v];
   const red = isRedRank(v);
 
-  // 1. Warm Jade-Ivory Bone Gradient Base (#fbf5e6 -> #f0e3c6)
+  // 1. Warm Mutton-Fat Jade-Ivory Bone Gradient (#faf3e3 -> #efe1c4 -> #e4cfa8, anti-blowout!)
   const bg = ctx.createLinearGradient(0, 0, W * 0.85, H);
-  bg.addColorStop(0, '#fffef9');
-  bg.addColorStop(0.28, '#fbf5e6');
-  bg.addColorStop(0.75, '#f2e5ca');
-  bg.addColorStop(1, '#e8d4ad');
+  bg.addColorStop(0, '#faf3e3');
+  bg.addColorStop(0.32, '#f6ebd4');
+  bg.addColorStop(0.74, '#efe1c4');
+  bg.addColorStop(1, '#e4cfa8');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle Xuan-paper jade sheen overlay
   const sheen = ctx.createLinearGradient(0, 0, 0, H);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-  sheen.addColorStop(0.22, 'rgba(255, 255, 255, 0.05)');
-  sheen.addColorStop(0.85, 'rgba(186, 146, 82, 0.04)');
-  sheen.addColorStop(1, 'rgba(155, 114, 52, 0.12)');
+  sheen.addColorStop(0, 'rgba(255, 252, 240, 0.34)');
+  sheen.addColorStop(0.24, 'rgba(255, 250, 235, 0.04)');
+  sheen.addColorStop(0.84, 'rgba(186, 146, 82, 0.05)');
+  sheen.addColorStop(1, 'rgba(155, 114, 52, 0.13)');
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
 
@@ -91,7 +92,6 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   drawRoundedRectPath(ctx, 18, 18, W - 36, H - 36, 10);
   ctx.stroke();
 
-  // Corner filigree brackets
   ctx.strokeStyle = red ? 'rgba(190, 28, 28, 0.42)' : 'rgba(156, 118, 56, 0.48)';
   ctx.lineWidth = 2.4;
   const cIn = 24;
@@ -111,13 +111,11 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
   ctx.lineTo(W - cIn, H - cIn - cLen);
   ctx.stroke();
 
-  // Helper to draw one head (top upright, then bottom 180deg inverted)
   const drawHead = () => {
     const cx = W / 2;
     const cy = 122;
 
     if (isBig) {
-      // Classical double circular seal medallion for Big Tiles (壹~拾)
       const rOuter = 90;
       const rInner = 80;
       ctx.fillStyle = red ? 'rgba(198, 32, 32, 0.06)' : 'rgba(28, 23, 20, 0.05)';
@@ -125,20 +123,19 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
       ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = red ? 'rgba(198, 32, 32, 0.86)' : 'rgba(48, 36, 24, 0.84)';
+      ctx.strokeStyle = red ? 'rgba(198, 32, 32, 0.88)' : 'rgba(48, 36, 24, 0.86)';
       ctx.lineWidth = 6.4;
       ctx.beginPath();
       ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = red ? 'rgba(216, 86, 68, 0.56)' : 'rgba(156, 124, 78, 0.58)';
+      ctx.strokeStyle = red ? 'rgba(216, 86, 68, 0.58)' : 'rgba(156, 124, 78, 0.60)';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // +12% enlarged, extra-bold high-contrast calligraphy for crisp 3D mobile legibility
     const fontSize = isBig ? 128 : 152;
     ctx.font = `900 ${fontSize}px ${CALLIGRAPHY_FONT}`;
     ctx.textAlign = 'center';
@@ -203,7 +200,6 @@ function createZipaiFaceTexture(value: number, isBig: boolean, anisotropy: numbe
     ctx.fill();
   }
 
-  // Bottom 180-degree inverted head
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(Math.PI);
@@ -248,7 +244,6 @@ function createCardBackTexture(backId: CardBackId, anisotropy: number): THREE.Ca
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Fine woven Song brocade crosshatch lattice
   ctx.strokeStyle = isCeladon ? 'rgba(240, 224, 166, 0.08)' : 'rgba(255, 220, 130, 0.09)';
   ctx.lineWidth = 1.5;
   const step = 24;
@@ -281,7 +276,6 @@ function createCardBackTexture(backId: CardBackId, anisotropy: number): THREE.Ca
   drawRoundedRectPath(ctx, 32, 32, W - 64, H - 64, 9);
   ctx.stroke();
 
-  // Key-fret corner flourishes
   ctx.strokeStyle = 'rgba(255, 232, 166, 0.85)';
   ctx.lineWidth = 4;
   const kIn = 42;
@@ -389,10 +383,7 @@ function createFeltGrainPatternCanvas(seed: number): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Generates a 1024x768 woven felt tabletop texture lazily for the requested theme.
- * Pattern-tiled wool weave renders in <5ms (zero frame hitch on entry or skin switch).
- */
+/** Generates a 1024x768 woven felt tabletop texture lazily for the requested theme */
 function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.CanvasTexture {
   const W = 1024;
   const H = 768;
@@ -415,7 +406,6 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, W, H);
 
-  // Instant tileable wool-felt micro-grain pattern
   const grainCanvas = createFeltGrainPatternCanvas(
     theme === 'jade' ? 101 : theme === 'mahogany' ? 202 : 303,
   );
@@ -425,7 +415,6 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
     ctx.fillRect(0, 0, W, H);
   }
 
-  // Subtle inlaid double gold border line near edges of felt
   ctx.strokeStyle = 'rgba(245, 203, 92, 0.22)';
   ctx.lineWidth = 3;
   drawRoundedRectPath(ctx, 28, 28, W - 56, H - 56, 22);
@@ -436,7 +425,6 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   drawRoundedRectPath(ctx, 42, 42, W - 84, H - 84, 16);
   ctx.stroke();
 
-  // Four classical key-fret corner ornaments
   ctx.strokeStyle = 'rgba(245, 203, 92, 0.26)';
   ctx.lineWidth = 2.5;
   const drawCorner = (cx: number, cy: number, sx: number, sy: number) => {
@@ -458,7 +446,6 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   drawCorner(52, H - 52, 1, -1);
   drawCorner(W - 52, H - 52, -1, -1);
 
-  // Subtle center arena oval framing the deck + spotlight
   ctx.strokeStyle = 'rgba(245, 203, 92, 0.13)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -471,7 +458,6 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   ctx.ellipse(W * 0.5, H * 0.50, 186, 122, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Faint embossed gold calligraphy watermark "攸县碰胡"
   ctx.save();
   ctx.font = `900 54px ${CALLIGRAPHY_FONT}`;
   ctx.textAlign = 'center';
@@ -492,14 +478,24 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   return tex;
 }
 
-/** Fast 128x128 tileable wool-felt micro-bump map */
-function createFeltBumpTexture(): THREE.CanvasTexture {
+/** Fast 128x128 tileable wool-felt micro-bump & velvet roughness maps */
+function createFeltMicroMaps(): {
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
   const S = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(S, S);
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = S;
+  bCanvas.height = S;
+  const bCtx = bCanvas.getContext('2d')!;
+  const bImg = bCtx.createImageData(S, S);
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = S;
+  rCanvas.height = S;
+  const rCtx = rCanvas.getContext('2d')!;
+  const rImg = rCtx.createImageData(S, S);
+
   const rand = mulberry32(777);
 
   for (let y = 0; y < S; y++) {
@@ -507,21 +503,36 @@ function createFeltBumpTexture(): THREE.CanvasTexture {
       const idx = (y * S + x) * 4;
       const weave = ((x & 1) ^ (y & 1)) ? 14 : -14;
       const grain = (rand() - 0.5) * 40;
-      const val = Math.max(0, Math.min(255, Math.round(128 + weave + grain)));
-      img.data[idx] = val;
-      img.data[idx + 1] = val;
-      img.data[idx + 2] = val;
-      img.data[idx + 3] = 255;
+      const bVal = Math.max(0, Math.min(255, Math.round(128 + weave + grain)));
+      bImg.data[idx] = bVal;
+      bImg.data[idx + 1] = bVal;
+      bImg.data[idx + 2] = bVal;
+      bImg.data[idx + 3] = 255;
+
+      // High matte roughness variation [220..248] -> effective roughness ~0.88..0.97 (zero plastic!)
+      const rVal = Math.max(216, Math.min(250, Math.round(235 + weave * 0.4 + grain * 0.25)));
+      rImg.data[idx] = rVal;
+      rImg.data[idx + 1] = rVal;
+      rImg.data[idx + 2] = rVal;
+      rImg.data[idx + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 9);
-  tex.needsUpdate = true;
-  return tex;
+  const bumpMap = new THREE.CanvasTexture(bCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(14, 9);
+  bumpMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(14, 9);
+  roughnessMap.needsUpdate = true;
+
+  return { bumpMap, roughnessMap };
 }
 
 /** Fast 256x256 carved mahogany wood texture + bump map */
@@ -542,9 +553,9 @@ function createMahoganyWoodTextures(anisotropy: number): {
   const bCtx = bumpCanvas.getContext('2d')!;
 
   const baseGrad = cCtx.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#492111');
-  baseGrad.addColorStop(0.5, '#3c1b0e');
-  baseGrad.addColorStop(1, '#2c1107');
+  baseGrad.addColorStop(0, '#4a2011');
+  baseGrad.addColorStop(0.5, '#3b190d');
+  baseGrad.addColorStop(1, '#2b1107');
   cCtx.fillStyle = baseGrad;
   cCtx.fillRect(0, 0, W, H);
 
@@ -629,7 +640,7 @@ function createBrushedBronzeTexture(anisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-/** Soft rounded-rect contact shadow texture for InstancedMesh flat meld/discard shadows */
+/** Soft rounded-rect contact shadow texture for flat tiles & 3D hand drag drop shadow */
 function createSoftContactShadowTexture(): THREE.CanvasTexture {
   const W = 64;
   const H = 128;
@@ -652,82 +663,114 @@ function createSoftContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** 3D Hand Floating Seal Badge Texture ('坎' crimson-gold OR '听' jade-gold) */
+function createHandBadgeTexture(kind: 'kan' | 'ting'): THREE.CanvasTexture {
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  const grad = ctx.createRadialGradient(S * 0.42, S * 0.35, 6, S * 0.5, S * 0.5, S * 0.46);
+  if (kind === 'kan') {
+    grad.addColorStop(0, '#dc2626');
+    grad.addColorStop(0.7, '#991b1b');
+    grad.addColorStop(1, '#5c0c0c');
+  } else {
+    grad.addColorStop(0, '#14b8a6');
+    grad.addColorStop(0.7, '#0f766e');
+    grad.addColorStop(1, '#04423b');
+  }
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = kind === 'kan' ? '#fef08a' : '#a7f3d0';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S * 0.44, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.font = `900 62px ${CALLIGRAPHY_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff9db';
+  ctx.fillText(kind === 'kan' ? '坎' : '听', S / 2, S / 2 + 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+type TileSurfaceMaterial =
+  | THREE.MeshPhysicalMaterial
+  | THREE.MeshStandardMaterial
+  | THREE.MeshLambertMaterial;
+
 /**
- * Self-contained lazy GPU texture & material cache owned by a single Table3DEngine instance.
- * - Lazy-generates felt themes, card backs & tile faces strictly on first demand (<35ms initial mount!).
- * - dispose() releases every CanvasTexture and Material with zero leaks.
+ * Self-contained lazy GPU texture & Phase 4 PBR Quality-Tier Material Cache.
+ * - CanvasTextures are created lazily ONCE and reused seamlessly across quality switches.
+ * - High: MeshPhysicalMaterial with mutton-fat jade clearcoat (0.62) + PMREM IBL.
+ * - Medium: Standard PBR MeshStandardMaterial + PMREM IBL.
+ * - Low: Ultra-lightweight MeshLambertMaterial (zero PBR specular cost).
+ * - dispose() releases every single CanvasTexture and Material with zero leaks.
  */
 export class TileTextureCache {
   private readonly anisotropy: number;
-  private readonly faceTextures = new Map<string, THREE.CanvasTexture>();
-  private readonly faceMaterials = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly highlightFaceMaterials = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly backTextures = new Map<CardBackId, THREE.CanvasTexture>();
-  private readonly backMaterials = new Map<CardBackId, THREE.MeshStandardMaterial>();
-  private readonly feltTextures = new Map<TableThemeId, THREE.CanvasTexture>();
-  private readonly feltMaterials = new Map<TableThemeId, THREE.MeshStandardMaterial>();
-  private readonly fullTileMaterialArrays = new Map<string, THREE.MeshStandardMaterial[]>();
-  private readonly flatFaceMaterialArrays = new Map<string, THREE.MeshStandardMaterial[]>();
-  private readonly backOnlyMaterialArrays = new Map<CardBackId, THREE.MeshStandardMaterial[]>();
+  private quality: EffectiveQualityTier;
+  private envMap: THREE.Texture | null;
 
-  private readonly feltBumpTex: THREE.CanvasTexture;
+  // Persistent lazy CanvasTextures (shared across quality switches)
+  private readonly faceTextures = new Map<string, THREE.CanvasTexture>();
+  private readonly backTextures = new Map<CardBackId, THREE.CanvasTexture>();
+  private readonly feltTextures = new Map<TableThemeId, THREE.CanvasTexture>();
+
+  private readonly feltMaps: { bumpMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture };
   private readonly woodTextures: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
   private readonly bronzeTex: THREE.CanvasTexture;
   private readonly contactShadowTex: THREE.CanvasTexture;
+  private readonly kanBadgeTex: THREE.CanvasTexture;
+  private readonly tingBadgeTex: THREE.CanvasTexture;
 
-  public readonly sideBoneMaterial: THREE.MeshStandardMaterial;
-  public readonly sideHighlightMaterial: THREE.MeshStandardMaterial;
-  public readonly blankIvoryMaterial: THREE.MeshStandardMaterial;
-  public readonly mahoganyMaterial: THREE.MeshStandardMaterial;
-  public readonly bronzeMaterial: THREE.MeshStandardMaterial;
+  // Quality-tier materials (rebuilt cleanly on quality change with zero leak)
+  private readonly faceMaterials = new Map<string, TileSurfaceMaterial>();
+  private readonly highlightFaceMaterials = new Map<string, TileSurfaceMaterial>();
+  private readonly backMaterials = new Map<CardBackId, TileSurfaceMaterial>();
+  private readonly feltMaterials = new Map<TableThemeId, TileSurfaceMaterial>();
+  private readonly fullTileMaterialArrays = new Map<string, THREE.Material[]>();
+  private readonly flatFaceMaterialArrays = new Map<string, THREE.Material[]>();
+  private readonly backOnlyMaterialArrays = new Map<CardBackId, THREE.Material[]>();
+
+  public sideBoneMaterial!: TileSurfaceMaterial;
+  public sideHighlightMaterial!: TileSurfaceMaterial;
+  public sideKanGoldMaterial!: TileSurfaceMaterial;
+  public mahoganyMaterial!: TileSurfaceMaterial;
+  public bronzeMaterial!: TileSurfaceMaterial;
   public readonly contactShadowMaterial: THREE.MeshBasicMaterial;
+  public readonly kanBadgeMaterial: THREE.MeshBasicMaterial;
+  public readonly tingBadgeMaterial: THREE.MeshBasicMaterial;
 
   private disposed = false;
 
-  constructor(maxAnisotropy = 4) {
+  constructor(
+    maxAnisotropy = 4,
+    initialQuality: EffectiveQualityTier = 'high',
+    envMap: THREE.Texture | null = null,
+  ) {
     this.anisotropy = Math.max(1, Math.min(4, maxAnisotropy));
+    this.quality = initialQuality;
+    this.envMap = envMap;
 
-    this.feltBumpTex = createFeltBumpTexture();
+    this.feltMaps = createFeltMicroMaps();
     this.woodTextures = createMahoganyWoodTextures(this.anisotropy);
     this.bronzeTex = createBrushedBronzeTexture(this.anisotropy);
     this.contactShadowTex = createSoftContactShadowTexture();
-
-    this.sideBoneMaterial = new THREE.MeshStandardMaterial({
-      color: 0xdfd0b0,
-      roughness: 0.45,
-      metalness: 0.03,
-    });
-
-    this.sideHighlightMaterial = new THREE.MeshStandardMaterial({
-      color: 0xf4dca0,
-      emissive: 0x6b4a00,
-      emissiveIntensity: 0.45,
-      roughness: 0.36,
-      metalness: 0.08,
-    });
-
-    this.blankIvoryMaterial = new THREE.MeshStandardMaterial({
-      color: 0xf3e7cc,
-      roughness: 0.42,
-      metalness: 0.02,
-    });
-
-    this.mahoganyMaterial = new THREE.MeshStandardMaterial({
-      map: this.woodTextures.map,
-      bumpMap: this.woodTextures.bumpMap,
-      bumpScale: 0.022,
-      roughness: 0.52,
-      metalness: 0.06,
-    });
-
-    // Tuned metallic warmth so antique bronze shimmers warmly without an EnvMap
-    this.bronzeMaterial = new THREE.MeshStandardMaterial({
-      map: this.bronzeTex,
-      roughness: 0.32,
-      metalness: 0.52,
-      emissive: 0x261804,
-      emissiveIntensity: 0.24,
-    });
+    this.kanBadgeTex = createHandBadgeTexture('kan');
+    this.tingBadgeTex = createHandBadgeTexture('ting');
 
     this.contactShadowMaterial = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
@@ -735,18 +778,204 @@ export class TileTextureCache {
       opacity: 0.62,
       depthWrite: false,
     });
+
+    this.kanBadgeMaterial = new THREE.MeshBasicMaterial({
+      map: this.kanBadgeTex,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    this.tingBadgeMaterial = new THREE.MeshBasicMaterial({
+      map: this.tingBadgeTex,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    this.buildBaseTierMaterials();
   }
 
-  public getBackMaterial(backId: CardBackId): THREE.MeshStandardMaterial {
+  public getQuality(): EffectiveQualityTier {
+    return this.quality;
+  }
+
+  public isClearcoatActive(): boolean {
+    return this.quality === 'high';
+  }
+
+  /**
+   * Switches material shading tier ('high' Physical Clearcoat | 'medium' Standard PBR | 'low' Lambert).
+   * Disposes old tier materials cleanly while keeping all generated CanvasTextures warm in cache (< 2ms).
+   */
+  public setQuality(quality: EffectiveQualityTier, envMap: THREE.Texture | null): boolean {
+    if (this.disposed) return false;
+    if (this.quality === quality && this.envMap === envMap) return false;
+    this.quality = quality;
+    this.envMap = envMap;
+    this.disposeTierMaterials();
+    this.buildBaseTierMaterials();
+    return true;
+  }
+
+  private buildBaseTierMaterials(): void {
+    const q = this.quality;
+    const env = q === 'low' ? null : this.envMap;
+
+    if (q === 'high') {
+      // Phase 4 Cinema-Grade Mutton-Fat Jade Bone & Lacquered Mahogany (#165 exact spec)
+      this.sideBoneMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0xdfd0ae,
+        roughness: 0.40,
+        metalness: 0.02,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.28,
+        envMap: env,
+        envMapIntensity: 0.52,
+      });
+
+      this.sideHighlightMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0xf4dca0,
+        emissive: 0x6b4a00,
+        emissiveIntensity: 0.45,
+        roughness: 0.34,
+        metalness: 0.06,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.22,
+        envMap: env,
+        envMapIntensity: 0.62,
+      });
+
+      this.sideKanGoldMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0xeed493,
+        emissive: 0x5c3e08,
+        emissiveIntensity: 0.32,
+        roughness: 0.34,
+        metalness: 0.14,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.24,
+        envMap: env,
+        envMapIntensity: 0.65,
+      });
+
+      this.mahoganyMaterial = new THREE.MeshPhysicalMaterial({
+        map: this.woodTextures.map,
+        bumpMap: this.woodTextures.bumpMap,
+        bumpScale: 0.022,
+        roughness: 0.42,
+        metalness: 0.05,
+        clearcoat: 0.38,
+        clearcoatRoughness: 0.30,
+        envMap: env,
+        envMapIntensity: 0.55,
+      });
+
+      this.bronzeMaterial = new THREE.MeshStandardMaterial({
+        map: this.bronzeTex,
+        roughness: 0.28,
+        metalness: 0.72,
+        envMap: env,
+        envMapIntensity: 1.0,
+        emissive: 0x221403,
+        emissiveIntensity: 0.18,
+      });
+    } else if (q === 'medium') {
+      this.sideBoneMaterial = new THREE.MeshStandardMaterial({
+        color: 0xdfd0ae,
+        roughness: 0.44,
+        metalness: 0.02,
+        envMap: env,
+        envMapIntensity: 0.40,
+      });
+
+      this.sideHighlightMaterial = new THREE.MeshStandardMaterial({
+        color: 0xf4dca0,
+        emissive: 0x6b4a00,
+        emissiveIntensity: 0.45,
+        roughness: 0.36,
+        metalness: 0.06,
+        envMap: env,
+        envMapIntensity: 0.48,
+      });
+
+      this.sideKanGoldMaterial = new THREE.MeshStandardMaterial({
+        color: 0xeed493,
+        emissive: 0x5c3e08,
+        emissiveIntensity: 0.30,
+        roughness: 0.38,
+        metalness: 0.10,
+        envMap: env,
+        envMapIntensity: 0.48,
+      });
+
+      this.mahoganyMaterial = new THREE.MeshStandardMaterial({
+        map: this.woodTextures.map,
+        bumpMap: this.woodTextures.bumpMap,
+        bumpScale: 0.02,
+        roughness: 0.48,
+        metalness: 0.05,
+        envMap: env,
+        envMapIntensity: 0.42,
+      });
+
+      this.bronzeMaterial = new THREE.MeshStandardMaterial({
+        map: this.bronzeTex,
+        roughness: 0.32,
+        metalness: 0.56,
+        envMap: env,
+        envMapIntensity: 0.78,
+        emissive: 0x241604,
+        emissiveIntensity: 0.22,
+      });
+    } else {
+      // Low tier: ultra-fast MeshLambertMaterial (zero PBR specular cost)
+      this.sideBoneMaterial = new THREE.MeshLambertMaterial({ color: 0xdfd0ae });
+      this.sideHighlightMaterial = new THREE.MeshLambertMaterial({
+        color: 0xf4dca0,
+        emissive: 0x6b4a00,
+        emissiveIntensity: 0.45,
+      });
+      this.sideKanGoldMaterial = new THREE.MeshLambertMaterial({
+        color: 0xeed493,
+        emissive: 0x543806,
+        emissiveIntensity: 0.28,
+      });
+      this.mahoganyMaterial = new THREE.MeshLambertMaterial({ map: this.woodTextures.map });
+      this.bronzeMaterial = new THREE.MeshLambertMaterial({
+        map: this.bronzeTex,
+        emissive: 0x2a1a05,
+        emissiveIntensity: 0.25,
+      });
+    }
+  }
+
+  public getBackMaterial(backId: CardBackId): TileSurfaceMaterial {
     let mat = this.backMaterials.get(backId);
     if (!mat) {
-      const tex = createCardBackTexture(backId, this.anisotropy);
-      this.backTextures.set(backId, tex);
-      mat = new THREE.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.40,
-        metalness: 0.08,
-      });
+      let tex = this.backTextures.get(backId);
+      if (!tex) {
+        tex = createCardBackTexture(backId, this.anisotropy);
+        this.backTextures.set(backId, tex);
+      }
+      if (this.quality === 'high') {
+        mat = new THREE.MeshPhysicalMaterial({
+          map: tex,
+          roughness: 0.38,
+          metalness: 0.08,
+          clearcoat: 0.32,
+          clearcoatRoughness: 0.32,
+          envMap: this.envMap,
+          envMapIntensity: 0.48,
+        });
+      } else if (this.quality === 'medium') {
+        mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.42,
+          metalness: 0.08,
+          envMap: this.envMap,
+          envMapIntensity: 0.38,
+        });
+      } else {
+        mat = new THREE.MeshLambertMaterial({ map: tex });
+      }
       this.backMaterials.set(backId, mat);
     }
     return mat;
@@ -756,7 +985,7 @@ export class TileTextureCache {
     value: number,
     isBig: boolean,
     highlighted: boolean,
-  ): THREE.MeshStandardMaterial {
+  ): TileSurfaceMaterial {
     const v = Math.max(1, Math.min(10, Math.round(value)));
     const key = `${isBig ? 'B' : 'S'}${v}`;
 
@@ -769,13 +998,35 @@ export class TileTextureCache {
     if (highlighted) {
       let hMat = this.highlightFaceMaterials.get(key);
       if (!hMat) {
-        hMat = new THREE.MeshStandardMaterial({
-          map: tex,
-          roughness: 0.35,
-          metalness: 0.04,
-          emissive: new THREE.Color(0x5c4200),
-          emissiveIntensity: 0.55,
-        });
+        if (this.quality === 'high') {
+          hMat = new THREE.MeshPhysicalMaterial({
+            map: tex,
+            roughness: 0.28,
+            metalness: 0.02,
+            clearcoat: 0.65,
+            clearcoatRoughness: 0.20,
+            envMap: this.envMap,
+            envMapIntensity: 0.62,
+            emissive: new THREE.Color(0x5c4200),
+            emissiveIntensity: 0.55,
+          });
+        } else if (this.quality === 'medium') {
+          hMat = new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.34,
+            metalness: 0.03,
+            envMap: this.envMap,
+            envMapIntensity: 0.48,
+            emissive: new THREE.Color(0x5c4200),
+            emissiveIntensity: 0.55,
+          });
+        } else {
+          hMat = new THREE.MeshLambertMaterial({
+            map: tex,
+            emissive: new THREE.Color(0x5c4200),
+            emissiveIntensity: 0.55,
+          });
+        }
         this.highlightFaceMaterials.set(key, hMat);
       }
       return hMat;
@@ -783,18 +1034,35 @@ export class TileTextureCache {
 
     let mat = this.faceMaterials.get(key);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.38,
-        metalness: 0.02,
-      });
+      if (this.quality === 'high') {
+        // Exact #165 mutton-fat jade glaze spec (clearcoat 0.62, clearcoatRoughness 0.22, envMapIntensity 0.58)
+        mat = new THREE.MeshPhysicalMaterial({
+          map: tex,
+          roughness: 0.30,
+          metalness: 0.02,
+          clearcoat: 0.62,
+          clearcoatRoughness: 0.22,
+          envMap: this.envMap,
+          envMapIntensity: 0.58,
+        });
+      } else if (this.quality === 'medium') {
+        mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.36,
+          metalness: 0.02,
+          envMap: this.envMap,
+          envMapIntensity: 0.44,
+        });
+      } else {
+        mat = new THREE.MeshLambertMaterial({ map: tex });
+      }
       this.faceMaterials.set(key, mat);
     }
     return mat;
   }
 
   /** 2-group materials [boneSides+hiddenCap, backCap] for batched back-only InstancedMesh */
-  public getBackOnlyMaterials(backId: CardBackId): THREE.MeshStandardMaterial[] {
+  public getBackOnlyMaterials(backId: CardBackId): THREE.Material[] {
     let arr = this.backOnlyMaterialArrays.get(backId);
     if (!arr) {
       arr = [this.sideBoneMaterial, this.getBackMaterial(backId)];
@@ -803,20 +1071,24 @@ export class TileTextureCache {
     return arr;
   }
 
-  /** 2-group materials [sides, faceCap] for flat face-up meld & discard tiles */
+  /** 2-group materials [sides, faceCap] for flat face-up melds, discards & 3D hand tiles */
   public getFlatFaceMaterials(
     value: number,
     isBig: boolean,
     highlighted: boolean,
-  ): THREE.MeshStandardMaterial[] {
+    kanGoldSide = false,
+  ): THREE.Material[] {
     const v = Math.max(1, Math.min(10, Math.round(value)));
-    const key = `${isBig ? 'B' : 'S'}${v}_${highlighted ? 'H' : 'N'}`;
+    const sideFlag = highlighted ? 'H' : kanGoldSide ? 'K' : 'N';
+    const key = `${isBig ? 'B' : 'S'}${v}_${sideFlag}`;
     let arr = this.flatFaceMaterialArrays.get(key);
     if (!arr) {
-      arr = [
-        highlighted ? this.sideHighlightMaterial : this.sideBoneMaterial,
-        this.getFaceMaterial(v, isBig, highlighted),
-      ];
+      const sideMat = highlighted
+        ? this.sideHighlightMaterial
+        : kanGoldSide
+          ? this.sideKanGoldMaterial
+          : this.sideBoneMaterial;
+      arr = [sideMat, this.getFaceMaterial(v, isBig, highlighted)];
       this.flatFaceMaterialArrays.set(key, arr);
     }
     return arr;
@@ -828,7 +1100,7 @@ export class TileTextureCache {
     isBig: boolean,
     backId: CardBackId,
     highlighted: boolean,
-  ): THREE.MeshStandardMaterial[] {
+  ): THREE.Material[] {
     const v = Math.max(1, Math.min(10, Math.round(value)));
     const key = `${isBig ? 'B' : 'S'}${v}_${backId}_${highlighted ? 'H' : 'N'}`;
     let arr = this.fullTileMaterialArrays.get(key);
@@ -843,66 +1115,98 @@ export class TileTextureCache {
     return arr;
   }
 
-  public getFeltMaterial(theme: TableThemeId): THREE.MeshStandardMaterial {
+  public getFeltMaterial(theme: TableThemeId): TileSurfaceMaterial {
     let mat = this.feltMaterials.get(theme);
     if (!mat) {
-      const tex = createFeltColorTexture(theme, this.anisotropy);
-      this.feltTextures.set(theme, tex);
-      mat = new THREE.MeshStandardMaterial({
-        map: tex,
-        bumpMap: this.feltBumpTex,
-        bumpScale: 0.014,
-        roughness: 0.90,
-        metalness: 0.02,
-      });
+      let tex = this.feltTextures.get(theme);
+      if (!tex) {
+        tex = createFeltColorTexture(theme, this.anisotropy);
+        this.feltTextures.set(theme, tex);
+      }
+      if (this.quality === 'high') {
+        // Matte velvet felt (roughness 0.92, metalness 0, envMapIntensity 0.22 -> ZERO plastic sheen!)
+        mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          bumpMap: this.feltMaps.bumpMap,
+          bumpScale: 0.015,
+          roughnessMap: this.feltMaps.roughnessMap,
+          roughness: 0.92,
+          metalness: 0.0,
+          envMap: this.envMap,
+          envMapIntensity: 0.22,
+        });
+      } else if (this.quality === 'medium') {
+        mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          bumpMap: this.feltMaps.bumpMap,
+          bumpScale: 0.014,
+          roughness: 0.92,
+          metalness: 0.0,
+          envMap: this.envMap,
+          envMapIntensity: 0.18,
+        });
+      } else {
+        mat = new THREE.MeshLambertMaterial({ map: tex });
+      }
       this.feltMaterials.set(theme, mat);
     }
     return mat;
   }
 
   public updateHighlightPulse(elapsedSec: number, reducedMotion: boolean): void {
-    const intensity = reducedMotion ? 0.55 : 0.48 + 0.16 * Math.sin(elapsedSec * 5.2);
+    const intensity = reducedMotion ? 0.55 : 0.46 + 0.16 * Math.sin(elapsedSec * 5.2);
     this.highlightFaceMaterials.forEach((mat) => {
       mat.emissiveIntensity = intensity;
     });
     this.sideHighlightMaterial.emissiveIntensity = intensity * 0.85;
   }
 
-  public dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-
+  private disposeTierMaterials(): void {
     this.faceMaterials.forEach((m) => m.dispose());
     this.highlightFaceMaterials.forEach((m) => m.dispose());
     this.backMaterials.forEach((m) => m.dispose());
     this.feltMaterials.forEach((m) => m.dispose());
 
-    this.faceTextures.forEach((t) => t.dispose());
-    this.backTextures.forEach((t) => t.dispose());
-    this.feltTextures.forEach((t) => t.dispose());
-
-    this.feltBumpTex.dispose();
-    this.woodTextures.map.dispose();
-    this.woodTextures.bumpMap.dispose();
-    this.bronzeTex.dispose();
-    this.contactShadowTex.dispose();
-
-    this.sideBoneMaterial.dispose();
-    this.sideHighlightMaterial.dispose();
-    this.blankIvoryMaterial.dispose();
-    this.mahoganyMaterial.dispose();
-    this.bronzeMaterial.dispose();
-    this.contactShadowMaterial.dispose();
+    this.sideBoneMaterial?.dispose();
+    this.sideHighlightMaterial?.dispose();
+    this.sideKanGoldMaterial?.dispose();
+    this.mahoganyMaterial?.dispose();
+    this.bronzeMaterial?.dispose();
 
     this.faceMaterials.clear();
     this.highlightFaceMaterials.clear();
     this.backMaterials.clear();
     this.feltMaterials.clear();
-    this.faceTextures.clear();
-    this.backTextures.clear();
-    this.feltTextures.clear();
     this.fullTileMaterialArrays.clear();
     this.flatFaceMaterialArrays.clear();
     this.backOnlyMaterialArrays.clear();
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    this.disposeTierMaterials();
+
+    this.faceTextures.forEach((t) => t.dispose());
+    this.backTextures.forEach((t) => t.dispose());
+    this.feltTextures.forEach((t) => t.dispose());
+
+    this.feltMaps.bumpMap.dispose();
+    this.feltMaps.roughnessMap.dispose();
+    this.woodTextures.map.dispose();
+    this.woodTextures.bumpMap.dispose();
+    this.bronzeTex.dispose();
+    this.contactShadowTex.dispose();
+    this.kanBadgeTex.dispose();
+    this.tingBadgeTex.dispose();
+
+    this.contactShadowMaterial.dispose();
+    this.kanBadgeMaterial.dispose();
+    this.tingBadgeMaterial.dispose();
+
+    this.faceTextures.clear();
+    this.backTextures.clear();
+    this.feltTextures.clear();
   }
 }

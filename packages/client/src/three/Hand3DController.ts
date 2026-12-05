@@ -1,0 +1,1180 @@
+import * as THREE from 'three';
+import type { TileVM } from '../types/viewModel';
+import { TILE_LENGTH, TILE_THICKNESS, TILE_WIDTH } from './tileGeometry';
+import type { TileTextureCache } from './tileTextures';
+import type { Hand3DDragState } from './types';
+
+// Exact #165/#171 physical hand tile dimensions (world units in foreground handScene)
+const HAND_TILE_W = 0.68;
+const HAND_TILE_H = 1.66;
+const HAND_TILE_D = 0.14;
+const COL_GAP = 0.082;
+const STACK_STEP_Y = 0.58;
+// Strictly > HAND_TILE_D + STACK_STEP_Y * tan(0.10) (~0.20) so bottom tile sits cleanly in front with ZERO Z-fighting!
+const STACK_STEP_Z = 0.25;
+
+const BASE_SX = HAND_TILE_W / TILE_WIDTH;
+const BASE_SY = HAND_TILE_D / TILE_THICKNESS;
+const BASE_SZ = HAND_TILE_H / TILE_LENGTH;
+
+const HAND_CAM_Y = 1.55;
+const HAND_CAM_Z = 13.0;
+const HAND_CAM_FOV = 30;
+const DISCARD_SCREEN_Y_THRESHOLD = 0.56;
+
+const INTERACTIVE_DOM_SELECTOR =
+  'button, a, input, select, textarea, [role="button"], [role="dialog"], .wood-panel, .modal-backdrop, .game-hud-plaque, .game-orb-btn, .game-seal-3d';
+
+interface HandTileSlot {
+  tile: TileVM;
+  colIdx: number;
+  rowIdx: number;
+  colLen: number;
+  isKan: boolean;
+  isTing: boolean;
+  isSelected: boolean;
+  mesh: THREE.Mesh;
+  targetPos: THREE.Vector3;
+  targetRot: THREE.Euler;
+  targetScale: THREE.Vector3;
+  curPos: THREE.Vector3;
+  curRot: THREE.Euler;
+  curScale: THREE.Vector3;
+  initialized: boolean;
+}
+
+interface ActiveDrag {
+  pointerId: number;
+  tile: TileVM;
+  srcColIdx: number;
+  isKan: boolean;
+  startX: number;
+  startY: number;
+  curX: number;
+  curY: number;
+  smoothVx: number;
+  dragging: boolean;
+  overDiscardZone: boolean;
+  targetCol: number | null;
+  insertIdx: number | null;
+}
+
+interface Hand3DControllerOptions {
+  container: HTMLElement;
+  flatFaceGeometry: THREE.BufferGeometry;
+  textures: TileTextureCache;
+  envMap: THREE.Texture | null;
+  reducedMotion: boolean;
+  onSelectTile?: (tileId: number | null) => void;
+  onDiscard?: (tileId: number) => void;
+  onMoveTileToColumn?: (tileId: number, targetCol: number) => void;
+  onSplitTileToNewColumn?: (tileId: number, insertIdx: number) => void;
+  onDragStateChange?: (drag: Hand3DDragState) => void;
+}
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const x = Math.max(0, Math.min(1, t)) - 1;
+  return 1 + c3 * x * x * x + c1 * x * x;
+}
+
+/**
+ * Phase 2 True 3D Raycaster Interactive Hand & Physical 3D Drag-Arrange Controller.
+ * Renders in an independent foreground pass (`handScene` + `handCamera`, depth cleared)
+ * sharing the exact same PMREM IBL & warm tea-house lights as the 3D tabletop.
+ */
+export class Hand3DController {
+  private readonly container: HTMLElement;
+  private readonly flatFaceGeometry: THREE.BufferGeometry;
+  private readonly textures: TileTextureCache;
+
+  public readonly scene: THREE.Scene;
+  public readonly camera: THREE.PerspectiveCamera;
+
+  private readonly onSelectTile?: (tileId: number | null) => void;
+  private readonly onDiscard?: (tileId: number) => void;
+  private readonly onMoveTileToColumn?: (tileId: number, targetCol: number) => void;
+  private readonly onSplitTileToNewColumn?: (tileId: number, insertIdx: number) => void;
+  private readonly onDragStateChange?: (drag: Hand3DDragState) => void;
+
+  private readonly tileGroup = new THREE.Group();
+  private readonly badgeGroup = new THREE.Group();
+  private readonly helperGroup = new THREE.Group();
+
+  private readonly ownedGeometries: THREE.BufferGeometry[] = [];
+  private readonly ownedMaterials: THREE.Material[] = [];
+
+  private readonly tileSlots = new Map<number, HandTileSlot>();
+  private readonly freeMeshPool: THREE.Mesh[] = [];
+  private readonly kanPlinthPool: THREE.Mesh[] = [];
+  private readonly badgePool: THREE.Mesh[] = [];
+
+  private insertPillarMesh!: THREE.Mesh;
+  private insertPillarMat!: THREE.MeshBasicMaterial;
+  private discardGuideMesh!: THREE.Mesh;
+  private discardGuideMat!: THREE.MeshBasicMaterial;
+  private dragShadowMesh!: THREE.Mesh;
+  private dragShadowMat!: THREE.MeshBasicMaterial;
+  private selectionFrameMesh!: THREE.Mesh;
+  private selectionFrameMat!: THREE.MeshBasicMaterial;
+  private selectionAuraMesh!: THREE.Mesh;
+  private selectionAuraMat!: THREE.MeshBasicMaterial;
+
+  private kanPlinthGeom!: THREE.BoxGeometry;
+  private kanPlinthMat!: THREE.MeshStandardMaterial;
+  private badgeGeom!: THREE.PlaneGeometry;
+
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.58);
+  private readonly tempVec2 = new THREE.Vector2();
+  private readonly tempVec3 = new THREE.Vector3();
+
+  // State inputs
+  private enabled = false;
+  private reducedMotion: boolean;
+  private columns: TileVM[][] = [];
+  private selectedTileId: number | null = null;
+  private canDiscard = false;
+  private discardableSet: Set<number> | null = null;
+  private tingIdSet = new Set<number>();
+  private kanKindSet = new Set<number>();
+  private lastSortWaveSeq = 0;
+
+  // Layout metrics
+  private viewportW = 844;
+  private viewportH = 390;
+  private aspect = 844 / 390;
+  private layoutScale = 1.0;
+  private colCenterXs: number[] = [];
+  private colWorldW = HAND_TILE_W;
+  private bottomBaseY = -1.80;
+
+  // Animation & interaction state
+  private activeDrag: ActiveDrag | null = null;
+  private lastTapInfo: { tileId: number; timeMs: number } | null = null;
+  private waveElapsed = -1;
+  private dropSpringMap = new Map<number, number>();
+  private lastDiscardLaunch: { tileId: number; ndcX: number; ndcY: number; atMs: number } | null = null;
+  private elapsedSec = 0;
+  private disposed = false;
+
+  // Bound event listeners
+  private readonly boundPointerDown = (e: PointerEvent) => this.handlePointerDown(e);
+  private readonly boundPointerMove = (e: PointerEvent) => this.handlePointerMove(e);
+  private readonly boundPointerUp = (e: PointerEvent) => this.handlePointerUp(e);
+
+  constructor(opts: Hand3DControllerOptions) {
+    this.container = opts.container;
+    this.flatFaceGeometry = opts.flatFaceGeometry;
+    this.textures = opts.textures;
+    this.reducedMotion = opts.reducedMotion;
+    this.onSelectTile = opts.onSelectTile;
+    this.onDiscard = opts.onDiscard;
+    this.onMoveTileToColumn = opts.onMoveTileToColumn;
+    this.onSplitTileToNewColumn = opts.onSplitTileToNewColumn;
+    this.onDragStateChange = opts.onDragStateChange;
+
+    this.scene = new THREE.Scene();
+    this.scene.environment = opts.envMap;
+
+    this.viewportW = Math.max(1, this.container.clientWidth || window.innerWidth || 844);
+    this.viewportH = Math.max(1, this.container.clientHeight || window.innerHeight || 390);
+    this.aspect = this.viewportW / this.viewportH;
+
+    this.camera = new THREE.PerspectiveCamera(HAND_CAM_FOV, this.aspect, 0.5, 40);
+    this.camera.position.set(0, HAND_CAM_Y, HAND_CAM_Z);
+    this.camera.lookAt(0, HAND_CAM_Y, 0);
+
+    this.buildLights();
+    this.buildHelpers();
+
+    this.scene.add(this.helperGroup);
+    this.scene.add(this.tileGroup);
+    this.scene.add(this.badgeGroup);
+
+    window.addEventListener('pointerdown', this.boundPointerDown, { passive: false });
+    window.addEventListener('pointermove', this.boundPointerMove, { passive: true });
+    window.addEventListener('pointerup', this.boundPointerUp);
+    window.addEventListener('pointercancel', this.boundPointerUp);
+  }
+
+  private buildLights(): void {
+    const hemi = new THREE.HemisphereLight(0xfff6e3, 0x261209, 0.85);
+    this.scene.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xffefd2, 1.25);
+    key.position.set(2.4, 8.5, 9.5);
+    this.scene.add(key);
+
+    const rim = new THREE.DirectionalLight(0xffcf7a, 0.42);
+    rim.position.set(-5.0, 3.0, 5.5);
+    this.scene.add(rim);
+  }
+
+  private buildHelpers(): void {
+    // Protected Kan warm gold plinth bar
+    this.kanPlinthGeom = new THREE.BoxGeometry(1, 0.08, 0.24);
+    this.kanPlinthMat = new THREE.MeshStandardMaterial({
+      color: 0xf5cb5c,
+      emissive: 0x7c5008,
+      emissiveIntensity: 0.48,
+      roughness: 0.30,
+      metalness: 0.55,
+    });
+    this.ownedGeometries.push(this.kanPlinthGeom);
+    this.ownedMaterials.push(this.kanPlinthMat);
+
+    // Floating 3D seal badge plane ('坎' / '听')
+    this.badgeGeom = new THREE.PlaneGeometry(0.24, 0.24);
+    this.ownedGeometries.push(this.badgeGeom);
+
+    // 3D Vertical Golden Insert Pillar (shown when dragging between columns)
+    const pillarGeom = new THREE.BoxGeometry(0.055, 2.25, 0.055);
+    this.insertPillarMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(pillarGeom);
+    this.ownedMaterials.push(this.insertPillarMat);
+    this.insertPillarMesh = new THREE.Mesh(pillarGeom, this.insertPillarMat);
+    this.insertPillarMesh.visible = false;
+    this.helperGroup.add(this.insertPillarMesh);
+
+    // 3D Horizontal Golden Discard Guide Line (appears while dragging a playable tile)
+    const guideGeom = new THREE.PlaneGeometry(9.0, 0.036);
+    this.discardGuideMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(guideGeom);
+    this.ownedMaterials.push(this.discardGuideMat);
+    this.discardGuideMesh = new THREE.Mesh(guideGeom, this.discardGuideMat);
+    this.discardGuideMesh.visible = false;
+    this.helperGroup.add(this.discardGuideMesh);
+
+    // Dynamic Soft Drop Shadow tracking dragged tile
+    const shadowGeom = new THREE.PlaneGeometry(HAND_TILE_W * 1.35, HAND_TILE_H * 1.2);
+    this.dragShadowMat = new THREE.MeshBasicMaterial({
+      map: this.textures.contactShadowMaterial.map,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(shadowGeom);
+    this.ownedMaterials.push(this.dragShadowMat);
+    this.dragShadowMesh = new THREE.Mesh(shadowGeom, this.dragShadowMat);
+    this.dragShadowMesh.visible = false;
+    this.helperGroup.add(this.dragShadowMesh);
+
+    // Unmistakable 3D Luminous Imperial-Gold Selection Frame + Soft Glow Aura (P0-3)
+    const fw = HAND_TILE_W + 0.10;
+    const fh = HAND_TILE_H + 0.10;
+    const iw = HAND_TILE_W - 0.015;
+    const ih = HAND_TILE_H - 0.015;
+    const frameShape = new THREE.Shape();
+    frameShape.moveTo(-fw / 2, -fh / 2);
+    frameShape.lineTo(fw / 2, -fh / 2);
+    frameShape.lineTo(fw / 2, fh / 2);
+    frameShape.lineTo(-fw / 2, fh / 2);
+    frameShape.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-iw / 2, -ih / 2);
+    hole.lineTo(iw / 2, -ih / 2);
+    hole.lineTo(iw / 2, ih / 2);
+    hole.lineTo(-iw / 2, ih / 2);
+    hole.closePath();
+    frameShape.holes.push(hole);
+
+    const selFrameGeom = new THREE.ShapeGeometry(frameShape);
+    this.selectionFrameMat = new THREE.MeshBasicMaterial({
+      color: 0xffe85c,
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(selFrameGeom);
+    this.ownedMaterials.push(this.selectionFrameMat);
+    this.selectionFrameMesh = new THREE.Mesh(selFrameGeom, this.selectionFrameMat);
+    this.selectionFrameMesh.rotation.order = 'YXZ';
+    this.selectionFrameMesh.visible = false;
+    this.badgeGroup.add(this.selectionFrameMesh);
+
+    const selAuraGeom = new THREE.PlaneGeometry(HAND_TILE_W + 0.28, HAND_TILE_H + 0.28);
+    this.selectionAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xffd54f,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(selAuraGeom);
+    this.ownedMaterials.push(this.selectionAuraMat);
+    this.selectionAuraMesh = new THREE.Mesh(selAuraGeom, this.selectionAuraMat);
+    this.selectionAuraMesh.rotation.order = 'YXZ';
+    this.selectionAuraMesh.visible = false;
+    this.helperGroup.add(this.selectionAuraMesh);
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.cancelDrag();
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled && !this.disposed;
+  }
+
+  public getActiveCount(): number {
+    return this.enabled ? this.tileSlots.size : 0;
+  }
+
+  public setEnvMap(envMap: THREE.Texture | null): void {
+    this.scene.environment = envMap;
+  }
+
+  public setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+  }
+
+  public resize(width: number, height: number): void {
+    this.viewportW = Math.max(1, width);
+    this.viewportH = Math.max(1, height);
+    this.aspect = this.viewportW / this.viewportH;
+    this.camera.aspect = this.aspect;
+    this.camera.updateProjectionMatrix();
+    this.recomputeTargets();
+  }
+
+  /** Re-applies updated quality-tier materials to all active 3D hand tiles */
+  public refreshMaterials(): void {
+    this.tileSlots.forEach((slot) => {
+      this.applySlotMaterial(slot);
+    });
+  }
+
+  /** Consumes exact screen NDC of a just-discarded 3D hand tile for zero-jump table throw */
+  public consumeDiscardLaunchNdc(tileId: number): { ndcX: number; ndcY: number } | null {
+    if (!this.lastDiscardLaunch) return null;
+    const age = performance.now() - this.lastDiscardLaunch.atMs;
+    if (age > 1200) {
+      this.lastDiscardLaunch = null;
+      return null;
+    }
+    if (this.lastDiscardLaunch.tileId === tileId || age < 600) {
+      const res = { ndcX: this.lastDiscardLaunch.ndcX, ndcY: this.lastDiscardLaunch.ndcY };
+      this.lastDiscardLaunch = null;
+      return res;
+    }
+    return null;
+  }
+
+  public syncHand(params: {
+    columns: TileVM[][];
+    selectedTileId: number | null;
+    canDiscard: boolean;
+    discardableTileIds?: number[] | null;
+    discardTingIds?: number[];
+    protectedKanKinds?: number[];
+    sortWaveSeq?: number;
+  }): void {
+    const prevCount = this.tileSlots.size;
+    this.columns = params.columns || [];
+    this.selectedTileId = params.selectedTileId;
+    this.canDiscard = params.canDiscard;
+    this.discardableSet =
+      params.discardableTileIds && params.discardableTileIds.length > 0
+        ? new Set(params.discardableTileIds)
+        : null;
+    this.tingIdSet = new Set(params.discardTingIds || []);
+    this.kanKindSet = new Set(params.protectedKanKinds || []);
+
+    const nextIds = new Set<number>();
+    for (const col of this.columns) {
+      for (const t of col) nextIds.add(t.id);
+    }
+
+    // Recycle removed tiles back into mesh pool
+    for (const [id, slot] of Array.from(this.tileSlots.entries())) {
+      if (!nextIds.has(id)) {
+        slot.mesh.visible = false;
+        this.freeMeshPool.push(slot.mesh);
+        this.tileSlots.delete(id);
+      }
+    }
+
+    // Create or update slots for every tile in columns
+    for (let colIdx = 0; colIdx < this.columns.length; colIdx++) {
+      const col = this.columns[colIdx];
+      for (let rowIdx = 0; rowIdx < col.length; rowIdx++) {
+        const tile = col[rowIdx];
+        const tileKind = (tile.isBig ? 10 : 0) + tile.value;
+        const isKan = this.kanKindSet.has(tileKind);
+        const isTing = this.canDiscard && !isKan && this.tingIdSet.has(tile.id);
+        const isSelected = this.selectedTileId === tile.id;
+
+        let slot = this.tileSlots.get(tile.id);
+        if (!slot) {
+          const mesh = this.acquireMesh();
+          mesh.visible = true;
+          slot = {
+            tile,
+            colIdx,
+            rowIdx,
+            colLen: col.length,
+            isKan,
+            isTing,
+            isSelected,
+            mesh,
+            targetPos: new THREE.Vector3(),
+            targetRot: new THREE.Euler(0, 0, 0, 'YXZ'),
+            targetScale: new THREE.Vector3(1, 1, 1),
+            curPos: new THREE.Vector3(),
+            curRot: new THREE.Euler(0, 0, 0, 'YXZ'),
+            curScale: new THREE.Vector3(1, 1, 1),
+            initialized: false,
+          };
+          this.tileSlots.set(tile.id, slot);
+        } else {
+          slot.tile = tile;
+          slot.colIdx = colIdx;
+          slot.rowIdx = rowIdx;
+          slot.colLen = col.length;
+          slot.isKan = isKan;
+          slot.isTing = isTing;
+          slot.isSelected = isSelected;
+          slot.mesh.visible = true;
+        }
+
+        slot.mesh.userData = {
+          tileId: tile.id,
+          colIdx,
+          rowIdx,
+          isKan,
+          tileKind,
+        };
+        this.applySlotMaterial(slot);
+      }
+    }
+
+    // Trigger 3D wave animation on fresh deal (0 -> N) or explicit sortWaveSeq increment
+    const seq = params.sortWaveSeq ?? 0;
+    const isFreshDeal = prevCount === 0 && this.tileSlots.size > 0;
+    if ((isFreshDeal || (seq > 0 && seq !== this.lastSortWaveSeq)) && !this.reducedMotion) {
+      this.waveElapsed = 0;
+    }
+    this.lastSortWaveSeq = seq;
+
+    this.recomputeTargets();
+  }
+
+  private acquireMesh(): THREE.Mesh {
+    const reused = this.freeMeshPool.pop();
+    if (reused) return reused;
+    const mesh = new THREE.Mesh(
+      this.flatFaceGeometry,
+      this.textures.getFlatFaceMaterials(1, false, false),
+    );
+    mesh.rotation.order = 'YXZ';
+    this.tileGroup.add(mesh);
+    return mesh;
+  }
+
+  private applySlotMaterial(slot: HandTileSlot): void {
+    const isMergeTargetCol =
+      Boolean(this.activeDrag?.dragging) && this.activeDrag?.targetCol === slot.colIdx;
+    const highlight = slot.isSelected || isMergeTargetCol;
+    slot.mesh.material = this.textures.getFlatFaceMaterials(
+      slot.tile.value,
+      slot.tile.isBig,
+      highlight,
+      slot.isKan && !highlight,
+    );
+  }
+
+  private canPlayTile(tileId: number): boolean {
+    if (!this.canDiscard) return false;
+    if (this.discardableSet && !this.discardableSet.has(tileId)) return false;
+    const slot = this.tileSlots.get(tileId);
+    if (slot?.isKan && this.discardableSet === null) {
+      // Allow server/game rule check if discardableSet wasn't explicitly passed
+      return true;
+    }
+    return true;
+  }
+
+  private recomputeTargets(): void {
+    const colCount = this.columns.length;
+    if (colCount === 0) {
+      this.colCenterXs = [];
+      for (const p of this.kanPlinthPool) p.visible = false;
+      for (const b of this.badgePool) b.visible = false;
+      return;
+    }
+
+    let maxColLen = 1;
+    for (const c of this.columns) {
+      if (c.length > maxColLen) maxColLen = c.length;
+    }
+
+    const halfH = HAND_CAM_Z * Math.tan(THREE.MathUtils.degToRad(HAND_CAM_FOV / 2));
+    const halfW = halfH * this.aspect;
+
+    // Landscape safe zone: screenX in [20%, 80%] (100% clear of bottom-left avatar & right-thumb seals!)
+    // Portrait safe zone: screenX in [4%, 96%]
+    const safeSpanRatio = this.aspect < 1.0 ? 0.92 : 0.60;
+    const maxWorldW = halfW * 2 * safeSpanRatio;
+    const rawW = colCount * HAND_TILE_W + Math.max(0, colCount - 1) * COL_GAP;
+    const scaleW = rawW > 0 ? maxWorldW / rawW : 1;
+
+    // Vertical safe band (#171 P0-1):
+    // - Bottom bevel anchored cleanly at screenY ~96.5% (~10-14px breathing margin, ZERO bottom cropping!)
+    // - 3-tile stack top stops cleanly around screenY ~62%, 4-tile stack around screenY ~56% (zero overlap with center notice/deck!)
+    const bottomY = HAND_CAM_Y - halfH * 0.922;
+    const maxTopScreenY = maxColLen >= 4 ? 0.56 : 0.62;
+    const maxTopY = HAND_CAM_Y + (1 - 2 * maxTopScreenY) * halfH;
+    const maxWorldH = Math.max(1.6, maxTopY - bottomY);
+    const rawH = HAND_TILE_H + Math.max(0, maxColLen - 1) * STACK_STEP_Y;
+    const scaleH = rawH > 0 ? maxWorldH / rawH : 1;
+
+    const s = Math.min(0.78, scaleW, scaleH);
+    this.layoutScale = s;
+    this.bottomBaseY = bottomY;
+
+    const tileW = HAND_TILE_W * s;
+    const tileH = HAND_TILE_H * s;
+    const gap = COL_GAP * s;
+    const pitch = tileW + gap;
+    const totalW = colCount * tileW + Math.max(0, colCount - 1) * gap;
+    const startX = -totalW / 2 + tileW / 2;
+
+    this.colWorldW = tileW;
+    this.colCenterXs = [];
+    for (let c = 0; c < colCount; c++) {
+      this.colCenterXs.push(startX + c * pitch);
+    }
+
+    // Reposition horizontal golden discard guide at screenY = 56%
+    const discardLineY = HAND_CAM_Y + (1 - 2 * DISCARD_SCREEN_Y_THRESHOLD) * halfH;
+    this.discardGuideMesh.position.set(0, discardLineY, 0.3);
+    this.discardGuideMesh.scale.set(Math.max(0.6, (halfW * 1.15) / 9.0), 1, 1);
+
+    let usedPlinths = 0;
+    let usedBadges = 0;
+
+    for (let colIdx = 0; colIdx < colCount; colIdx++) {
+      const col = this.columns[colIdx];
+      const centerOffset = colIdx - (colCount - 1) / 2;
+      const arcRotY = this.reducedMotion
+        ? 0
+        : THREE.MathUtils.clamp(-centerOffset * 0.022, -0.11, 0.11);
+      const arcDropY = this.reducedMotion ? 0 : -Math.abs(centerOffset) * 0.016 * s;
+
+      // Spring parting offset when dragging over a column gap or merge target
+      let dragPartOffsetX = 0;
+      if (this.activeDrag?.dragging && !this.activeDrag.overDiscardZone) {
+        if (this.activeDrag.insertIdx !== null) {
+          dragPartOffsetX = colIdx < this.activeDrag.insertIdx ? -0.14 * s : 0.14 * s;
+        } else if (this.activeDrag.targetCol !== null && colIdx !== this.activeDrag.targetCol) {
+          if (colIdx === this.activeDrag.targetCol - 1) dragPartOffsetX = -0.10 * s;
+          if (colIdx === this.activeDrag.targetCol + 1) dragPartOffsetX = 0.10 * s;
+        }
+      }
+
+      const colX = this.colCenterXs[colIdx] + dragPartOffsetX;
+      let colHasKan = false;
+
+      for (let rowIdx = 0; rowIdx < col.length; rowIdx++) {
+        const tile = col[rowIdx];
+        const slot = this.tileSlots.get(tile.id);
+        if (!slot) continue;
+
+        if (slot.isKan) colHasKan = true;
+
+        // Authentic Hunan Zipai stacking (#171 P0-1):
+        // rowIdx=col.length-1 (fromBottomIdx=0) is BOTTOM & CLOSEST to camera (z=0, 100% unoccluded).
+        // Each upper tile rises by STACK_STEP_Y and steps cleanly BACKWARD by STACK_STEP_Z >= depth + 0.08 (ZERO Z-fighting!).
+        const fromBottomIdx = col.length - 1 - rowIdx;
+        const baseX = colX;
+        const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
+        const baseZ = -fromBottomIdx * STACK_STEP_Z * s;
+
+        const selY = slot.isSelected ? 0.26 * s : 0;
+        // Selected tile always pops cleanly forward to z = 0.32 (strictly in front of entire column, zero collision!)
+        const targetZ = slot.isSelected ? 0.32 : baseZ;
+        const selScale = slot.isSelected ? 1.05 : 1.0;
+        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.04 : 0.10);
+
+        slot.targetPos.set(baseX, baseY + selY, targetZ);
+        slot.targetRot.set(baseRotX, arcRotY, 0, 'YXZ');
+        slot.targetScale.set(
+          BASE_SX * s * selScale,
+          BASE_SY * s * selScale,
+          BASE_SZ * s * selScale,
+        );
+
+        if (!slot.initialized) {
+          slot.initialized = true;
+          slot.curPos.copy(slot.targetPos);
+          slot.curRot.copy(slot.targetRot);
+          slot.curScale.copy(slot.targetScale);
+          slot.mesh.position.copy(slot.curPos);
+          slot.mesh.rotation.copy(slot.curRot);
+          slot.mesh.scale.copy(slot.curScale);
+        }
+
+        // Floating 3D Badge ('坎' on top card of Kan column, or '听' on Ting-capable tile)
+        const showKanBadge = slot.isKan && rowIdx === 0;
+        const showTingBadge = !showKanBadge && slot.isTing;
+        if (showKanBadge || showTingBadge) {
+          const badge = this.acquireBadge(usedBadges++);
+          badge.material = showKanBadge
+            ? this.textures.kanBadgeMaterial
+            : this.textures.tingBadgeMaterial;
+          badge.position.set(
+            slot.targetPos.x + tileW * 0.36,
+            slot.targetPos.y + tileH * 0.42,
+            slot.targetPos.z + HAND_TILE_D * s * 0.58 + 0.04,
+          );
+          badge.scale.setScalar(s);
+          badge.userData = { tileId: tile.id, isTing: showTingBadge, baseY: badge.position.y };
+          badge.visible = true;
+        }
+      }
+
+      // Warm golden pedestal plinth under protected Kan columns
+      if (colHasKan) {
+        const plinth = this.acquireKanPlinth(usedPlinths++);
+        plinth.scale.set(tileW * 1.06, s, s);
+        plinth.position.set(colX, bottomY - 0.02 * s + arcDropY, (col.length - 1) * 0.03);
+        plinth.rotation.set(0, arcRotY, 0);
+        plinth.visible = true;
+      }
+    }
+
+    for (let i = usedPlinths; i < this.kanPlinthPool.length; i++) {
+      this.kanPlinthPool[i].visible = false;
+    }
+    for (let i = usedBadges; i < this.badgePool.length; i++) {
+      this.badgePool[i].visible = false;
+    }
+  }
+
+  private acquireKanPlinth(idx: number): THREE.Mesh {
+    while (this.kanPlinthPool.length <= idx) {
+      const m = new THREE.Mesh(this.kanPlinthGeom, this.kanPlinthMat);
+      m.visible = false;
+      this.helperGroup.add(m);
+      this.kanPlinthPool.push(m);
+    }
+    return this.kanPlinthPool[idx];
+  }
+
+  private acquireBadge(idx: number): THREE.Mesh {
+    while (this.badgePool.length <= idx) {
+      const m = new THREE.Mesh(this.badgeGeom, this.textures.tingBadgeMaterial);
+      m.visible = false;
+      this.badgeGroup.add(m);
+      this.badgePool.push(m);
+    }
+    return this.badgePool[idx];
+  }
+
+  // ===== Raycaster Pointer Picking & Physical 3D Dragging =====
+
+  private clientToNdc(clientX: number, clientY: number): { ndcX: number; ndcY: number; inside: boolean; screenYRatio: number } {
+    const rect = this.container.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    const rx = (clientX - rect.left) / w;
+    const ry = (clientY - rect.top) / h;
+    return {
+      ndcX: rx * 2 - 1,
+      ndcY: -(ry * 2 - 1),
+      inside: rx >= 0 && rx <= 1 && ry >= 0 && ry <= 1,
+      screenYRatio: ry,
+    };
+  }
+
+  private isBlockedByOverlayUI(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest(INTERACTIVE_DOM_SELECTOR));
+  }
+
+  private handlePointerDown(e: PointerEvent): void {
+    if (!this.enabled || this.disposed || this.tileSlots.size === 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (this.isBlockedByOverlayUI(e.target)) return;
+
+    const { ndcX, ndcY, inside } = this.clientToNdc(e.clientX, e.clientY);
+    if (!inside) return;
+
+    this.tempVec2.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.tempVec2, this.camera);
+
+    const activeMeshes: THREE.Mesh[] = [];
+    this.tileSlots.forEach((slot) => {
+      if (slot.mesh.visible) activeMeshes.push(slot.mesh);
+    });
+    if (activeMeshes.length === 0) return;
+
+    const hits = this.raycaster.intersectObjects(activeMeshes, false);
+    if (hits.length === 0) {
+      // Tapping empty felt outside hand tiles cleanly clears selection
+      if (this.selectedTileId !== null) {
+        this.onSelectTile?.(null);
+      }
+      return;
+    }
+
+    const hitMesh = hits[0].object as THREE.Mesh;
+    const tileId = hitMesh.userData?.tileId as number | undefined;
+    if (tileId === undefined) return;
+    const slot = this.tileSlots.get(tileId);
+    if (!slot) return;
+
+    if (e.cancelable) e.preventDefault();
+
+    this.activeDrag = {
+      pointerId: e.pointerId,
+      tile: slot.tile,
+      srcColIdx: slot.colIdx,
+      isKan: slot.isKan,
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      smoothVx: 0,
+      dragging: false,
+      overDiscardZone: false,
+      targetCol: null,
+      insertIdx: null,
+    };
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    const drag = this.activeDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const stepVx = e.clientX - drag.curX;
+    drag.smoothVx = THREE.MathUtils.clamp(drag.smoothVx * 0.62 + stepVx * 0.38, -28, 28);
+    drag.curX = e.clientX;
+    drag.curY = e.clientY;
+
+    const wasDragging = drag.dragging;
+    if (!drag.dragging && Math.hypot(dx, dy) >= 10) {
+      drag.dragging = true;
+    }
+    if (!drag.dragging) return;
+
+    const { ndcX, ndcY, screenYRatio } = this.clientToNdc(e.clientX, e.clientY);
+    const playable = this.canPlayTile(drag.tile.id);
+
+    const prevOverDiscard = drag.overDiscardZone;
+    const prevTargetCol = drag.targetCol;
+    const prevInsertIdx = drag.insertIdx;
+
+    if (playable && screenYRatio < DISCARD_SCREEN_Y_THRESHOLD) {
+      drag.overDiscardZone = true;
+      drag.targetCol = null;
+      drag.insertIdx = null;
+    } else {
+      drag.overDiscardZone = false;
+      // Compute world X on drag plane to determine merge targetCol vs insertIdx
+      this.tempVec2.set(ndcX, ndcY);
+      this.raycaster.setFromCamera(this.tempVec2, this.camera);
+      this.raycaster.ray.intersectPlane(this.dragPlane, this.tempVec3);
+      const worldX = this.tempVec3.x;
+      this.resolveColumnDropTarget(worldX, drag);
+    }
+
+    if (
+      !wasDragging ||
+      prevOverDiscard !== drag.overDiscardZone ||
+      prevTargetCol !== drag.targetCol ||
+      prevInsertIdx !== drag.insertIdx
+    ) {
+      this.recomputeTargets();
+      this.refreshMaterials();
+      this.onDragStateChange?.({
+        dragging: true,
+        tileId: drag.tile.id,
+        overDiscardZone: drag.overDiscardZone,
+        targetCol: drag.targetCol,
+        insertIdx: drag.insertIdx,
+      });
+    }
+  }
+
+  private resolveColumnDropTarget(worldX: number, drag: ActiveDrag): void {
+    const colCount = this.colCenterXs.length;
+    if (colCount === 0) {
+      drag.targetCol = null;
+      drag.insertIdx = null;
+      return;
+    }
+
+    const halfCol = this.colWorldW * 0.5;
+    const mergeHalf = halfCol * 0.62;
+
+    if (worldX < this.colCenterXs[0] - halfCol) {
+      drag.targetCol = null;
+      drag.insertIdx = 0;
+      return;
+    }
+    if (worldX > this.colCenterXs[colCount - 1] + halfCol) {
+      drag.targetCol = null;
+      drag.insertIdx = colCount;
+      return;
+    }
+
+    for (let i = 0; i < colCount; i++) {
+      const cx = this.colCenterXs[i];
+      if (Math.abs(worldX - cx) <= mergeHalf) {
+        if (i !== drag.srcColIdx) {
+          drag.targetCol = i;
+          drag.insertIdx = null;
+        } else {
+          drag.targetCol = null;
+          drag.insertIdx = null;
+        }
+        return;
+      }
+      if (worldX < cx - mergeHalf) {
+        drag.targetCol = null;
+        drag.insertIdx = i;
+        return;
+      }
+    }
+
+    drag.targetCol = null;
+    drag.insertIdx = colCount;
+  }
+
+  private handlePointerUp(e: PointerEvent): void {
+    const drag = this.activeDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    this.activeDrag = null;
+
+    const { ndcX, ndcY } = this.clientToNdc(e.clientX, e.clientY);
+
+    if (!drag.dragging) {
+      // Tap or double-tap
+      const now = performance.now();
+      const isDoubleTap =
+        this.lastTapInfo !== null &&
+        this.lastTapInfo.tileId === drag.tile.id &&
+        now - this.lastTapInfo.timeMs <= 340;
+      this.lastTapInfo = { tileId: drag.tile.id, timeMs: now };
+
+      if (this.selectedTileId === drag.tile.id || isDoubleTap) {
+        if (this.canPlayTile(drag.tile.id)) {
+          this.lastDiscardLaunch = { tileId: drag.tile.id, ndcX, ndcY, atMs: now };
+          this.onDiscard?.(drag.tile.id);
+          this.onSelectTile?.(null);
+        } else {
+          this.onSelectTile?.(null);
+        }
+      } else {
+        this.onSelectTile?.(drag.tile.id);
+      }
+      return;
+    }
+
+    // Finish 3D Drag Operation
+    this.insertPillarMesh.visible = false;
+    this.discardGuideMesh.visible = false;
+    this.dragShadowMesh.visible = false;
+    this.onDragStateChange?.({
+      dragging: false,
+      tileId: null,
+      overDiscardZone: false,
+      targetCol: null,
+      insertIdx: null,
+    });
+
+    if (drag.overDiscardZone && this.canPlayTile(drag.tile.id)) {
+      this.lastDiscardLaunch = {
+        tileId: drag.tile.id,
+        ndcX,
+        ndcY,
+        atMs: performance.now(),
+      };
+      this.onDiscard?.(drag.tile.id);
+      this.onSelectTile?.(null);
+    } else if (drag.targetCol !== null) {
+      this.triggerDropSpring(drag.tile.id, drag.isKan ? drag.srcColIdx : -1);
+      this.onMoveTileToColumn?.(drag.tile.id, drag.targetCol);
+      this.onSelectTile?.(drag.tile.id);
+    } else if (drag.insertIdx !== null) {
+      this.triggerDropSpring(drag.tile.id, drag.isKan ? drag.srcColIdx : -1);
+      this.onSplitTileToNewColumn?.(drag.tile.id, drag.insertIdx);
+      this.onSelectTile?.(drag.tile.id);
+    }
+
+    this.recomputeTargets();
+    this.refreshMaterials();
+  }
+
+  private triggerDropSpring(tileId: number, kanColIdx: number): void {
+    if (this.reducedMotion) return;
+    if (kanColIdx >= 0 && this.columns[kanColIdx]) {
+      for (const t of this.columns[kanColIdx]) {
+        this.dropSpringMap.set(t.id, 0);
+      }
+    } else {
+      this.dropSpringMap.set(tileId, 0);
+    }
+  }
+
+  private cancelDrag(): void {
+    if (!this.activeDrag) return;
+    const wasDragging = this.activeDrag.dragging;
+    this.activeDrag = null;
+    this.insertPillarMesh.visible = false;
+    this.discardGuideMesh.visible = false;
+    this.dragShadowMesh.visible = false;
+    if (wasDragging) {
+      this.onDragStateChange?.({
+        dragging: false,
+        tileId: null,
+        overDiscardZone: false,
+        targetCol: null,
+        insertIdx: null,
+      });
+    }
+  }
+
+  // ===== 60fps Frame Update =====
+
+  public update(dt: number): void {
+    if (!this.enabled || this.disposed) return;
+    this.elapsedSec += dt;
+
+    // Advance 3D deal / sort cascade wave
+    if (this.waveElapsed >= 0) {
+      this.waveElapsed += dt;
+      if (this.waveElapsed > 0.85) {
+        this.waveElapsed = -1;
+      }
+    }
+
+    // Advance per-tile spring drop animations
+    if (this.dropSpringMap.size > 0) {
+      for (const [id, age] of Array.from(this.dropSpringMap.entries())) {
+        const nextAge = age + dt;
+        if (nextAge >= 0.28) this.dropSpringMap.delete(id);
+        else this.dropSpringMap.set(id, nextAge);
+      }
+    }
+
+    const drag = this.activeDrag;
+    const isDragging = Boolean(drag?.dragging);
+    let dragWorldPos: THREE.Vector3 | null = null;
+
+    if (isDragging && drag) {
+      const { ndcX, ndcY } = this.clientToNdc(drag.curX, drag.curY);
+      this.tempVec2.set(ndcX, ndcY);
+      this.raycaster.setFromCamera(this.tempVec2, this.camera);
+      this.raycaster.ray.intersectPlane(this.dragPlane, this.tempVec3);
+      dragWorldPos = this.tempVec3.clone();
+
+      // Update 3D vertical golden insert light pillar
+      if (!drag.overDiscardZone && drag.insertIdx !== null && this.colCenterXs.length > 0) {
+        const idx = drag.insertIdx;
+        const halfCol = this.colWorldW * 0.5;
+        let px = 0;
+        if (idx <= 0) {
+          px = this.colCenterXs[0] - halfCol - COL_GAP * this.layoutScale * 0.6;
+        } else if (idx >= this.colCenterXs.length) {
+          px = this.colCenterXs[this.colCenterXs.length - 1] + halfCol + COL_GAP * this.layoutScale * 0.6;
+        } else {
+          px = (this.colCenterXs[idx - 1] + this.colCenterXs[idx]) * 0.5;
+        }
+        this.insertPillarMesh.position.set(px, this.bottomBaseY + 1.1 * this.layoutScale, 0.22);
+        this.insertPillarMesh.scale.set(1, this.layoutScale, 1);
+        this.insertPillarMat.opacity = 0.72 + 0.22 * Math.sin(this.elapsedSec * 9);
+        this.insertPillarMesh.visible = true;
+      } else {
+        this.insertPillarMesh.visible = false;
+      }
+
+      // Update horizontal golden discard guide line
+      if (this.canPlayTile(drag.tile.id)) {
+        this.discardGuideMesh.visible = true;
+        this.discardGuideMat.opacity = drag.overDiscardZone
+          ? 0.85
+          : 0.34 + 0.12 * Math.sin(this.elapsedSec * 6);
+      } else {
+        this.discardGuideMesh.visible = false;
+      }
+
+      // Dynamic drop shadow following lifted dragged tile
+      this.dragShadowMesh.visible = true;
+      this.dragShadowMesh.position.set(dragWorldPos.x + 0.08, dragWorldPos.y - 0.14, -0.18);
+      this.dragShadowMesh.scale.setScalar(this.layoutScale * 0.94);
+    } else {
+      this.insertPillarMesh.visible = false;
+      this.discardGuideMesh.visible = false;
+      this.dragShadowMesh.visible = false;
+    }
+
+    const lerpFactor = this.reducedMotion ? 1 : Math.min(1, dt * 18);
+
+    // Update every 3D hand tile transform
+    this.tileSlots.forEach((slot) => {
+      const draggedThisTile =
+        isDragging &&
+        drag !== null &&
+        (drag.tile.id === slot.tile.id || (drag.isKan && drag.srcColIdx === slot.colIdx));
+
+      if (draggedThisTile && drag && dragWorldPos) {
+        const fromBottomIdx = slot.colLen - 1 - slot.rowIdx;
+        const kanRowOffset = drag.isKan
+          ? (fromBottomIdx - (slot.colLen - 1) * 0.5) * STACK_STEP_Y * this.layoutScale * 0.85
+          : 0;
+        const kanZOffset = drag.isKan ? -fromBottomIdx * STACK_STEP_Z * this.layoutScale : 0;
+        const rotZ = this.reducedMotion
+          ? 0
+          : THREE.MathUtils.clamp(-drag.smoothVx * 0.014, -0.24, 0.24);
+        const rotY = this.reducedMotion
+          ? 0
+          : THREE.MathUtils.clamp(drag.smoothVx * 0.022, -0.35, 0.35);
+
+        slot.curPos.lerp(
+          new THREE.Vector3(dragWorldPos.x, dragWorldPos.y + kanRowOffset, 0.66 + kanZOffset),
+          Math.min(1, dt * 28),
+        );
+        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, Math.PI / 2 - 0.05, Math.min(1, dt * 20));
+        slot.curRot.y = THREE.MathUtils.lerp(slot.curRot.y, rotY, Math.min(1, dt * 18));
+        slot.curRot.z = THREE.MathUtils.lerp(slot.curRot.z, rotZ, Math.min(1, dt * 18));
+        const boost = drag.overDiscardZone ? 1.12 : 1.07;
+        slot.curScale.set(
+          slot.targetScale.x * boost,
+          slot.targetScale.y * boost,
+          slot.targetScale.z * boost,
+        );
+      } else {
+        slot.curPos.lerp(slot.targetPos, lerpFactor);
+        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, slot.targetRot.x, lerpFactor);
+        slot.curRot.y = THREE.MathUtils.lerp(slot.curRot.y, slot.targetRot.y, lerpFactor);
+        slot.curRot.z = THREE.MathUtils.lerp(slot.curRot.z, slot.targetRot.z, lerpFactor);
+        slot.curScale.lerp(slot.targetScale, lerpFactor);
+      }
+
+      slot.mesh.position.copy(slot.curPos);
+      slot.mesh.rotation.copy(slot.curRot);
+      slot.mesh.scale.copy(slot.curScale);
+
+      // Apply column-coherent 3D cascade wave on deal / one-click sort (zero intra-column Z collision!)
+      if (this.waveElapsed >= 0 && !draggedThisTile) {
+        const delay = slot.colIdx * 0.030;
+        const localT = (this.waveElapsed - delay) / 0.34;
+        if (localT >= 0 && localT < 1) {
+          const ease = easeOutBack(localT);
+          const rem = 1 - ease;
+          slot.mesh.position.y -= rem * 0.30 * this.layoutScale;
+          slot.mesh.position.z += Math.sin(localT * Math.PI) * 0.07;
+          slot.mesh.rotation.y += rem * 0.32;
+        }
+      }
+
+      // Apply crisp spring slam on newly dropped manual-arranged tiles
+      const dropAge = this.dropSpringMap.get(slot.tile.id);
+      if (dropAge !== undefined && !draggedThisTile) {
+        const p = dropAge / 0.28;
+        const damp = Math.sin(p * Math.PI) * (1 - p);
+        slot.mesh.position.z += damp * 0.16;
+        slot.mesh.position.y += damp * 0.10 * this.layoutScale;
+      }
+    });
+
+    // Update unmistakable 3D golden selection border frame & glow aura around selected tile (P0-3)
+    const selectedSlot =
+      this.selectedTileId !== null && !isDragging
+        ? this.tileSlots.get(this.selectedTileId) ?? null
+        : null;
+    if (selectedSlot && selectedSlot.mesh.visible) {
+      const m = selectedSlot.mesh;
+      const sxRatio = m.scale.x / BASE_SX;
+      const pulse = this.reducedMotion ? 1 : 0.88 + 0.12 * Math.sin(this.elapsedSec * 7.5);
+      const tiltX = m.rotation.x - Math.PI / 2;
+
+      this.selectionFrameMesh.visible = true;
+      this.selectionFrameMesh.position.set(
+        m.position.x,
+        m.position.y,
+        m.position.z + HAND_TILE_D * sxRatio * 0.52 + 0.014,
+      );
+      this.selectionFrameMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
+      this.selectionFrameMesh.scale.setScalar(sxRatio);
+      this.selectionFrameMat.opacity = 0.86 + 0.14 * pulse;
+
+      this.selectionAuraMesh.visible = true;
+      this.selectionAuraMesh.position.set(
+        m.position.x,
+        m.position.y,
+        m.position.z - HAND_TILE_D * sxRatio * 0.55 - 0.015,
+      );
+      this.selectionAuraMesh.rotation.set(tiltX, m.rotation.y, m.rotation.z, 'YXZ');
+      this.selectionAuraMesh.scale.setScalar(sxRatio * (1.0 + (pulse - 0.88) * 0.35));
+      this.selectionAuraMat.opacity = 0.28 + 0.18 * pulse;
+    } else {
+      this.selectionFrameMesh.visible = false;
+      this.selectionAuraMesh.visible = false;
+    }
+
+    // Subtle luminous bob on 3D floating '听' badges
+    for (const badge of this.badgePool) {
+      if (!badge.visible) continue;
+      const tid = badge.userData?.tileId as number | undefined;
+      const slot = tid !== undefined ? this.tileSlots.get(tid) : undefined;
+      if (slot) {
+        const bob = badge.userData?.isTing && !this.reducedMotion
+          ? Math.sin(this.elapsedSec * 5.0) * 0.025
+          : 0;
+        badge.position.set(
+          slot.mesh.position.x + this.colWorldW * 0.36,
+          slot.mesh.position.y + HAND_TILE_H * this.layoutScale * 0.42 + bob,
+          slot.mesh.position.z + HAND_TILE_D * this.layoutScale * 0.58 + 0.05,
+        );
+      }
+    }
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.enabled = false;
+
+    window.removeEventListener('pointerdown', this.boundPointerDown);
+    window.removeEventListener('pointermove', this.boundPointerMove);
+    window.removeEventListener('pointerup', this.boundPointerUp);
+    window.removeEventListener('pointercancel', this.boundPointerUp);
+
+    this.cancelDrag();
+
+    for (const g of this.ownedGeometries) g.dispose();
+    this.ownedGeometries.length = 0;
+
+    for (const m of this.ownedMaterials) m.dispose();
+    this.ownedMaterials.length = 0;
+
+    this.tileSlots.clear();
+    this.freeMeshPool.length = 0;
+    this.kanPlinthPool.length = 0;
+    this.badgePool.length = 0;
+    this.dropSpringMap.clear();
+  }
+}

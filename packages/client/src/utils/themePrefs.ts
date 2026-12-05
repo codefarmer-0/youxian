@@ -4,6 +4,7 @@ export type TableThemeId = 'jade' | 'mahogany' | 'porcelain';
 export type CardBackId = 'brocade' | 'celadon';
 export type RenderModeId = '3d' | '2d';
 export type CameraPresetId = 'classic3d' | 'top3d';
+export type QualityTierId = 'auto' | 'high' | 'medium' | 'low';
 
 export interface ThemePrefs {
   tableTheme: TableThemeId;
@@ -12,6 +13,12 @@ export interface ThemePrefs {
   renderMode: RenderModeId;
   /** 3D camera viewing angle preset */
   cameraPreset: CameraPresetId;
+  /** 3D PBR/Shadow/Auto-LOD quality tier */
+  qualityTier: QualityTierId;
+  /** Enable Phase 2 true 3D raycast interactive hand tiles when in 3D mode */
+  hand3DEnabled: boolean;
+  /** Enable Phase 3 true 3D roaming teahouse lobby when in 3D mode */
+  lobby3DEnabled: boolean;
   /** Low-power / reduced 3D motion mode: disables dust, shake, Canvas particles & simplifies 3D flips */
   reducedMotion: boolean;
 }
@@ -43,6 +50,9 @@ const DEFAULT_PREFS: ThemePrefs = {
   cardBack: 'brocade',
   renderMode: '3d',
   cameraPreset: 'classic3d',
+  qualityTier: 'auto',
+  hand3DEnabled: true,
+  lobby3DEnabled: true,
   reducedMotion: false,
 };
 
@@ -54,11 +64,17 @@ function loadPrefs(): ThemePrefs {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<ThemePrefs>;
+      const qt = p.qualityTier;
+      const qualityTier: QualityTierId =
+        qt === 'high' || qt === 'medium' || qt === 'low' || qt === 'auto' ? qt : 'auto';
       return {
         tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
         cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
         renderMode: p.renderMode === '2d' ? '2d' : '3d',
         cameraPreset: p.cameraPreset === 'top3d' ? 'top3d' : 'classic3d',
+        qualityTier,
+        hand3DEnabled: p.hand3DEnabled !== undefined ? Boolean(p.hand3DEnabled) : true,
+        lobby3DEnabled: p.lobby3DEnabled !== undefined ? Boolean(p.lobby3DEnabled) : true,
         reducedMotion: Boolean(p.reducedMotion),
       };
     }
@@ -74,6 +90,9 @@ function applyToDom(p: ThemePrefs) {
   document.documentElement.setAttribute('data-card-back', p.cardBack);
   document.documentElement.setAttribute('data-render-mode', p.renderMode);
   document.documentElement.setAttribute('data-camera-preset', p.cameraPreset);
+  document.documentElement.setAttribute('data-quality-tier', p.qualityTier);
+  document.documentElement.setAttribute('data-hand-3d', p.hand3DEnabled ? 'true' : 'false');
+  document.documentElement.setAttribute('data-lobby-3d', p.lobby3DEnabled ? 'true' : 'false');
   document.documentElement.setAttribute('data-reduced-motion', p.reducedMotion ? 'true' : 'false');
 }
 

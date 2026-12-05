@@ -729,49 +729,182 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
           {themePrefs.renderMode === '3d' && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                paddingTop: 5,
-                borderTop: '1px solid rgba(230,182,71,0.18)',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
-                  3D 牌桌镜头视角
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingTop: 5,
+                  borderTop: '1px solid rgba(230,182,71,0.18)',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
+                    3D 牌桌镜头视角
+                  </div>
+                  <div style={{ fontSize: 10, color: '#cbb78e' }}>
+                    坐姿经典 3D 纵深感，或高俯视全景清晰看牌
+                  </div>
                 </div>
-                <div style={{ fontSize: 10, color: '#cbb78e' }}>
-                  坐姿经典 3D 纵深感，或高俯视全景清晰看牌
+                <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className={themePrefs.cameraPreset === 'classic3d' ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '4px 10px', fontSize: 11 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ cameraPreset: 'classic3d' });
+                    }}
+                  >
+                    经典 3D
+                  </button>
+                  <button
+                    type="button"
+                    className={themePrefs.cameraPreset === 'top3d' ? 'btn-gold' : 'btn-wood'}
+                    style={{ padding: '4px 10px', fontSize: 11 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ cameraPreset: 'top3d' });
+                    }}
+                  >
+                    高俯视 3D
+                  </button>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className={themePrefs.cameraPreset === 'classic3d' ? 'btn-gold' : 'btn-wood'}
-                  style={{ padding: '4px 10px', fontSize: 11 }}
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setThemePrefs({ cameraPreset: 'classic3d' });
+
+              {/* 4-Tier 3D PBR / Auto-LOD Quality Segmented Control */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 5,
+                  paddingTop: 5,
+                  borderTop: '1px solid rgba(230,182,71,0.18)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>3D 画质与 PBR 材质</span>
+                  <span style={{ fontSize: 10, color: '#cbb78e' }}>和田玉清漆 · 智能帧率调优</span>
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: 4,
+                    padding: 3,
+                    borderRadius: 10,
+                    background: 'rgba(12, 5, 3, 0.62)',
+                    border: '1px solid rgba(236,190,82,0.28)',
                   }}
                 >
-                  经典 3D
-                </button>
-                <button
-                  type="button"
-                  className={themePrefs.cameraPreset === 'top3d' ? 'btn-gold' : 'btn-wood'}
-                  style={{ padding: '4px 10px', fontSize: 11 }}
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setThemePrefs({ cameraPreset: 'top3d' });
-                  }}
-                >
-                  高俯视 3D
-                </button>
+                  {(
+                    [
+                      ['auto', '自动优化'],
+                      ['high', '极高 PBR'],
+                      ['medium', '均衡'],
+                      ['low', '流畅省电'],
+                    ] as const
+                  ).map(([tier, label]) => {
+                    const active = themePrefs.qualityTier === tier;
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setThemePrefs({ qualityTier: tier });
+                        }}
+                        style={{
+                          padding: '4px 4px',
+                          borderRadius: 7,
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          border: active ? '1px solid #fef08a' : '1px solid transparent',
+                          background: active
+                            ? 'linear-gradient(180deg, #fae298, #c28316)'
+                            : 'transparent',
+                          color: active ? '#2b1004' : '#e6d3ad',
+                          boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+
+              {/* 3D Interactive Hand Tiles & 3D Teahouse Lobby Toggles */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 6,
+                  paddingTop: 5,
+                  borderTop: '1px solid rgba(230,182,71,0.18)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    background: 'rgba(0,0,0,0.24)',
+                    border: '1px solid rgba(236,190,82,0.2)',
+                    borderRadius: 8,
+                    padding: '5px 8px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#fff3c4' }}>3D 实体手牌</div>
+                    <div style={{ fontSize: 9.5, color: '#cbb78e' }}>射线拾取拖拽</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={themePrefs.hand3DEnabled ? 'btn-jade' : 'btn-wood'}
+                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ hand3DEnabled: !themePrefs.hand3DEnabled });
+                    }}
+                  >
+                    {themePrefs.hand3DEnabled ? '3D手牌' : '2D手牌'}
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    background: 'rgba(0,0,0,0.24)',
+                    border: '1px solid rgba(236,190,82,0.2)',
+                    borderRadius: 8,
+                    padding: '5px 8px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#fff3c4' }}>3D 茶楼大厅</div>
+                    <div style={{ fontSize: 9.5, color: '#cbb78e' }}>实景视差漫游</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={themePrefs.lobby3DEnabled ? 'btn-jade' : 'btn-wood'}
+                    style={{ padding: '3px 9px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setThemePrefs({ lobby3DEnabled: !themePrefs.lobby3DEnabled });
+                    }}
+                  >
+                    {themePrefs.lobby3DEnabled ? '3D茶楼' : '2D静态'}
+                  </button>
+                </div>
+              </div>
+            </>
           )}
           <div
             style={{

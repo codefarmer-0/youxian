@@ -53,7 +53,12 @@ import { useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
 import { DismissVoteModal, QuickChatDrawer } from './ChatAndVoteOverlays';
-import { Table3DCanvas, detectWebGLSupport } from '../three';
+import {
+  Table3DCanvas,
+  detectWebGLSupport,
+  type ActivePropEvent3D,
+  type Hand3DDragState,
+} from '../three';
 
 interface GameTableScreenProps {
   state: TableStateVM;
@@ -319,7 +324,7 @@ const SeatPlate: React.FC<{
           ? { right: 'calc(100% + 8px)', top: '50%', transform: 'translateY(-50%)' }
           : { bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)' };
   return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
       {/* Calligraphic Brush Stamp Effect + 3D Depth Slam + Shockwave Ring + Hu Confetti (offset toward table center, never covering nameplate!) */}
       {fx && (
         <div
@@ -520,7 +525,9 @@ const SeatPlate: React.FC<{
         </span>
 
         <div
+          role={onClickAvatar ? 'button' : undefined}
           style={{ position: 'relative', cursor: onClickAvatar ? 'pointer' : 'default' }}
+          onPointerDown={onClickAvatar ? (e) => e.stopPropagation() : undefined}
           onClick={onClickAvatar}
           title={onClickAvatar ? '点击赠送互动道具' : undefined}
         >
@@ -798,6 +805,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [themePrefs, setThemePrefs] = useThemePrefs();
   const [webglFallback, setWebglFallback] = useState<boolean>(() => !detectWebGLSupport());
   const isTrue3D = themePrefs.renderMode === '3d' && !webglFallback;
+  const isHand3D = isTrue3D && themePrefs.hand3DEnabled;
+
+  // Phase 2 True 3D Hand state (drag mirror + 3D cascade wave trigger + sound dedup)
+  const [hand3DDrag, setHand3DDrag] = useState<Hand3DDragState | null>(null);
+  const [sortWaveSeq, setSortWaveSeq] = useState(0);
+  const skipNextSelectSoundTileIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isHand3D) setHand3DDrag(null);
+  }, [isHand3D]);
 
   const flashArrangeToast = (msg?: string) => {
     if (!msg) return;
@@ -921,6 +938,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       setSelectedTileId(null);
       if (state.myHand.length > 0 && state.phase === 'playing') {
         triggerHandAnim('deal');
+        setSortWaveSeq((s) => s + 1);
       }
       return;
     }
@@ -928,6 +946,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       const next = syncManualColumns(prev, state.myHand, 10);
       if (prev.length === 0 && next.length > 0 && state.phase === 'playing') {
         triggerHandAnim('deal');
+        setSortWaveSeq((s) => s + 1);
       }
       return next;
     });
@@ -967,6 +986,33 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   );
 
   const selectedTingHints = selectedTileId !== null ? discardTingMap[selectedTileId] || [] : [];
+
+  const protectedKanKinds = useMemo(
+    () => Array.from(getProtectedKanKinds(columns)),
+    [columns],
+  );
+
+  const discardTingIds = useMemo(
+    () =>
+      Object.entries(discardTingMap)
+        .filter(([, hints]) => hints && hints.length > 0)
+        .map(([id]) => Number(id)),
+    [discardTingMap],
+  );
+
+  const activePropEvent = useMemo<ActivePropEvent3D | null>(() => {
+    if (!isTrue3D || flyingProps.length === 0) return null;
+    const latest = flyingProps[flyingProps.length - 1];
+    const matched = INTERACTIVE_PROPS.find(
+      (p) => p.symbol === latest.symbol || p.label === latest.label,
+    );
+    return {
+      id: latest.id,
+      propId: matched?.id ?? 'p_flower',
+      fromSeat: latest.fromSeat,
+      targetSeat: latest.targetSeat,
+    };
+  }, [isTrue3D, flyingProps]);
 
   // Seat mapping relative to mySeat
   const seatAt = (offset: number): SeatVM => {
@@ -1170,6 +1216,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     );
     setSelectedTileId(null);
     triggerHandAnim('sort');
+    setSortWaveSeq((s) => s + 1);
     flashArrangeToast(nextMode === 'smart' ? '已恢复智能理牌' : '已按牌面大小理牌');
   };
 
@@ -1222,8 +1269,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.spotlightTile.tile.value === selectedTileObj.value &&
     state.spotlightTile.tile.isBig === selectedTileObj.isBig;
 
+  const isAnyDragging = Boolean(dragState?.dragging || (isHand3D && hand3DDrag?.dragging));
   const showManualArrangeBar =
-    selectedTileId !== null && selectedColIdx !== -1 && !dragState?.dragging;
+    selectedTileId !== null && selectedColIdx !== -1 && !isAnyDragging;
   const hasActionPrompt = Boolean(
     state.actionPrompt &&
       (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi),
@@ -1257,16 +1305,54 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         backgroundPosition: isTrue3D ? undefined : 'center center',
       }}
     >
-      {/* True Three.js 3D Tabletop & Solid Zipai Canvas Layer (auto-falls back to 2D if WebGL unavailable/lost) */}
+      {/* True Three.js Full 3D Tabletop + PBR + Teahouse + Raycaster 3D Hand + 3D Props/Dragon VFX */}
       {isTrue3D && (
         <Table3DCanvas
           state={state}
           tableTheme={themePrefs.tableTheme}
           tileBack={themePrefs.cardBack}
           cameraPreset={themePrefs.cameraPreset}
+          qualityTier={themePrefs.qualityTier}
           highlightKind={selectedTileObj}
           actionFx={actionFx}
           reducedMotion={themePrefs.reducedMotion}
+          hand3DEnabled={isHand3D}
+          handColumns={columns}
+          selectedTileId={selectedTileId}
+          canDiscard={isMyTurnDiscard}
+          discardableTileIds={state.mustDiscardTileIds ?? null}
+          discardTingIds={discardTingIds}
+          protectedKanKinds={protectedKanKinds}
+          sortWaveSeq={sortWaveSeq}
+          activePropEvent={activePropEvent}
+          onSelectTile={(tileId) => {
+            if (tileId !== null && tileId !== selectedTileId) {
+              if (skipNextSelectSoundTileIdRef.current === tileId) {
+                skipNextSelectSoundTileIdRef.current = null;
+              } else {
+                soundEngine.playClick();
+              }
+            }
+            setSelectedTileId(tileId);
+          }}
+          onDiscard={(tileId) => {
+            if (canPlayTile(tileId)) {
+              soundEngine.playTileClack();
+              onDiscard(tileId);
+              setSelectedTileId(null);
+            }
+          }}
+          onMoveTileToColumn={(tileId, targetCol) => {
+            skipNextSelectSoundTileIdRef.current = tileId;
+            const res = moveTileToColumn(columnsRef.current, tileId, targetCol, 4);
+            applyManualOp(res, [tileId]);
+          }}
+          onSplitTileToNewColumn={(tileId, insertIdx) => {
+            skipNextSelectSoundTileIdRef.current = tileId;
+            const res = splitTileToNewColumn(columnsRef.current, tileId, insertIdx, 10);
+            applyManualOp(res, [tileId]);
+          }}
+          onDragStateChange={setHand3DDrag}
           onWebGLFallback={() => {
             setWebglFallback(true);
             flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
@@ -1353,12 +1439,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* ===== Floating Native Game Table HUD (Left Plaque + Right Orbs, NO full-width web bar!) ===== */}
       <div
         style={{
-          zIndex: 10,
+          zIndex: 25,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 6,
           flexShrink: 0,
+          pointerEvents: 'none',
         }}
       >
         {/* Top-Left Floating Mahogany Room/Round Plaque */}
@@ -1373,6 +1460,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             fontSize: 10.5,
             color: '#f5e2ba',
             minWidth: 0,
+            pointerEvents: 'auto',
           }}
         >
           <button
@@ -1456,7 +1544,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
 
         {/* Top-Right Floating Game Action Orbs & Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, pointerEvents: 'auto' }}>
           {/* Compact 3D / 2D Engine Switcher + 3D Camera Preset Pill */}
           <button
             type="button"
@@ -1644,7 +1732,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* ===== Main 4-Seat Table Arena ===== */}
       <div
         style={{
-          zIndex: 5,
+          zIndex: 18,
           flex: 1,
           minHeight: 0,
           display: 'grid',
@@ -1655,6 +1743,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           gap: 4,
           paddingTop: isTrue3D ? 0 : 2,
           position: 'relative',
+          pointerEvents: 'none',
         }}
       >
         {/* Top Seat (对家 — hugs top rosewood rail in True 3D so opponent 3D rack stays 100% unobstructed!) */}
@@ -1955,7 +2044,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
 
           {/* Lightweight Live Play-by-Play / Spotlight Origin Strip (below 3D spotlight, mutually exclusive with Manual Arrange, Dragging, AND Active Action Prompt!) */}
-          {state.phase === 'playing' && !showManualArrangeBar && !dragState?.dragging && !hasActionPrompt && (
+          {state.phase === 'playing' && !showManualArrangeBar && !isAnyDragging && !hasActionPrompt && (
             <div
               style={{
                 fontSize: 10.5,
@@ -2024,22 +2113,31 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {(selectedTingHints.length > 0 || (showCurrentTingPopover && currentTingHints.length > 0)) && (
         <div
           style={{
-            position: 'absolute',
-            bottom: vp.isUltraShort ? 108 : 'clamp(124px, 31dvh, 178px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 38,
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: isHand3D
+              ? (vp.isUltraShort ? 168 : vp.isShortLandscape ? 182 : 226) + (showManualArrangeBar ? 42 : 0)
+              : vp.isUltraShort
+                ? 108
+                : 'clamp(124px, 31dvh, 178px)',
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 49,
           }}
         >
-          {selectedTingHints.length > 0 ? (
-            <TingHintStrip title="打出此牌听" hints={selectedTingHints} />
-          ) : (
-            <TingHintStrip
-              title="当前听牌"
-              hints={currentTingHints}
-              onClose={() => setShowCurrentTingPopover(false)}
-            />
-          )}
+          <div style={{ pointerEvents: 'auto' }}>
+            {selectedTingHints.length > 0 ? (
+              <TingHintStrip title="打出此牌听" hints={selectedTingHints} />
+            ) : (
+              <TingHintStrip
+                title="当前听牌"
+                hints={currentTingHints}
+                onClose={() => setShowCurrentTingPopover(false)}
+              />
+            )}
+          </div>
         </div>
       )}
 
@@ -2226,6 +2324,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           gap: vp.isNarrowPortrait ? 4 : 8,
           paddingTop: 2,
           flexShrink: 0,
+          pointerEvents: isHand3D ? 'none' : undefined,
         }}
       >
         {/* Self Seat + Current Ting Pill + Self Melds + Discards */}
@@ -2236,6 +2335,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             gap: 4,
             alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
             justifyContent: 'space-between',
+            pointerEvents: 'auto',
           }}
         >
           {!isTrue3D && (
@@ -2283,12 +2383,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           </div>
         </div>
 
-        {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (3D Perspective Arc + Wave Flip + Drag Tilt + Spring Drop!) */}
+        {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (2D DOM in 2D/Fallback mode; transparent pass-through in True 3D Hand mode!) */}
         <div
           ref={handZoneRef}
           style={{
             position: 'relative',
-            perspective: '950px',
+            perspective: isHand3D ? undefined : '950px',
             display: 'flex',
             alignItems: 'flex-end',
             justifyContent: 'center',
@@ -2298,172 +2398,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             paddingBottom: 6,
             paddingLeft: 8,
             paddingRight: 8,
-            overflowX: 'auto',
+            overflowX: isHand3D ? 'visible' : 'auto',
+            pointerEvents: isHand3D ? 'none' : undefined,
           }}
         >
-          {/* Floating Drag-to-Discard Golden Zone (appears when dragging a discardable tile!) */}
-          {dragState?.dragging && canPlayTile(dragState.tile.id) && (
-            <div
-              style={{
-                position: 'fixed',
-                left: '50%',
-                top: Math.max(42, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 42),
-                transform: 'translateX(-50%)',
-                zIndex: 82,
-                padding: '5px 22px',
-                borderRadius: 999,
-                border:
-                  dragState.target.type === 'discard'
-                    ? '2px dashed #fef08a'
-                    : '1.5px dashed rgba(253,224,71,0.58)',
-                background:
-                  dragState.target.type === 'discard'
-                    ? 'rgba(180, 83, 9, 0.94)'
-                    : 'rgba(18, 9, 6, 0.82)',
-                color: '#fffbeb',
-                fontSize: 12,
-                fontWeight: 900,
-                pointerEvents: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                boxShadow:
-                  dragState.target.type === 'discard'
-                    ? '0 0 20px rgba(253,224,71,0.7)'
-                    : '0 4px 12px rgba(0,0,0,0.45)',
-              }}
-            >
-              {dragState.target.type === 'discard' ? (
-                <>
-                  <TingSparkIcon size={13} /> 松手立即出牌！
-                </>
-              ) : (
-                '↑ 上拖至此区域出牌 · 左右拖手工理牌'
-              )}
-            </div>
-          )}
-
-          {/* One-Handed Quick Manual Arrange Micro-Bar (pure sorting only — unified Discard stays at bottom-right gold button!) */}
-          {showManualArrangeBar && (
-            <div
-              className="animate-pop"
-              style={{
-                position: 'fixed',
-                left: '50%',
-                top: Math.max(38, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 34),
-                transform: 'translateX(-50%)',
-                zIndex: 36,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                background: 'linear-gradient(180deg, rgba(44, 18, 10, 0.95), rgba(20, 8, 5, 0.96))',
-                border: '1px solid rgba(245, 203, 92, 0.78)',
-                borderRadius: 999,
-                padding: '3px 9px',
-                boxShadow: '0 6px 18px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.22)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <button
-                type="button"
-                disabled={selectedColIdx <= 0}
-                onClick={() =>
-                  applyManualOp(
-                    moveTileToColumn(columns, selectedTileId, selectedColIdx - 1, 4),
-                    [selectedTileId],
-                  )
-                }
-                className="btn-wood"
-                style={{ padding: '2px 7px', fontSize: 10.5 }}
-              >
-                ← 入左列
-              </button>
-              <button
-                type="button"
-                disabled={selectedColIdx >= columns.length - 1}
-                onClick={() =>
-                  applyManualOp(
-                    moveTileToColumn(columns, selectedTileId, selectedColIdx + 1, 4),
-                    [selectedTileId],
-                  )
-                }
-                className="btn-wood"
-                style={{ padding: '2px 7px', fontSize: 10.5 }}
-              >
-                入右列 →
-              </button>
-              <button
-                type="button"
-                disabled={columns[selectedColIdx]?.length <= 1 || columns.length >= 10}
-                onClick={() =>
-                  applyManualOp(
-                    splitTileToNewColumn(columns, selectedTileId, selectedColIdx + 1, 10),
-                    [selectedTileId],
-                  )
-                }
-                className="btn-wood"
-                style={{ padding: '2px 7px', fontSize: 10.5, color: '#a7f3d0' }}
-              >
-                ＋ 拆新列
-              </button>
-              <button
-                type="button"
-                disabled={selectedColIdx <= 0}
-                onClick={() =>
-                  applyManualOp(
-                    moveHandColumn(columns, selectedColIdx, selectedColIdx - 1),
-                    (columns[selectedColIdx] || []).map((t) => t.id),
-                  )
-                }
-                className="btn-wood"
-                style={{ padding: '2px 6px', fontSize: 10.5 }}
-                title="整列左移"
-              >
-                ⇄左
-              </button>
-              <button
-                type="button"
-                disabled={selectedColIdx >= columns.length - 1}
-                onClick={() =>
-                  applyManualOp(
-                    moveHandColumn(columns, selectedColIdx, selectedColIdx + 1),
-                    (columns[selectedColIdx] || []).map((t) => t.id),
-                  )
-                }
-                className="btn-wood"
-                style={{ padding: '2px 6px', fontSize: 10.5 }}
-                title="整列右移"
-              >
-                右⇄
-              </button>
-            </div>
-          )}
-
-          {/* Arrange Toast Feedback */}
-          {arrangeToast && (
-            <div
-              className="animate-pop"
-              style={{
-                position: 'fixed',
-                left: '50%',
-                bottom: vp.isUltraShort ? 120 : 148,
-                transform: 'translateX(-50%)',
-                zIndex: 85,
-                background: 'rgba(24, 10, 6, 0.94)',
-                border: '1px solid #fde047',
-                borderRadius: 999,
-                padding: '3px 12px',
-                fontSize: 11,
-                fontWeight: 700,
-                color: '#fef08a',
-                pointerEvents: 'none',
-              }}
-            >
-              {arrangeToast}
-            </div>
-          )}
-
-          {columns.map((col, colIdx) => {
+          {!isHand3D && columns.map((col, colIdx) => {
             const tileH = Math.round(handTileWidth * (124 / 46));
             const colHeight = tileH + (col.length - 1) * handTileStepY;
             const isMergeHighlight =
@@ -2606,8 +2545,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           })}
         </div>
 
-        {/* Floating 3D Velocity-Tilted Drag Ghost Preview (follows finger / mouse smoothly at 60fps!) */}
-        {dragState?.dragging && (() => {
+        {/* Floating 3D Velocity-Tilted Drag Ghost Preview (2D Hand mode only; True 3D Hand drags physical 3D meshes!) */}
+        {!isHand3D && dragState?.dragging && (() => {
           const rotZ = Math.max(-14, Math.min(14, dragState.smoothVx * 0.85));
           const rotY = Math.max(-22, Math.min(22, dragState.smoothVx * 1.4));
           return (
@@ -2657,6 +2596,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             gap: 5,
             alignItems: 'flex-end',
             justifyContent: 'flex-end',
+            pointerEvents: 'auto',
           }}
         >
           {selectedTileId !== null && canPlayTile(selectedTileId) && (
@@ -2730,6 +2670,212 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
       </section>
 
+      {/* ===== Top-Level Viewport-Centered Overlays (Outside perspective/zIndex-trapped handZone!) ===== */}
+      {/* Floating Drag-to-Discard Golden Zone (2D OR True 3D Hand) */}
+      {(() => {
+        const drag2DActive = Boolean(!isHand3D && dragState?.dragging && canPlayTile(dragState.tile.id));
+        const drag3DActive = Boolean(
+          isHand3D && hand3DDrag?.dragging && hand3DDrag.tileId !== null && canPlayTile(hand3DDrag.tileId),
+        );
+        if (!drag2DActive && !drag3DActive) return null;
+        const inDiscardZone = drag3DActive
+          ? Boolean(hand3DDrag?.overDiscardZone)
+          : dragState?.target.type === 'discard';
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              left: 0,
+              right: 0,
+              ...(isHand3D
+                ? { bottom: vp.isUltraShort ? 172 : vp.isShortLandscape ? 186 : 230 }
+                : { top: Math.max(42, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 42) }),
+              display: 'flex',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 82,
+            }}
+          >
+            <div
+              style={{
+                padding: '5px 22px',
+                borderRadius: 999,
+                border: inDiscardZone
+                  ? '2px dashed #fef08a'
+                  : '1.5px dashed rgba(253,224,71,0.58)',
+                background: inDiscardZone
+                  ? 'rgba(180, 83, 9, 0.96)'
+                  : 'rgba(18, 9, 6, 0.88)',
+                color: '#fffbeb',
+                fontSize: 12,
+                fontWeight: 900,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                boxShadow: inDiscardZone
+                  ? '0 0 20px rgba(253,224,71,0.72)'
+                  : '0 4px 12px rgba(0,0,0,0.52)',
+              }}
+            >
+              {inDiscardZone ? (
+                <>
+                  <TingSparkIcon size={13} /> 松手立即出牌！
+                </>
+              ) : (
+                '↑ 上拖至此区域出牌 · 左右拖手工理牌'
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* One-Handed Quick Manual Arrange Micro-Bar (Top-Level Centered, Opaque Mahogany Lacquer, Zero 3D Overlap!) */}
+      {showManualArrangeBar && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            ...(isHand3D
+              ? { bottom: vp.isUltraShort ? 168 : vp.isShortLandscape ? 182 : 226 }
+              : { top: Math.max(38, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 34) }),
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 48,
+          }}
+        >
+          <div
+            className="animate-pop wood-panel"
+            style={{
+              pointerEvents: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'linear-gradient(180deg, rgba(48, 19, 10, 0.98), rgba(20, 8, 5, 0.99))',
+              border: '1.5px solid rgba(245, 203, 92, 0.86)',
+              borderRadius: 999,
+              padding: '3px 9px',
+              boxShadow: '0 8px 22px rgba(0,0,0,0.72), inset 0 1px 0 rgba(255,244,196,0.28)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <button
+              type="button"
+              disabled={selectedColIdx <= 0}
+              onClick={() =>
+                applyManualOp(
+                  moveTileToColumn(columns, selectedTileId, selectedColIdx - 1, 4),
+                  [selectedTileId],
+                )
+              }
+              className="btn-wood"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+            >
+              ← 入左列
+            </button>
+            <button
+              type="button"
+              disabled={selectedColIdx >= columns.length - 1}
+              onClick={() =>
+                applyManualOp(
+                  moveTileToColumn(columns, selectedTileId, selectedColIdx + 1, 4),
+                  [selectedTileId],
+                )
+              }
+              className="btn-wood"
+              style={{ padding: '2px 7px', fontSize: 10.5 }}
+            >
+              入右列 →
+            </button>
+            <button
+              type="button"
+              disabled={columns[selectedColIdx]?.length <= 1 || columns.length >= 10}
+              onClick={() =>
+                applyManualOp(
+                  splitTileToNewColumn(columns, selectedTileId, selectedColIdx + 1, 10),
+                  [selectedTileId],
+                )
+              }
+              className="btn-wood"
+              style={{ padding: '2px 7px', fontSize: 10.5, color: '#a7f3d0' }}
+            >
+              ＋ 拆新列
+            </button>
+            <button
+              type="button"
+              disabled={selectedColIdx <= 0}
+              onClick={() =>
+                applyManualOp(
+                  moveHandColumn(columns, selectedColIdx, selectedColIdx - 1),
+                  (columns[selectedColIdx] || []).map((t) => t.id),
+                )
+              }
+              className="btn-wood"
+              style={{ padding: '2px 6px', fontSize: 10.5 }}
+              title="整列左移"
+            >
+              ⇄左
+            </button>
+            <button
+              type="button"
+              disabled={selectedColIdx >= columns.length - 1}
+              onClick={() =>
+                applyManualOp(
+                  moveHandColumn(columns, selectedColIdx, selectedColIdx + 1),
+                  (columns[selectedColIdx] || []).map((t) => t.id),
+                )
+              }
+              className="btn-wood"
+              style={{ padding: '2px 6px', fontSize: 10.5 }}
+              title="整列右移"
+            >
+              右⇄
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Arrange Toast Feedback (Top-Level Centered) */}
+      {arrangeToast && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: isHand3D
+              ? vp.isUltraShort
+                ? 174
+                : vp.isShortLandscape
+                  ? 188
+                  : 232
+              : vp.isUltraShort
+                ? 120
+                : 148,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 85,
+          }}
+        >
+          <div
+            className="animate-pop"
+            style={{
+              background: 'rgba(24, 10, 6, 0.96)',
+              border: '1px solid #fde047',
+              borderRadius: 999,
+              padding: '3px 12px',
+              fontSize: 11,
+              fontWeight: 700,
+              color: '#fef08a',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.6)',
+            }}
+          >
+            {arrangeToast}
+          </div>
+        </div>
+      )}
+
       {/* Hold-to-Talk Recording Center Overlay */}
       {isRecordingVoice && (
         <div
@@ -2763,8 +2909,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
       )}
 
-      {/* Parabolic Flying Interactive Props Layer */}
-      {flyingProps.map((fp) => {
+      {/* Parabolic Flying Interactive Props Layer (2D mode fallback; True 3D renders physical 3D props inside WebGL!) */}
+      {!isTrue3D && flyingProps.map((fp) => {
         const from = seatAnchorCoords(fp.fromSeat);
         const to = seatAnchorCoords(fp.targetSeat);
         const midX = Math.round((from.x + to.x) / 2);

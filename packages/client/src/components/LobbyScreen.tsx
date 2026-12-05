@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GOLD_TIER_CONFIGS, type GoldTier } from '@youxian/shared';
 import {
   AI_DIFFICULTY_META,
@@ -30,6 +30,8 @@ import {
 } from './GuofengIcons';
 import { AudioSettings, soundEngine } from '../utils/audio';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
+import { useThemePrefs } from '../utils/themePrefs';
+import { Lobby3DCanvas, detectWebGLSupport } from '../three';
 
 interface LobbyScreenProps {
   appMode: AppMode;
@@ -126,7 +128,7 @@ const GamePlaqueEntry: React.FC<{
         soundEngine.playClick();
         onClick();
       }}
-      className="game-plaque-btn"
+      className="game-plaque-btn lobby-3d-glass"
       style={{
         width: '100%',
         transform: offsetPx ? `translateX(${offsetPx}px)` : undefined,
@@ -134,7 +136,7 @@ const GamePlaqueEntry: React.FC<{
         textAlign: 'left',
         background: styles.bg,
         border: `1.5px solid ${styles.border}`,
-        boxShadow: `0 4px 0 ${styles.edge}, 0 10px 22px rgba(0,0,0,0.54), inset 0 1px 0 rgba(255, 246, 208, 0.34)`,
+        boxShadow: `0 4px 0 ${styles.edge}, 0 10px 22px rgba(0,0,0,0.54), inset 0 1px 0 rgba(255, 246, 208, 0.36)`,
         display: 'flex',
         alignItems: 'center',
         gap: narrow ? 7 : compact ? 8 : 10,
@@ -243,6 +245,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 }) => {
   const [tierIdx, setTierIdx] = useState(0);
   const [offlineDiff, setOfflineDiff] = useState<AiDifficultyVM>('NORMAL');
+  const [themePrefs] = useThemePrefs();
+  const [lobbyWebglFallback, setLobbyWebglFallback] = useState<boolean>(() => !detectWebGLSupport());
+  const [enteringTable, setEnteringTable] = useState(false);
+  const diveTimerRef = useRef<number | null>(null);
+  const resetDiveTimerRef = useRef<number | null>(null);
   const isOffline = appMode === 'offline';
 
   const vp = useViewport();
@@ -253,6 +260,40 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const voiceActive = audio.voiceEnabled && !audio.muted;
   const compact = vp.isUltraShort || vp.isShortLandscape;
   const narrowLandscape = !vp.isNarrowPortrait && vp.width <= 720;
+
+  // Enable Phase 3 True 3D Teahouse Lobby when in 3D mode, lobby3DEnabled, non-reducedMotion, and WebGL supported
+  const isLobby3D =
+    themePrefs.renderMode === '3d' &&
+    themePrefs.lobby3DEnabled &&
+    !themePrefs.reducedMotion &&
+    !lobbyWebglFallback;
+
+  useEffect(() => {
+    return () => {
+      if (diveTimerRef.current !== null) window.clearTimeout(diveTimerRef.current);
+      if (resetDiveTimerRef.current !== null) window.clearTimeout(resetDiveTimerRef.current);
+    };
+  }, []);
+
+  /** Smooth 300ms 3D forward camera dive + velvet transition veil when entering a match table */
+  const launchWithDive = (action: () => void) => {
+    if (!isLobby3D) {
+      action();
+      return;
+    }
+    if (enteringTable) return;
+    setEnteringTable(true);
+    if (diveTimerRef.current !== null) window.clearTimeout(diveTimerRef.current);
+    if (resetDiveTimerRef.current !== null) window.clearTimeout(resetDiveTimerRef.current);
+    diveTimerRef.current = window.setTimeout(() => {
+      diveTimerRef.current = null;
+      action();
+      resetDiveTimerRef.current = window.setTimeout(() => {
+        setEnteringTable(false);
+        resetDiveTimerRef.current = null;
+      }, 450);
+    }, 280);
+  };
 
   return (
     <div
@@ -266,14 +307,27 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(6px, var(--safe-bottom)) max(12px, var(--safe-left))',
         overflow: 'hidden',
         position: 'relative',
-        backgroundColor: '#160906',
-        /* Full-bleed luxury mahogany teahouse artwork — keep center moon-gate & mountains luminous! */
-        backgroundImage: `linear-gradient(180deg, rgba(16, 7, 4, 0.5) 0%, rgba(16, 7, 4, 0.06) 24%, rgba(16, 7, 4, 0.08) 76%, rgba(12, 5, 3, 0.62) 100%), url(./art/lobby_bg.webp)`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center center',
+        backgroundColor: '#140906',
+        /* In 3D Lobby mode, Three.js Lobby3DCanvas renders the live 3D teahouse + moon-gate + spinning 贰柒拾 jade tiles; otherwise graceful 2D fallback! */
+        backgroundImage: isLobby3D
+          ? undefined
+          : `linear-gradient(180deg, rgba(16, 7, 4, 0.5) 0%, rgba(16, 7, 4, 0.06) 24%, rgba(16, 7, 4, 0.08) 76%, rgba(12, 5, 3, 0.62) 100%), url(./art/lobby_bg.webp)`,
+        backgroundSize: isLobby3D ? undefined : 'cover',
+        backgroundPosition: isLobby3D ? undefined : 'center center',
       }}
     >
-      <AmbientDust3D />
+      {isLobby3D ? (
+        <Lobby3DCanvas
+          qualityTier={themePrefs.qualityTier}
+          reducedMotion={themePrefs.reducedMotion}
+          enteringTable={enteringTable}
+          cardBack={themePrefs.cardBack}
+          onWebGLFallback={() => setLobbyWebglFallback(true)}
+        />
+      ) : (
+        <AmbientDust3D />
+      )}
+      {enteringTable && <div className="table-entry-veil" aria-hidden="true" />}
       {/* ===== Floating Native Game Top HUD (NO full-width web navbar!) ===== */}
       <div
         style={{
@@ -578,15 +632,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           overflowY: vp.isNarrowPortrait ? 'auto' : 'visible',
         }}
       >
-        {/* LEFT: Floating Sculpted 3D Quick-Start Main Plaque */}
+        {/* LEFT: Floating Sculpted 3D Quick-Start Main Plaque (Frosted Translucent Lacquer over 3D Teahouse) */}
         <div
-          className="game-plaque-btn"
+          className="game-plaque-btn lobby-3d-glass"
           style={{
             width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(218px, 33vw, 250px)' : 'clamp(236px, 31.5vw, 310px)',
             padding: compact ? '9px 11px' : '12px 14px',
             background: isOffline
-              ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.94) 0%, rgba(8, 52, 35, 0.97) 62%, rgba(4, 28, 19, 0.99) 100%)'
-              : 'linear-gradient(155deg, rgba(154, 24, 28, 0.94) 0%, rgba(88, 13, 16, 0.97) 62%, rgba(46, 6, 8, 0.99) 100%)',
+              ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.86) 0%, rgba(8, 52, 35, 0.91) 62%, rgba(4, 28, 19, 0.94) 100%)'
+              : 'linear-gradient(155deg, rgba(154, 24, 28, 0.86) 0%, rgba(88, 13, 16, 0.91) 62%, rgba(46, 6, 8, 0.94) 100%)',
             border: isOffline
               ? '1.5px solid rgba(110, 231, 183, 0.72)'
               : '1.5px solid rgba(250, 212, 108, 0.76)',
@@ -732,11 +786,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              if (isOffline) {
-                onStartOfflineQuickGold(GOLD_TIERS[tierIdx].id, offlineDiff);
-              } else {
-                onQuickMatch(GOLD_TIERS[tierIdx].id);
-              }
+              launchWithDive(() => {
+                if (isOffline) {
+                  onStartOfflineQuickGold(GOLD_TIERS[tierIdx].id, offlineDiff);
+                } else {
+                  onQuickMatch(GOLD_TIERS[tierIdx].id);
+                }
+              });
             }}
             className="btn-gold animate-pulse-gold"
             style={{
@@ -789,7 +845,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
-                    onResumeOfflineMatch();
+                    launchWithDive(onResumeOfflineMatch);
                   }}
                   className="btn-gold"
                   style={{ padding: '3px 11px', fontSize: 11 }}
@@ -832,7 +888,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  onResumeOfflineMatch();
+                  launchWithDive(onResumeOfflineMatch);
                 }}
                 className="btn-gold"
                 style={{ padding: '4px 12px', fontSize: 11 }}
@@ -954,8 +1010,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
       </main>
 
-      {/* ===== Centered Floating Carved Mahogany Bottom Dock (Teahouse Floor Peeks on Both Sides!) ===== */}
+      {/* ===== Centered Floating Carved Mahogany Bottom Dock (Frosted Lacquer over 3D Teahouse!) ===== */}
       <footer
+        className="lobby-3d-glass"
         style={{
           position: 'relative',
           zIndex: 6,
@@ -967,11 +1024,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           alignItems: 'center',
           justifyContent: 'space-around',
           gap: vp.isNarrowPortrait ? 2 : compact ? 6 : 12,
-          background: 'linear-gradient(180deg, rgba(64, 27, 13, 0.94) 0%, rgba(24, 10, 5, 0.97) 100%)',
-          border: '1.5px solid rgba(242, 196, 86, 0.56)',
+          background: 'linear-gradient(180deg, rgba(64, 27, 13, 0.86) 0%, rgba(22, 9, 5, 0.92) 100%)',
+          border: '1.5px solid rgba(242, 196, 86, 0.6)',
           borderRadius: 18,
           padding: compact ? '3px 10px' : '5px 16px',
-          boxShadow: '0 4px 0 #160703, 0 8px 24px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,240,185,0.28)',
+          boxShadow: '0 4px 0 #160703, 0 8px 24px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,244,196,0.34)',
           flexShrink: 0,
         }}
       >

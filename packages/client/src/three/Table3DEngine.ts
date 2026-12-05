@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { ActionFxVM, MeldVM, SeatVM, TableStateVM, TileVM } from '../types/viewModel';
 import type { CardBackId, TableThemeId } from '../utils/themePrefs';
+import { Hand3DController } from './Hand3DController';
+import { createTeahouseEnvMap, type TeahouseEnvMapHandle } from './pbrEnvironment';
+import { Props3DEffectsManager } from './Props3DEffects';
+import {
+  createTeahouseEnvironment,
+  type TeahouseEnvironmentHandle,
+} from './Teahouse3DEnvironment';
 import {
   createBackOnlyTileGeometry,
   createFlatFaceTileGeometry,
@@ -12,9 +19,15 @@ import {
 import { TileTextureCache } from './tileTextures';
 import {
   normalizeHighlightKind,
+  normalizeQualityTier,
   normalizeTableTheme,
+  type ActivePropEvent3D,
   type CameraPreset3D,
+  type EffectiveQualityTier,
+  type Hand3DDragState,
   type HighlightKind3D,
+  type HuEffectEvent3D,
+  type QualityTier,
   type Table3DDebugState,
   type Table3DEngineOptions,
   type TableTheme3D,
@@ -35,7 +48,7 @@ const DECK_TILE_SCALE_XZ = 0.88;
 const DECK_TILE_SCALE_Y = 0.44;
 const DECK_STEP_Y = 0.062;
 
-// Centered 3D hero spotlight anchor (clear of top avatar & bottom hand)
+// Centered 3D hero spotlight anchor (clear of top avatar & bottom 3D hand)
 const SPOTLIGHT_POS = new THREE.Vector3(0.95, 0.24, 0.10);
 const SPOTLIGHT_SCALE = 1.28;
 const SPOTLIGHT_TILT_X = -0.22;
@@ -129,31 +142,41 @@ interface TopDeckHoverInfo {
   rotY: number;
 }
 
-const MAX_SHADOW_BACK_TILES = 96; // 3 opponent rows + top deck tiles + dark SAO melds
-const MAX_DECK_BODY_TILES = 28; // Lower deck stack cards (no redundant shadow cast)
+const MAX_SHADOW_BACK_TILES = 96;
+const MAX_DECK_BODY_TILES = 28;
 const MAX_MELD_TRAYS = 24;
 const MAX_CONTACT_SHADOWS = 88;
 const MAX_GOLD_COINS = 36;
 
 /**
- * Pure TypeScript Three.js 3D Tabletop & Entity Zipai Engine.
- * - Uses THREE.InstancedMesh batching for static rails/bronze, all face-down opponent
- *   standing rows, low 2-column deck stack, meld trays, flat contact shadows, and Hu gold coins
- *   (full midgame table < 80 drawCalls for silky 60fps on Android WebView!).
- * - Lazily generates felt/back/face textures on demand (< 40ms cold init).
- * - Disposes all GPU geometries, materials, textures & renderer cleanly with zero leaks.
+ * Full-Evolution Three.js 3D Tabletop Engine (Phases 1, 2, 3 & 4):
+ * - Phase 1: InstancedMesh-batched 3D carved mahogany table, 2-col deck, 4-seat melds/discards, 3D flips/throws
+ * - Phase 2: Independent foreground Raycaster 3D interactive hand & physical 3D drag-arrange (Hand3DController)
+ * - Phase 3: Teahouse 3D ambient architecture (Teahouse3DEnvironment) & 3D social props / golden dragon Hu (Props3DEffectsManager)
+ * - Phase 4: PMREM warm tea-house IBL + MeshPhysicalMaterial jade clearcoat + Rolling FPS Auto-LOD (auto/high/medium/low)
  */
 export class Table3DEngine {
   private readonly container: HTMLElement;
   private readonly onWebGLFallback?: (reason: string) => void;
+  private readonly onSelectTile?: (tileId: number | null) => void;
+  private readonly onDiscard?: (tileId: number) => void;
+  private readonly onMoveTileToColumn?: (tileId: number, targetCol: number) => void;
+  private readonly onSplitTileToNewColumn?: (tileId: number, insertIdx: number) => void;
+  private readonly onDragStateChange?: (drag: Hand3DDragState) => void;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private rendererKind: 'webgl2' | 'webgl' | 'fallback' = 'fallback';
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
-  private textures!: TileTextureCache;
+  private dirLight!: THREE.DirectionalLight;
 
-  // Shared tile geometries (disposed cleanly on teardown)
+  private envHandle: TeahouseEnvMapHandle | null = null;
+  private textures!: TileTextureCache;
+  private teahouseEnv: TeahouseEnvironmentHandle | null = null;
+  private propsFx: Props3DEffectsManager | null = null;
+  private handController: Hand3DController | null = null;
+
+  // Shared tile geometries
   private fullTileGeometry!: THREE.BufferGeometry;
   private backOnlyGeometry!: THREE.BufferGeometry;
   private flatFaceGeometry!: THREE.BufferGeometry;
@@ -163,6 +186,9 @@ export class Table3DEngine {
   private readonly ownedInstancedMeshes: THREE.InstancedMesh[] = [];
 
   private feltMesh!: THREE.Mesh;
+  private railInstanced!: THREE.InstancedMesh;
+  private bronzeInstanced!: THREE.InstancedMesh;
+  private studsInstanced!: THREE.InstancedMesh;
   private turnGlowEntries: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
   private deckBaseRing!: THREE.Mesh;
   private deckBaseRingMat!: THREE.MeshBasicMaterial;
@@ -171,15 +197,18 @@ export class Table3DEngine {
   private latestDiscardFrame!: THREE.Mesh;
   private latestDiscardFrameMat!: THREE.MeshBasicMaterial;
 
-  // Batched InstancedMesh layers (drastically cuts drawCalls!)
+  // Batched InstancedMesh layers
   private backShadowInstanced!: THREE.InstancedMesh;
   private deckBodyInstanced!: THREE.InstancedMesh;
   private meldTrayInstanced!: THREE.InstancedMesh;
   private contactShadowInstanced!: THREE.InstancedMesh;
   private goldCoinsInstanced!: THREE.InstancedMesh;
 
-  // Reusable dummy Object3D for matrix composition (zero per-frame allocations)
   private readonly dummyObj = new THREE.Object3D();
+  private readonly unprojRay = new THREE.Raycaster();
+  private readonly launchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.1);
+  private readonly tempVec2 = new THREE.Vector2();
+  private readonly tempVec3 = new THREE.Vector3();
 
   // Dynamic face-up tile pools
   private readonly meldGroup = new THREE.Group();
@@ -204,7 +233,10 @@ export class Table3DEngine {
   private tableTheme: TableThemeId;
   private tileBack: CardBackId;
   private cameraPreset: CameraPreset3D;
+  private qualityTier: QualityTier;
+  private effectiveQuality: EffectiveQualityTier;
   private reducedMotion: boolean;
+  private hand3DEnabled: boolean;
   private highlightKind: { value: number; isBig: boolean } | null = null;
   private lastState: TableStateVM | null = null;
 
@@ -215,6 +247,8 @@ export class Table3DEngine {
   private prevMeldCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
   private latestDiscardSeat: number | null = null;
   private lastHeavyFxId = -1;
+  private lastPropEventId = -1;
+  private lastHuEffectEventId = -1;
   private lastCelebratedRoundKey = '';
   private lastSyncedRoundKey = '';
 
@@ -241,13 +275,17 @@ export class Table3DEngine {
   private shakeAmplitude = 0.12;
   private huZoomElapsed = -1;
 
-  // Loop & FPS telemetry
+  // Loop, Auto-LOD & FPS telemetry
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private elapsedSec = 0;
   private fpsFrames = 0;
   private fpsAccumSec = 0;
   private currentFps = 60;
+  private lowFpsStreakSec = 0;
+  private lastFrameDrawCalls = 0;
+  private lastFrameTriangles = 0;
+  private firstFramePublished = false;
 
   private active = false;
   private disposed = false;
@@ -266,8 +304,16 @@ export class Table3DEngine {
     this.tableTheme = normalizeTableTheme(options.tableTheme);
     this.tileBack = options.tileBack ?? 'brocade';
     this.cameraPreset = options.cameraPreset ?? 'classic3d';
+    this.qualityTier = normalizeQualityTier(options.qualityTier);
+    this.effectiveQuality = this.qualityTier === 'auto' ? 'high' : this.qualityTier;
     this.reducedMotion = Boolean(options.reducedMotion);
+    this.hand3DEnabled = Boolean(options.hand3DEnabled);
     this.onWebGLFallback = options.onWebGLFallback;
+    this.onSelectTile = options.onSelectTile;
+    this.onDiscard = options.onDiscard;
+    this.onMoveTileToColumn = options.onMoveTileToColumn;
+    this.onSplitTileToNewColumn = options.onSplitTileToNewColumn;
+    this.onDragStateChange = options.onDragStateChange;
 
     this.initRendererAndScene();
   }
@@ -301,9 +347,10 @@ export class Table3DEngine {
     renderer.setPixelRatio(dpr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = true;
+    renderer.toneMappingExposure = 1.06;
+    renderer.shadowMap.enabled = this.effectiveQuality !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.autoClear = false; // Supports independent foreground Hand3D depth-cleared pass
 
     const dom = renderer.domElement;
     dom.style.width = '100%';
@@ -315,7 +362,16 @@ export class Table3DEngine {
     this.container.appendChild(dom);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x140b07);
+    this.scene.background = new THREE.Color(0x120905);
+
+    // Phase 4: Procedural PMREM warm tea-house indoor IBL environment map
+    try {
+      this.envHandle = createTeahouseEnvMap(renderer);
+    } catch {
+      this.envHandle = null;
+    }
+    const activeEnv = this.effectiveQuality === 'low' ? null : this.envHandle?.texture ?? null;
+    this.scene.environment = activeEnv;
 
     const w = Math.max(1, this.container.clientWidth || window.innerWidth || 844);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight || 390);
@@ -324,8 +380,12 @@ export class Table3DEngine {
     this.camera = new THREE.PerspectiveCamera(38, this.viewportAspect, 0.5, 65);
     renderer.setSize(w, h, false);
 
-    // Lazy texture cache + 3 shared geometries
-    this.textures = new TileTextureCache(renderer.capabilities.getMaxAnisotropy());
+    // Lazy PBR texture/material cache + 3 shared geometries
+    this.textures = new TileTextureCache(
+      renderer.capabilities.getMaxAnisotropy(),
+      this.effectiveQuality,
+      activeEnv,
+    );
     this.fullTileGeometry = createZipaiTileGeometry();
     this.backOnlyGeometry = createBackOnlyTileGeometry();
     this.flatFaceGeometry = createFlatFaceTileGeometry();
@@ -340,6 +400,19 @@ export class Table3DEngine {
     this.buildInstancedLayers();
     this.buildOverlayRings();
     this.buildVfxPools();
+
+    // Phase 3: Mount Teahouse 3D ambient architecture & 3D social props / epic Hu VFX
+    this.teahouseEnv = createTeahouseEnvironment({
+      qualityTier: this.effectiveQuality,
+      reducedMotion: this.reducedMotion,
+      theme: this.tableTheme,
+    });
+    this.scene.add(this.teahouseEnv.group);
+
+    this.propsFx = new Props3DEffectsManager({
+      reducedMotion: this.reducedMotion,
+    });
+    this.scene.add(this.propsFx.group);
 
     this.scene.add(this.meldGroup);
     this.scene.add(this.discardGroup);
@@ -356,6 +429,22 @@ export class Table3DEngine {
     this.spotlightMesh.visible = false;
     this.scene.add(this.spotlightMesh);
 
+    // Phase 2: Mount independent foreground Raycaster 3D interactive hand controller
+    this.handController = new Hand3DController({
+      container: this.container,
+      flatFaceGeometry: this.flatFaceGeometry,
+      textures: this.textures,
+      envMap: activeEnv,
+      reducedMotion: this.reducedMotion,
+      onSelectTile: this.onSelectTile,
+      onDiscard: this.onDiscard,
+      onMoveTileToColumn: this.onMoveTileToColumn,
+      onSplitTileToNewColumn: this.onSplitTileToNewColumn,
+      onDragStateChange: this.onDragStateChange,
+    });
+    this.handController.setEnabled(this.hand3DEnabled);
+    this.handController.resize(w, h);
+
     const target = this.computeCameraTargets(this.cameraPreset, 1.0);
     this.curCamPos.copy(target.pos);
     this.curCamLook.copy(target.lookAt);
@@ -371,28 +460,29 @@ export class Table3DEngine {
 
   private buildLights(): void {
     // 1. Warm ivory-sky / mahogany-ground hemisphere fill (eliminates dead-black shadows)
-    const hemi = new THREE.HemisphereLight(0xfff3d6, 0x1a110b, 0.78);
+    const hemi = new THREE.HemisphereLight(0xfff3d6, 0x1a110b, 0.72);
     hemi.position.set(0, 14, 0);
     this.scene.add(hemi);
 
     // 2. Main overhead tea-house pendant directional light with soft contact shadows
-    const dir = new THREE.DirectionalLight(0xffe8be, 1.35);
-    dir.position.set(2.2, 13.5, 4.5);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.left = -9.4;
-    dir.shadow.camera.right = 9.4;
-    dir.shadow.camera.top = 6.8;
-    dir.shadow.camera.bottom = -6.8;
-    dir.shadow.camera.near = 2;
-    dir.shadow.camera.far = 26;
-    dir.shadow.radius = 3.2;
-    dir.shadow.bias = -0.0004;
-    dir.shadow.normalBias = 0.014;
-    this.scene.add(dir);
+    this.dirLight = new THREE.DirectionalLight(0xffe8be, 1.28);
+    this.dirLight.position.set(2.2, 13.5, 4.5);
+    this.dirLight.castShadow = this.effectiveQuality !== 'low';
+    const shadowSize = this.effectiveQuality === 'medium' ? 512 : 1024;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.dirLight.shadow.camera.left = -9.4;
+    this.dirLight.shadow.camera.right = 9.4;
+    this.dirLight.shadow.camera.top = 6.8;
+    this.dirLight.shadow.camera.bottom = -6.8;
+    this.dirLight.shadow.camera.near = 2;
+    this.dirLight.shadow.camera.far = 26;
+    this.dirLight.shadow.radius = 3.2;
+    this.dirLight.shadow.bias = -0.0004;
+    this.dirLight.shadow.normalBias = 0.014;
+    this.scene.add(this.dirLight);
 
     // 3. Warm golden tabletop center pool light
-    const pool = new THREE.PointLight(0xffcf7a, 9.2, 18, 1.4);
+    const pool = new THREE.PointLight(0xffcf7a, 8.6, 18, 1.4);
     pool.position.set(0, 6.2, -0.1);
     this.scene.add(pool);
   }
@@ -400,20 +490,6 @@ export class Table3DEngine {
   private buildTableGeometry(): void {
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     this.ownedGeometries.push(unitBox);
-
-    // Warm dark tea-house room floor underneath
-    const floorGeom = new THREE.PlaneGeometry(52, 38);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x160b06,
-      roughness: 0.94,
-      metalness: 0.02,
-    });
-    this.ownedGeometries.push(floorGeom);
-    this.ownedMaterials.push(floorMat);
-    const floorMesh = new THREE.Mesh(floorGeom, floorMat);
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = -0.48;
-    this.scene.add(floorMesh);
 
     // Recessed matte wool-felt playing surface (14.4 x 9.2 at y = 0)
     const feltGeom = new THREE.PlaneGeometry(FELT_W, FELT_D);
@@ -424,19 +500,19 @@ export class Table3DEngine {
     this.feltMesh.receiveShadow = true;
     this.scene.add(this.feltMesh);
 
-    // Deep mahogany under-skirt apron
+    // Sculpted mahogany under-skirt apron (bottom at y=-0.46 so Teahouse3DEnvironment's 4 carved table legs show cleanly down to y=-1.15)
     const apronMat = new THREE.MeshStandardMaterial({
       color: 0x220d05,
-      roughness: 0.72,
+      roughness: 0.76,
       metalness: 0.04,
     });
     this.ownedMaterials.push(apronMat);
     const apron = new THREE.Mesh(unitBox, apronMat);
-    apron.scale.set(FELT_W + RAIL_W * 1.9, 0.36, FELT_D + RAIL_W * 1.9);
+    apron.scale.set(FELT_W + RAIL_W * 1.85, 0.36, FELT_D + RAIL_W * 1.85);
     apron.position.y = -0.28;
     this.scene.add(apron);
 
-    // Batch all 8 carved mahogany rail & bevel-crown segments into 1 InstancedMesh (2 drawCalls total!)
+    // Batch all 8 carved mahogany rail & bevel-crown segments into 1 InstancedMesh
     const outerW = FELT_W + RAIL_W * 2;
     const outerD = FELT_D + RAIL_W * 2;
     const railTransforms: { w: number; h: number; d: number; x: number; y: number; z: number }[] = [];
@@ -456,25 +532,25 @@ export class Table3DEngine {
     pushRail(RAIL_W, FELT_D, -(FELT_W / 2 + RAIL_W / 2), 0);
     pushRail(RAIL_W, FELT_D, FELT_W / 2 + RAIL_W / 2, 0);
 
-    const railInstanced = new THREE.InstancedMesh(
+    this.railInstanced = new THREE.InstancedMesh(
       unitBox,
       this.textures.mahoganyMaterial,
       railTransforms.length,
     );
-    railInstanced.castShadow = true;
-    railInstanced.receiveShadow = true;
+    this.railInstanced.castShadow = true;
+    this.railInstanced.receiveShadow = true;
     railTransforms.forEach((rt, idx) => {
       this.dummyObj.position.set(rt.x, rt.y, rt.z);
       this.dummyObj.rotation.set(0, 0, 0);
       this.dummyObj.scale.set(rt.w, rt.h, rt.d);
       this.dummyObj.updateMatrix();
-      railInstanced.setMatrixAt(idx, this.dummyObj.matrix);
+      this.railInstanced.setMatrixAt(idx, this.dummyObj.matrix);
     });
-    railInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(railInstanced);
-    this.scene.add(railInstanced);
+    this.railInstanced.instanceMatrix.needsUpdate = true;
+    this.ownedInstancedMeshes.push(this.railInstanced);
+    this.scene.add(this.railInstanced);
 
-    // Batch all 4 inlaid fillets + 8 antique bronze L-corner arms into 1 InstancedMesh (1 drawCall!)
+    // Batch all 4 inlaid fillets + 8 antique bronze L-corner arms into 1 InstancedMesh
     const bronzeBoxes: { w: number; h: number; d: number; x: number; y: number; z: number }[] = [];
     const filletH = 0.045;
     const filletThick = 0.055;
@@ -516,37 +592,37 @@ export class Table3DEngine {
       });
     }
 
-    const bronzeInstanced = new THREE.InstancedMesh(
+    this.bronzeInstanced = new THREE.InstancedMesh(
       unitBox,
       this.textures.bronzeMaterial,
       bronzeBoxes.length,
     );
-    bronzeInstanced.receiveShadow = true;
+    this.bronzeInstanced.receiveShadow = true;
     bronzeBoxes.forEach((b, idx) => {
       this.dummyObj.position.set(b.x, b.y, b.z);
       this.dummyObj.rotation.set(0, 0, 0);
       this.dummyObj.scale.set(b.w, b.h, b.d);
       this.dummyObj.updateMatrix();
-      bronzeInstanced.setMatrixAt(idx, this.dummyObj.matrix);
+      this.bronzeInstanced.setMatrixAt(idx, this.dummyObj.matrix);
     });
-    bronzeInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(bronzeInstanced);
-    this.scene.add(bronzeInstanced);
+    this.bronzeInstanced.instanceMatrix.needsUpdate = true;
+    this.ownedInstancedMeshes.push(this.bronzeInstanced);
+    this.scene.add(this.bronzeInstanced);
 
-    // Batch 4 bronze corner rivet studs into 1 InstancedMesh (1 drawCall!)
+    // Batch 4 bronze corner rivet studs into 1 InstancedMesh
     const studGeom = new THREE.CylinderGeometry(0.055, 0.065, 0.04, 10);
     this.ownedGeometries.push(studGeom);
-    const studsInstanced = new THREE.InstancedMesh(studGeom, this.textures.bronzeMaterial, 4);
+    this.studsInstanced = new THREE.InstancedMesh(studGeom, this.textures.bronzeMaterial, 4);
     corners.forEach(([sx, sz], idx) => {
       this.dummyObj.position.set(sx * (cx - 0.08), cornerY + cornerH * 0.55, sz * (cz - 0.08));
       this.dummyObj.rotation.set(0, 0, 0);
       this.dummyObj.scale.set(1, 1, 1);
       this.dummyObj.updateMatrix();
-      studsInstanced.setMatrixAt(idx, this.dummyObj.matrix);
+      this.studsInstanced.setMatrixAt(idx, this.dummyObj.matrix);
     });
-    studsInstanced.instanceMatrix.needsUpdate = true;
-    this.ownedInstancedMeshes.push(studsInstanced);
-    this.scene.add(studsInstanced);
+    this.studsInstanced.instanceMatrix.needsUpdate = true;
+    this.ownedInstancedMeshes.push(this.studsInstanced);
+    this.scene.add(this.studsInstanced);
 
     // 4 subtle active-turn golden glow bars (only 1 visible at a time -> 1 drawCall)
     const glowConfigs: { w: number; d: number; x: number; z: number }[] = [
@@ -578,7 +654,6 @@ export class Table3DEngine {
   private buildInstancedLayers(): void {
     const backMats = this.textures.getBackOnlyMaterials(this.tileBack);
 
-    // 1. Batched shadow-casting face-down tiles: all 3 opponent standing rows + top deck cards + dark SAO melds
     this.backShadowInstanced = new THREE.InstancedMesh(
       this.backOnlyGeometry,
       backMats,
@@ -590,7 +665,6 @@ export class Table3DEngine {
     this.backShadowInstanced.frustumCulled = false;
     this.scene.add(this.backShadowInstanced);
 
-    // 2. Batched lower deck stack cards (no redundant shadow cast -> 2 drawCalls total!)
     this.deckBodyInstanced = new THREE.InstancedMesh(
       this.backOnlyGeometry,
       backMats,
@@ -602,7 +676,6 @@ export class Table3DEngine {
     this.deckBodyInstanced.frustumCulled = false;
     this.scene.add(this.deckBodyInstanced);
 
-    // 3. Batched meld trays (1 drawCall total!)
     const trayGeom = new THREE.BoxGeometry(1, 0.012, 1);
     const trayMat = new THREE.MeshStandardMaterial({
       color: 0x241008,
@@ -619,7 +692,6 @@ export class Table3DEngine {
     this.meldTrayInstanced.frustumCulled = false;
     this.scene.add(this.meldTrayInstanced);
 
-    // 4. Batched soft baked contact shadows under flat face-up melds & discards (1 drawCall total!)
     const shadowQuadGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.24, TILE_LENGTH * 1.14);
     shadowQuadGeom.rotateX(-Math.PI / 2);
     this.ownedGeometries.push(shadowQuadGeom);
@@ -634,7 +706,6 @@ export class Table3DEngine {
   }
 
   private buildOverlayRings(): void {
-    // Ultra-refined thin additive gold hairline halo under the 2-column deck
     const deckRingGeom = new THREE.RingGeometry(0.93, 1.0, 48);
     this.deckBaseRingMat = new THREE.MeshBasicMaterial({
       color: 0xffe082,
@@ -652,7 +723,6 @@ export class Table3DEngine {
     this.deckBaseRing.scale.set(0.95, 0.85, 1);
     this.scene.add(this.deckBaseRing);
 
-    // Ultra-thin glowing warm gold floor halo under hero spotlight tile
     const spotRingGeom = new THREE.RingGeometry(0.92, 1.0, 48);
     this.spotlightHaloMat = new THREE.MeshBasicMaterial({
       color: 0xffe082,
@@ -671,7 +741,6 @@ export class Table3DEngine {
     this.spotlightHaloRing.visible = false;
     this.scene.add(this.spotlightHaloRing);
 
-    // Latest discard crisp thin golden perimeter frame
     const frameW = TILE_WIDTH * 0.80 + 0.13;
     const frameL = TILE_LENGTH * 0.78 + 0.13;
     const frameShape = new THREE.Shape();
@@ -709,7 +778,6 @@ export class Table3DEngine {
   }
 
   private buildVfxPools(): void {
-    // 6 pooled ultra-thin warm-gold additive energy shockwave rings (innerRadius 0.90, outerRadius 1.0)
     const ringGeom = new THREE.RingGeometry(0.90, 1.0, 48);
     this.ownedGeometries.push(ringGeom);
     for (let i = 0; i < 6; i++) {
@@ -736,14 +804,16 @@ export class Table3DEngine {
       });
     }
 
-    // 36 batched spinning 3D luminous gold coins (1 drawCall total when active!)
     const coinGeom = new THREE.CylinderGeometry(0.17, 0.17, 0.036, 14);
+    const activeEnv = this.effectiveQuality === 'low' ? null : this.envHandle?.texture ?? null;
     this.coinMat = new THREE.MeshStandardMaterial({
       color: 0xffd740,
-      emissive: 0x9a6500,
-      emissiveIntensity: 0.48,
-      metalness: 0.42,
-      roughness: 0.28,
+      emissive: 0x6b4400,
+      emissiveIntensity: 0.30,
+      metalness: this.effectiveQuality === 'low' ? 0.1 : 0.78,
+      roughness: 0.24,
+      envMap: activeEnv,
+      envMapIntensity: 1.15,
       transparent: true,
       opacity: 1,
     });
@@ -774,7 +844,7 @@ export class Table3DEngine {
       this.flatFaceGeometry,
       this.textures.getFlatFaceMaterials(1, false, false),
     );
-    mesh.castShadow = false; // Crisp soft contact shadows rendered in 1 drawCall via contactShadowInstanced
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.rotation.order = 'YXZ';
     return mesh;
@@ -832,6 +902,18 @@ export class Table3DEngine {
     return new THREE.Vector3(x, y, DECK_Z);
   }
 
+  private unprojectLaunchToTable(ndcX: number, ndcY: number): THREE.Vector3 {
+    this.tempVec2.set(ndcX, ndcY);
+    this.unprojRay.setFromCamera(this.tempVec2, this.camera);
+    const hit = this.unprojRay.ray.intersectPlane(this.launchPlane, this.tempVec3);
+    if (!hit) return this.getSeatAnchorPos(0);
+    return new THREE.Vector3(
+      THREE.MathUtils.clamp(hit.x, -5.2, 5.2),
+      1.1,
+      THREE.MathUtils.clamp(hit.z, 1.9, 5.2),
+    );
+  }
+
   private spawnShockwave(x: number, z: number, maxScale = 2.0, duration = 0.38): void {
     if (this.reducedMotion) return;
     const slot = this.shockwaves.find((s) => !s.active) ?? this.shockwaves[0];
@@ -840,7 +922,7 @@ export class Table3DEngine {
     slot.duration = duration;
     slot.maxScale = maxScale;
     slot.mat.color.setHex(0xffe082);
-    slot.mat.opacity = 0.44; // Strictly <= 0.45 refined warm gold glow
+    slot.mat.opacity = 0.44;
     slot.mesh.position.set(x, 0.014, z);
     slot.mesh.scale.set(0.55, 0.55, 1);
     slot.mesh.visible = true;
@@ -853,11 +935,20 @@ export class Table3DEngine {
     this.shakeTimeLeft = duration;
   }
 
-  private triggerHuCelebration(): void {
+  private triggerHuCelebration(winnerRel?: number, huLabel?: string, isSpecial = false): void {
     if (this.reducedMotion) return;
     this.huZoomElapsed = 0;
     this.triggerMicroShake(0.14, 0.28);
     this.spawnShockwave(0, 0.05, 3.2, 0.45);
+
+    if (this.propsFx) {
+      const pos = winnerRel !== undefined ? this.getSeatAnchorPos(winnerRel) : new THREE.Vector3(0, 0.4, 0);
+      this.propsFx.triggerEpicHu(pos, {
+        isSelf: winnerRel === 0,
+        huLabel: huLabel || '胡',
+        isSpecial,
+      });
+    }
 
     this.coinMat.opacity = 1;
     this.goldCoinsInstanced.visible = true;
@@ -883,6 +974,61 @@ export class Table3DEngine {
     }
   }
 
+  // ===== Phase 4 Quality Tier & Auto-LOD =====
+
+  private applyEffectiveQuality(next: EffectiveQualityTier): void {
+    if (!this.renderer || this.disposed || this.effectiveQuality === next) return;
+    this.effectiveQuality = next;
+
+    const env = next === 'low' ? null : this.envHandle?.texture ?? null;
+    this.scene.environment = env;
+
+    // Rebuild lightweight materials (reusing cached CanvasTextures in < 2ms)
+    this.textures.setQuality(next, env);
+
+    // Re-bind updated materials on table & instanced meshes
+    this.feltMesh.material = this.textures.getFeltMaterial(this.tableTheme);
+    this.railInstanced.material = this.textures.mahoganyMaterial;
+    this.bronzeInstanced.material = this.textures.bronzeMaterial;
+    this.studsInstanced.material = this.textures.bronzeMaterial;
+
+    const backMats = this.textures.getBackOnlyMaterials(this.tileBack);
+    this.backShadowInstanced.material = backMats;
+    this.deckBodyInstanced.material = backMats;
+
+    // Update shadow map quality / toggle for Low tier
+    if (next === 'low') {
+      this.renderer.shadowMap.enabled = false;
+      this.dirLight.castShadow = false;
+    } else {
+      this.renderer.shadowMap.enabled = true;
+      this.dirLight.castShadow = true;
+      const desiredSize = next === 'high' ? 1024 : 512;
+      if (this.dirLight.shadow.mapSize.x !== desiredSize) {
+        this.dirLight.shadow.map?.dispose();
+        this.dirLight.shadow.map = null;
+        this.dirLight.shadow.mapSize.set(desiredSize, desiredSize);
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Update Hu coin reflectivity
+    this.coinMat.envMap = env;
+    this.coinMat.metalness = next === 'low' ? 0.12 : 0.78;
+    this.coinMat.emissiveIntensity = next === 'low' ? 0.52 : 0.30;
+    this.coinMat.needsUpdate = true;
+
+    // Propagate to Phase 3 Teahouse & Phase 2 Hand3D
+    this.teahouseEnv?.setQuality(next);
+    this.handController?.setEnvMap(env);
+    this.handController?.refreshMaterials();
+
+    if (this.lastState) {
+      this.syncState(this.lastState);
+    }
+    this.publishDebug();
+  }
+
   // ===== Public Control API =====
 
   public resize(width: number, height: number): void {
@@ -894,6 +1040,8 @@ export class Table3DEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
+
+    this.handController?.resize(w, h);
 
     if (this.camAnimElapsed >= this.camAnimDuration) {
       const target = this.computeCameraTargets(this.cameraPreset, 1.0);
@@ -909,6 +1057,7 @@ export class Table3DEngine {
     if (this.feltMesh && this.textures) {
       this.feltMesh.material = this.textures.getFeltMaterial(normalized);
     }
+    this.teahouseEnv?.setTheme(normalized);
     this.publishDebug();
   }
 
@@ -942,8 +1091,24 @@ export class Table3DEngine {
     this.publishDebug();
   }
 
+  public setQualityTier(tier: QualityTier): void {
+    const normalized = normalizeQualityTier(tier);
+    if (normalized === this.qualityTier) return;
+    this.qualityTier = normalized;
+    this.lowFpsStreakSec = 0;
+    const targetEffective: EffectiveQualityTier = normalized === 'auto' ? 'high' : normalized;
+    if (targetEffective !== this.effectiveQuality) {
+      this.applyEffectiveQuality(targetEffective);
+    } else {
+      this.publishDebug();
+    }
+  }
+
   public setReducedMotion(reduced: boolean): void {
     this.reducedMotion = Boolean(reduced);
+    this.teahouseEnv?.setReducedMotion(this.reducedMotion);
+    this.propsFx?.setReducedMotion(this.reducedMotion);
+    this.handController?.setReducedMotion(this.reducedMotion);
     if (this.reducedMotion) {
       this.shakeTimeLeft = 0;
       this.huZoomElapsed = -1;
@@ -955,6 +1120,26 @@ export class Table3DEngine {
         s.mesh.visible = false;
       }
     }
+  }
+
+  public setHand3DEnabled(enabled: boolean): void {
+    this.hand3DEnabled = Boolean(enabled);
+    this.handController?.setEnabled(this.hand3DEnabled);
+    this.publishDebug();
+  }
+
+  public syncHand3D(params: {
+    columns: TileVM[][];
+    selectedTileId: number | null;
+    canDiscard: boolean;
+    discardableTileIds?: number[] | null;
+    discardTingIds?: number[];
+    protectedKanKinds?: number[];
+    sortWaveSeq?: number;
+  }): void {
+    if (!this.active || this.disposed) return;
+    this.handController?.syncHand(params);
+    this.publishDebug();
   }
 
   public setHighlightKind(kind: HighlightKind3D | undefined): void {
@@ -970,6 +1155,31 @@ export class Table3DEngine {
     if (this.lastState) {
       this.syncState(this.lastState);
     }
+  }
+
+  public triggerPropEvent(ev: ActivePropEvent3D | null | undefined): void {
+    if (!this.active || this.disposed || !ev || !this.propsFx) return;
+    if (ev.id === this.lastPropEventId) return;
+    this.lastPropEventId = ev.id;
+
+    const mySeat = this.lastState?.mySeat ?? 0;
+    const fromRel = (ev.fromSeat - mySeat + 4) % 4;
+    const toRel = (ev.targetSeat - mySeat + 4) % 4;
+    this.propsFx.triggerProp(
+      ev.propId,
+      this.getSeatAnchorPos(fromRel),
+      this.getSeatAnchorPos(toRel),
+    );
+  }
+
+  public triggerHuEffectEvent(ev: HuEffectEvent3D | null | undefined): void {
+    if (!this.active || this.disposed || !ev) return;
+    if (ev.id === this.lastHuEffectEventId) return;
+    this.lastHuEffectEventId = ev.id;
+
+    const mySeat = this.lastState?.mySeat ?? 0;
+    const winnerRel = (ev.winnerSeat - mySeat + 4) % 4;
+    this.triggerHuCelebration(winnerRel, ev.huLabel, ev.isSpecial);
   }
 
   public syncActionFx(actionFx?: ActionFxVM[]): void {
@@ -991,7 +1201,8 @@ export class Table3DEngine {
     const mySeat = this.lastState?.mySeat ?? 0;
     const rel = (heavy.seatIndex - mySeat + 4) % 4;
     if (heavy.type === 'hu' || heavy.type === 'tianhu' || heavy.type === 'wufu') {
-      this.triggerHuCelebration();
+      const isSpecial = heavy.type === 'tianhu' || heavy.type === 'wufu';
+      this.triggerHuCelebration(rel, heavy.text, isSpecial);
     } else {
       const center = this.getSeatMeldCenter(rel);
       this.spawnShockwave(center.x, center.z, 2.2, 0.38);
@@ -1019,7 +1230,7 @@ export class Table3DEngine {
     this.currentTurnRel =
       state.phase === 'playing' ? (state.currentTurnSeat - state.mySeat + 4) % 4 : -1;
 
-    // Detect Hu victory for 3D celebration
+    // Detect Hu victory for 3D celebration + golden dragon ribbons
     if (
       (state.phase === 'round_end' || state.phase === 'match_end') &&
       state.roundResult &&
@@ -1028,7 +1239,11 @@ export class Table3DEngine {
       const roundKey = `${state.roomId}-${state.roundNumber}-${state.roundResult.winnerSeat}`;
       if (this.lastCelebratedRoundKey !== roundKey) {
         this.lastCelebratedRoundKey = roundKey;
-        this.triggerHuCelebration();
+        const winSeat = state.roundResult.winnerSeat ?? state.mySeat;
+        const winRel = (winSeat - state.mySeat + 4) % 4;
+        const winLabel = state.roundResult.winType || '胡';
+        const isSpecial = /五福|天胡|地胡|双龙|七小对|提胡|跑双/.test(winLabel);
+        this.triggerHuCelebration(winRel, winLabel, isSpecial);
       }
     }
 
@@ -1039,7 +1254,6 @@ export class Table3DEngine {
       seatByRel[rel] = s;
     }
 
-    // Detect newly added discards & melds
     let newlyDiscardedRel: number | null = null;
     for (let rel = 0; rel < 4; rel++) {
       const seat = seatByRel[rel];
@@ -1095,7 +1309,6 @@ export class Table3DEngine {
       return;
     }
 
-    // Track instanced cursors across batched layers
     let backShadowCount = 0;
     let deckBodyCount = 0;
     let contactShadowCount = 0;
@@ -1122,12 +1335,7 @@ export class Table3DEngine {
       return idx;
     };
 
-    const pushDeckBodyInstance = (
-      x: number,
-      y: number,
-      z: number,
-      ry: number,
-    ): void => {
+    const pushDeckBodyInstance = (x: number, y: number, z: number, ry: number): void => {
       if (deckBodyCount >= MAX_DECK_BODY_TILES) return;
       const idx = deckBodyCount++;
       this.dummyObj.position.set(x, y, z);
@@ -1149,7 +1357,7 @@ export class Table3DEngine {
       this.contactShadowInstanced.setMatrixAt(idx, this.dummyObj.matrix);
     };
 
-    // 1. Sync Low 2-Column 3D Deck Stack (max 12 per column, total height <= 0.80!)
+    // 1. Sync Low 2-Column 3D Deck Stack
     const deckCount = Math.max(0, Math.min(24, state.deckRemaining));
     this.activeDeckCount = deckCount;
     this.deckBaseRing.visible = deckCount > 0;
@@ -1197,7 +1405,7 @@ export class Table3DEngine {
       }
     }
 
-    // 2. Sync 3 Opponent Standing Tile Rows (Top moved forward to z = -3.15 clear of top avatar!)
+    // 2. Sync 3 Opponent Standing Tile Rows
     const placeStandingRow = (count: number, rel: 1 | 2 | 3) => {
       const n = Math.max(0, Math.min(20, count));
       if (n === 0) return;
@@ -1237,21 +1445,16 @@ export class Table3DEngine {
     placeStandingRow(seatByRel[3]?.handCount ?? 0, 3);
     placeStandingRow(seatByRel[1]?.handCount ?? 0, 1);
 
-    // 3. Sync 4-Seat 3D Melds (dark SAO tiles batched into backShadowInstanced; face-up tiles enlarged!)
-    const faceUpMeldCount = this.syncMelds(
-      seatByRel,
-      pushBackShadowInstance,
-      pushContactShadow,
-    );
+    // 3. Sync 4-Seat 3D Melds
+    const faceUpMeldCount = this.syncMelds(seatByRel, pushBackShadowInstance, pushContactShadow);
 
-    // Finalize InstancedMesh counts & upload matrices
     this.backShadowInstanced.count = backShadowCount;
     this.backShadowInstanced.instanceMatrix.needsUpdate = true;
 
     this.deckBodyInstanced.count = deckBodyCount;
     this.deckBodyInstanced.instanceMatrix.needsUpdate = true;
 
-    // 4. Sync 4-Seat 3D Discard Rivers (enlarged & razor legible + smooth spotlight settle)
+    // 4. Sync 4-Seat 3D Discard Rivers
     const discardCount = this.syncDiscards(seatByRel, newlyDiscardedRel, pushContactShadow);
 
     this.contactShadowInstanced.count = contactShadowCount;
@@ -1313,7 +1516,6 @@ export class Table3DEngine {
 
       const totalTiles = melds.reduce((acc, m) => acc + m.tiles.length, 0);
       const maxSpan = rel === 0 ? 4.05 : rel === 2 ? 6.4 : 5.4;
-      // Enlarged scale for crisp 844x390 legibility (P1-6)
       const baseScale = rel === 0 ? 0.90 : rel === 2 ? 0.80 : 0.90;
       const widthBoost = 1.05;
       const groupGapUnit = 0.22;
@@ -1353,7 +1555,6 @@ export class Table3DEngine {
         const groupCenter = (groupStart + groupEnd) / 2;
         const groupWidth = (count - 1) * intraStep + tileW + 0.08;
 
-        // Batched dark-brass tray strip under each meld group
         if (usedTrays < MAX_MELD_TRAYS) {
           this.dummyObj.rotation.set(0, 0, 0);
           if (isHorizontal) {
@@ -1380,7 +1581,6 @@ export class Table3DEngine {
           const pz = rel === 0 ? 2.02 : rel === 2 ? -2.35 : cursor;
 
           if (isFaceDown) {
-            // Strictly anti-leak: batched into backShadowInstanced (NEVER binds real face texture!)
             pushBackShadow(px, baseY, pz, 0, rotY, Math.PI, sx, sy, sz);
           } else {
             const matched = this.isMatchHighlight(t);
@@ -1460,22 +1660,18 @@ export class Table3DEngine {
         let extraY = 0;
 
         if (rel === 0) {
-          // Self discards: clear right of self melds, comfortably above hand columns
           x = -1.05 + col * step;
           z = 1.48 + row * rowStep;
         } else if (rel === 2) {
-          // Top discards: centered below top melds, clear above deck/spotlight
           const rowCount = Math.min(perRow, count - row * perRow);
           const startX = ((rowCount - 1) * step) / 2;
           x = startX - col * step;
           z = -1.28 - row * 0.34;
           extraY = row * (tileH + 0.008);
         } else if (rel === 3) {
-          // Left discards: between left melds (-4.55) and deck (-1.48)
           x = -3.05 + row * rowStep;
           z = -1.65 + col * step;
         } else {
-          // Right discards: between right melds (+4.55) and spotlight (+0.95)
           x = 3.05 - row * rowStep;
           z = 1.25 - col * step;
         }
@@ -1496,7 +1692,6 @@ export class Table3DEngine {
           seatLatest = { x, z, rotY };
         }
 
-        // Smooth glide from center spotlight into discard river for the newest discarded tile
         if (
           isLastOfSeat &&
           newlyDiscardedRel === rel &&
@@ -1591,7 +1786,7 @@ export class Table3DEngine {
           endScale: SPOTLIGHT_SCALE,
           startRotX: 0,
           startRotY: 0,
-          startRotZ: Math.PI, // Starts face-down on top of deck -> true 180deg flip!
+          startRotZ: Math.PI,
           apexY: startPos.y + 1.35,
           elapsed: 0,
           duration: 0.40,
@@ -1601,14 +1796,19 @@ export class Table3DEngine {
         this.spotlightMesh.scale.setScalar(DECK_TILE_SCALE_XZ);
         this.spotlightMesh.rotation.set(0, 0, Math.PI);
       } else {
-        const startPos = this.getSeatAnchorPos(relFrom);
-        const spinY = relFrom === 1 ? -0.42 : relFrom === 3 ? 0.42 : relFrom === 2 ? -0.20 : 0.20;
-        const spinZ = relFrom === 1 ? -0.28 : relFrom === 3 ? 0.28 : 0.14;
+        // Zero-jump seamless transition from exact 3D hand tile release coordinates!
+        const handLaunch =
+          relFrom === 0 ? this.handController?.consumeDiscardLaunchNdc(spot.tile.id) : null;
+        const startPos = handLaunch
+          ? this.unprojectLaunchToTable(handLaunch.ndcX, handLaunch.ndcY)
+          : this.getSeatAnchorPos(relFrom);
+        const spinY = relFrom === 1 ? -0.42 : relFrom === 3 ? 0.42 : relFrom === 2 ? -0.20 : 0.16;
+        const spinZ = relFrom === 1 ? -0.28 : relFrom === 3 ? 0.28 : 0.12;
         this.spotlightAnim = {
           kind: 'discard',
           startPos,
           endPos: SPOTLIGHT_POS.clone(),
-          startScale: 0.90,
+          startScale: 0.92,
           endScale: SPOTLIGHT_SCALE,
           startRotX: -0.35,
           startRotY: spinY,
@@ -1619,7 +1819,7 @@ export class Table3DEngine {
           landed: false,
         };
         this.spotlightMesh.position.copy(startPos);
-        this.spotlightMesh.scale.setScalar(0.90);
+        this.spotlightMesh.scale.setScalar(0.92);
         this.spotlightMesh.rotation.set(-0.35, spinY, spinZ);
       }
     } else if (!this.spotlightAnim) {
@@ -1631,30 +1831,96 @@ export class Table3DEngine {
     return true;
   }
 
-  // ===== 60fps Animation Loop =====
+  // ===== 60fps Animation Loop (Dual Pass: Table + Foreground 3D Hand) =====
+
+  public renderNow(): void {
+    if (this.disposed || !this.active || !this.renderer) return;
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    let totalCalls = this.renderer.info.render.calls;
+    let totalTris = this.renderer.info.render.triangles;
+    if (this.handController?.isEnabled() && this.handController.getActiveCount() > 0) {
+      this.renderer.clearDepth();
+      this.renderer.render(this.handController.scene, this.handController.camera);
+      totalCalls += this.renderer.info.render.calls;
+      totalTris += this.renderer.info.render.triangles;
+    }
+    this.lastFrameDrawCalls = totalCalls;
+    this.lastFrameTriangles = totalTris;
+    this.firstFramePublished = true;
+    this.publishDebug();
+  }
 
   private startLoop(): void {
     this.stopLoop();
     this.lastFrameMs = performance.now();
+    this.renderNow();
     const tick = (nowMs: number) => {
       if (this.disposed || !this.active || !this.renderer) return;
       this.rafId = window.requestAnimationFrame(tick);
 
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+      const rawDt = (nowMs - this.lastFrameMs) / 1000;
+      const dt = Math.min(0.05, Math.max(0.001, rawDt));
       this.lastFrameMs = nowMs;
       this.elapsedSec += dt;
 
+      // Rolling FPS & Auto-LOD hysteresis (downgrades only after 3.5s continuous <26fps)
       this.fpsFrames++;
       this.fpsAccumSec += dt;
       if (this.fpsAccumSec >= 0.5) {
-        this.currentFps = Math.round(this.fpsFrames / this.fpsAccumSec);
+        const sampleWindow = this.fpsAccumSec;
+        this.currentFps = Math.round(this.fpsFrames / sampleWindow);
         this.fpsFrames = 0;
         this.fpsAccumSec = 0;
+
+        if (
+          this.qualityTier === 'auto' &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          rawDt < 0.25
+        ) {
+          if (this.currentFps < 26) {
+            this.lowFpsStreakSec += sampleWindow;
+            if (this.lowFpsStreakSec >= 3.5) {
+              this.lowFpsStreakSec = 0;
+              if (this.effectiveQuality === 'high') {
+                this.applyEffectiveQuality('medium');
+              } else if (this.effectiveQuality === 'medium') {
+                this.applyEffectiveQuality('low');
+              }
+            }
+          } else {
+            this.lowFpsStreakSec = 0;
+          }
+        }
         this.publishDebug();
       }
 
       this.stepAnimations(dt);
+      this.teahouseEnv?.update(dt, this.elapsedSec);
+      this.propsFx?.update(dt);
+      this.handController?.update(dt);
+
+      // Render Pass 1: Main 3D Tabletop + Teahouse Env + 3D Props/Hu VFX
+      this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
+      let totalCalls = this.renderer.info.render.calls;
+      let totalTris = this.renderer.info.render.triangles;
+
+      // Render Pass 2: Independent Foreground 3D Interactive Hand (depth-cleared)
+      if (this.handController?.isEnabled() && this.handController.getActiveCount() > 0) {
+        this.renderer.clearDepth();
+        this.renderer.render(this.handController.scene, this.handController.camera);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+      }
+
+      this.lastFrameDrawCalls = totalCalls;
+      this.lastFrameTriangles = totalTris;
+      if (!this.firstFramePublished) {
+        this.firstFramePublished = true;
+        this.publishDebug();
+      }
     };
     this.rafId = window.requestAnimationFrame(tick);
   }
@@ -1706,7 +1972,7 @@ export class Table3DEngine {
     }
     this.camera.lookAt(this.curCamLook);
 
-    // 2. Active top deck tile gentle micro-levitation inside backShadowInstanced
+    // 2. Active top deck tile gentle micro-levitation
     if (this.topDeckHover && this.activeDeckCount > 0) {
       const hover = this.topDeckHover;
       const floatY = this.reducedMotion ? 0.018 : 0.024 + 0.016 * Math.sin(t * 2.6);
@@ -1723,7 +1989,7 @@ export class Table3DEngine {
         : 0.16 + 0.08 * Math.sin(t * 2.6);
     }
 
-    // 3. Active turn rail glow indicator (toggles mesh.visible to save drawCalls)
+    // 3. Active turn rail glow indicator
     for (let rel = 0; rel < 4; rel++) {
       const entry = this.turnGlowEntries[rel];
       if (!entry) continue;
@@ -1745,7 +2011,8 @@ export class Table3DEngine {
       const z = THREE.MathUtils.lerp(anim.startPos.z, anim.endPos.z, p);
       const linearY = THREE.MathUtils.lerp(anim.startPos.y, anim.endPos.y, p);
       const arcBoost =
-        Math.sin(raw * Math.PI) * Math.max(0.2, anim.apexY - Math.max(anim.startPos.y, anim.endPos.y));
+        Math.sin(raw * Math.PI) *
+        Math.max(0.2, anim.apexY - Math.max(anim.startPos.y, anim.endPos.y));
       this.spotlightMesh.position.set(x, linearY + arcBoost, z);
 
       const s = THREE.MathUtils.lerp(anim.startScale, anim.endScale, p);
@@ -1769,7 +2036,12 @@ export class Table3DEngine {
       if (raw >= 1 && !anim.landed) {
         anim.landed = true;
         this.spotlightAnim = null;
-        this.spawnShockwave(SPOTLIGHT_POS.x, SPOTLIGHT_POS.z, anim.kind === 'draw' ? 1.9 : 2.15, 0.38);
+        this.spawnShockwave(
+          SPOTLIGHT_POS.x,
+          SPOTLIGHT_POS.z,
+          anim.kind === 'draw' ? 1.9 : 2.15,
+          0.38,
+        );
       }
     } else if (this.spotlightMesh.visible) {
       const hoverY = this.reducedMotion ? 0 : 0.02 * Math.sin(t * 3.2);
@@ -1821,10 +2093,10 @@ export class Table3DEngine {
       this.discardSettleAnims = remaining;
     }
 
-    // 7. Highlighted matching tiles emissive pulse & gentle micro-lift
-    if (this.highlightKind !== null) {
+    // 7. Highlighted matching tiles emissive pulse & micro-lift
+    if (this.highlightKind !== null || (this.handController?.isEnabled() ?? false)) {
       this.textures.updateHighlightPulse(t, this.reducedMotion);
-      if (!this.reducedMotion) {
+      if (this.highlightKind !== null && !this.reducedMotion) {
         const liftPulse = 0.048 + 0.014 * Math.sin(t * 5.2);
         for (const entry of this.highlightEntries) {
           if (entry.mesh.visible) {
@@ -1834,7 +2106,7 @@ export class Table3DEngine {
       }
     }
 
-    // 8. Expanding razor-thin warm-gold additive shockwave rings (peak opacity <= 0.45, 380ms)
+    // 8. Expanding razor-thin warm-gold additive shockwave rings
     for (const ring of this.shockwaves) {
       if (!ring.active) continue;
       ring.elapsed += dt;
@@ -1850,7 +2122,7 @@ export class Table3DEngine {
       ring.mat.opacity = (1 - raw) * (1 - raw) * 0.44;
     }
 
-    // 9. Batched spinning 3D luminous gold coins (Hu celebration, 1 drawCall!)
+    // 9. Batched spinning 3D luminous gold coins
     if (this.goldCoinsInstanced.visible) {
       let activeCoins = 0;
       let maxFade = 0;
@@ -1897,18 +2169,25 @@ export class Table3DEngine {
   // ===== Debug Telemetry =====
 
   public getDebugState(): Table3DDebugState {
-    const info = this.renderer?.info;
+    const handCount = this.handController?.getActiveCount() ?? 0;
     return {
       active: this.active && !this.disposed,
       renderer: this.rendererKind,
       tileMeshes: this.activeTileMeshCount,
+      hand3DCount: handCount,
       cameraPreset: this.cameraPreset,
       tableTheme: this.tableTheme,
       tileBack: this.tileBack,
+      qualityTier: this.qualityTier,
+      effectiveQuality: this.effectiveQuality,
+      pbrClearcoat: this.textures ? this.textures.isClearcoatActive() : false,
+      iblActive: Boolean(this.envHandle && this.effectiveQuality !== 'low'),
+      teahouseEnv: Boolean(this.teahouseEnv && !this.disposed),
+      hand3DActive: Boolean(this.handController?.isEnabled() && !this.disposed),
       fps: this.currentFps,
       disposed: this.disposed,
-      drawCalls: info ? info.render.calls : 0,
-      triangles: info ? info.render.triangles : 0,
+      drawCalls: this.lastFrameDrawCalls,
+      triangles: this.lastFrameTriangles,
       deckCount: this.activeDeckCount,
       spotlightActive: Boolean(this.spotlightMesh?.visible),
     };
@@ -1928,6 +2207,18 @@ export class Table3DEngine {
     this.active = false;
 
     this.stopLoop();
+
+    this.handController?.dispose();
+    this.handController = null;
+
+    this.teahouseEnv?.dispose();
+    this.teahouseEnv = null;
+
+    this.propsFx?.dispose();
+    this.propsFx = null;
+
+    this.envHandle?.dispose();
+    this.envHandle = null;
 
     if (this.textures) {
       this.textures.dispose();
@@ -1952,6 +2243,10 @@ export class Table3DEngine {
     this.meldTrayInstanced?.dispose();
     this.contactShadowInstanced?.dispose();
     this.goldCoinsInstanced?.dispose();
+
+    if (this.dirLight?.shadow?.map) {
+      this.dirLight.shadow.map.dispose();
+    }
 
     if (this.renderer) {
       const dom = this.renderer.domElement;
