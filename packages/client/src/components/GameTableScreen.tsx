@@ -53,6 +53,7 @@ import { useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
 import { DismissVoteModal, QuickChatDrawer } from './ChatAndVoteOverlays';
+import { Table3DCanvas, detectWebGLSupport } from '../three';
 
 interface GameTableScreenProps {
   state: TableStateVM;
@@ -794,7 +795,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const vp = useViewport();
   const fs = useFullscreen();
-  const [themePrefs] = useThemePrefs();
+  const [themePrefs, setThemePrefs] = useThemePrefs();
+  const [webglFallback, setWebglFallback] = useState<boolean>(() => !detectWebGLSupport());
+  const isTrue3D = themePrefs.renderMode === '3d' && !webglFallback;
 
   const flashArrangeToast = (msg?: string) => {
     if (!msg) return;
@@ -1246,12 +1249,30 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(5px, var(--safe-bottom)) max(12px, var(--safe-left))',
         overflow: 'hidden',
         position: 'relative',
-        backgroundColor: '#072418',
-        backgroundImage: `radial-gradient(ellipse 64% 56% at 50% 44%, rgba(254, 240, 138, 0.06) 0%, rgba(0, 0, 0, 0.04) 68%, rgba(0, 0, 0, 0.28) 100%), url(${tableBgUrl})`,
-        backgroundSize: '100% 100%',
-        backgroundPosition: 'center center',
+        backgroundColor: isTrue3D ? '#140b07' : '#072418',
+        backgroundImage: isTrue3D
+          ? undefined
+          : `radial-gradient(ellipse 64% 56% at 50% 44%, rgba(254, 240, 138, 0.06) 0%, rgba(0, 0, 0, 0.04) 68%, rgba(0, 0, 0, 0.28) 100%), url(${tableBgUrl})`,
+        backgroundSize: isTrue3D ? undefined : '100% 100%',
+        backgroundPosition: isTrue3D ? undefined : 'center center',
       }}
     >
+      {/* True Three.js 3D Tabletop & Solid Zipai Canvas Layer (auto-falls back to 2D if WebGL unavailable/lost) */}
+      {isTrue3D && (
+        <Table3DCanvas
+          state={state}
+          tableTheme={themePrefs.tableTheme}
+          tileBack={themePrefs.cardBack}
+          cameraPreset={themePrefs.cameraPreset}
+          highlightKind={selectedTileObj}
+          actionFx={actionFx}
+          reducedMotion={themePrefs.reducedMotion}
+          onWebGLFallback={() => {
+            setWebglFallback(true);
+            flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
+          }}
+        />
+      )}
 
       {/* Non-Blocking Portrait Suggestion Strip (allows immediate portrait play OR 1-tap landscape fullscreen) */}
       {vp.isNarrowPortrait && !dismissPortraitTip && (
@@ -1401,6 +1422,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1' }}>
             第{state.roundNumber}/{state.totalRounds}局
           </span>
+          {isTrue3D && state.phase === 'playing' && (
+            <span
+              style={{
+                whiteSpace: 'nowrap',
+                fontWeight: 900,
+                color: '#fde047',
+                background: 'rgba(180, 83, 9, 0.42)',
+                border: '1px solid rgba(253, 224, 71, 0.48)',
+                borderRadius: 999,
+                padding: '0 6px',
+                fontSize: 9.5,
+              }}
+            >
+              余{state.deckRemaining}张
+            </span>
+          )}
           <span className="compact-hide-sm" style={{ color: '#a7f3d0', whiteSpace: 'nowrap', fontSize: 10 }}>
             {ruleSummary}
           </span>
@@ -1420,6 +1457,63 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
         {/* Top-Right Floating Game Action Orbs & Pills */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          {/* Compact 3D / 2D Engine Switcher + 3D Camera Preset Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              if (themePrefs.renderMode === '3d') {
+                setThemePrefs({ renderMode: '2d' });
+                flashArrangeToast('已切换为 2D 经典手绘牌桌');
+              } else {
+                if (!detectWebGLSupport()) {
+                  setWebglFallback(true);
+                  flashArrangeToast('当前设备暂不支持 WebGL，保持 2D 经典牌桌');
+                  return;
+                }
+                setWebglFallback(false);
+                setThemePrefs({ renderMode: '3d' });
+                flashArrangeToast('已开启 Three.js 真 3D 牌桌');
+              }
+            }}
+            className={isTrue3D ? 'btn-gold' : 'game-hud-plaque'}
+            style={{
+              height: 26,
+              padding: '0 8px',
+              borderRadius: 999,
+              fontSize: 10,
+              fontWeight: 900,
+              color: isTrue3D ? '#2b1004' : '#fae8be',
+              whiteSpace: 'nowrap',
+            }}
+            title={isTrue3D ? '点击切换至 2D 经典手绘牌桌' : '点击切换至真 3D 立体牌桌'}
+          >
+            {isTrue3D ? '3D' : '2D'}
+          </button>
+          {isTrue3D && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                const nextCam = themePrefs.cameraPreset === 'classic3d' ? 'top3d' : 'classic3d';
+                setThemePrefs({ cameraPreset: nextCam });
+                flashArrangeToast(nextCam === 'top3d' ? '已切换高俯视 3D 视角' : '已切换经典 3D 视角');
+              }}
+              className="game-hud-plaque"
+              style={{
+                height: 26,
+                padding: '0 8px',
+                borderRadius: 999,
+                fontSize: 10,
+                fontWeight: 800,
+                color: '#a7f3d0',
+                whiteSpace: 'nowrap',
+              }}
+              title="切换 3D 镜头视角（经典 3D / 高俯视）"
+            >
+              {themePrefs.cameraPreset === 'top3d' ? '俯视' : '视角'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1559,11 +1653,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             : 'minmax(124px, 19%) 1fr minmax(124px, 19%)',
           gridTemplateRows: 'auto 1fr',
           gap: 4,
-          paddingTop: 2,
+          paddingTop: isTrue3D ? 0 : 2,
           position: 'relative',
         }}
       >
-        {/* Top Seat (对家) */}
+        {/* Top Seat (对家 — hugs top rosewood rail in True 3D so opponent 3D rack stays 100% unobstructed!) */}
         <div
           style={{
             gridColumn: '1 / span 3',
@@ -1571,9 +1665,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             alignItems: 'flex-start',
             justifyContent: 'center',
             gap: 8,
+            marginTop: isTrue3D ? (vp.width >= 780 ? -18 : -4) : 0,
           }}
         >
-          <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+          {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
           <SeatPlate
             seat={topSeat}
             isActive={state.phase === 'playing' && state.currentTurnSeat === topSeat.seatIndex}
@@ -1585,13 +1680,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             onClickAvatar={() => setPropPopoverSeat(topSeat.seatIndex as SeatIndex)}
           />
-          <MeldCluster
-            melds={topSeat.melds}
-            isOpponent
-            compact
-            matchTile={selectedTileObj}
-            cardBack={themePrefs.cardBack}
-          />
+          {!isTrue3D && (
+            <MeldCluster
+              melds={topSeat.melds}
+              isOpponent
+              compact
+              matchTile={selectedTileObj}
+              cardBack={themePrefs.cardBack}
+            />
+          )}
         </div>
 
         {/* Left Seat (上家) */}
@@ -1617,53 +1714,61 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(leftSeat.seatIndex as SeatIndex)}
           />
-          <MeldCluster
-            melds={leftSeat.melds}
-            isOpponent
-            compact
-            matchTile={selectedTileObj}
-            cardBack={themePrefs.cardBack}
-          />
-          <DiscardStrip tiles={leftSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+          {!isTrue3D && (
+            <>
+              <MeldCluster
+                melds={leftSeat.melds}
+                isOpponent
+                compact
+                matchTile={selectedTileObj}
+                cardBack={themePrefs.cardBack}
+              />
+              <DiscardStrip tiles={leftSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+            </>
+          )}
         </div>
 
-        {/* Center Felt Zone: 3D Deck Stack + Spotlight Tile OR Waiting Controls */}
+        {/* Center Felt Zone: Waiting Controls, 2D Deck/Spotlight (when 2D) OR Clean Open 3D Stage (when True 3D) */}
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'center',
+            justifyContent: isTrue3D && state.phase === 'playing' ? 'flex-end' : 'center',
             position: 'relative',
             gap: 5,
-            marginTop: -10,
+            marginTop: isTrue3D ? 0 : -10,
+            paddingBottom: isTrue3D && state.phase === 'playing' ? 2 : 0,
+            pointerEvents: state.phase === 'waiting' ? 'auto' : 'none',
           }}
         >
-          {/* Pure Embossed Gold Calligraphy Watermark (no rectangular CSS box!) */}
-          <div
-            style={{
-              position: 'absolute',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              pointerEvents: 'none',
-              userSelect: 'none',
-              opacity: 0.16,
-            }}
-          >
+          {/* Pure Embossed Gold Calligraphy Watermark (only in 2D mode; 3D table renders watermark directly on felt!) */}
+          {!isTrue3D && (
             <div
               style={{
-                fontFamily: 'var(--font-serif)',
-                fontSize: 'clamp(20px, 2.8vw, 34px)',
-                fontWeight: 900,
-                letterSpacing: 10,
-                color: '#f5cb5c',
-                textShadow: '0 2px 4px rgba(0,0,0,0.65)',
+                position: 'absolute',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                pointerEvents: 'none',
+                userSelect: 'none',
+                opacity: 0.16,
               }}
             >
-              攸县碰胡
+              <div
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: 'clamp(20px, 2.8vw, 34px)',
+                  fontWeight: 900,
+                  letterSpacing: 10,
+                  color: '#f5cb5c',
+                  textShadow: '0 2px 4px rgba(0,0,0,0.65)',
+                }}
+              >
+                攸县碰胡
+              </div>
             </div>
-          </div>
+          )}
 
           {state.phase === 'waiting' ? (
             <div
@@ -1717,7 +1822,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
+          ) : isTrue3D ? null : (
             <div style={{ display: 'flex', alignItems: 'center', gap: isLargeTable ? 28 : 22, zIndex: 6 }}>
               {/* 3D Layered Deck Stack (牌墩 — grounded shadow + gentle top-card 3D levitation) */}
               <div
@@ -1849,14 +1954,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           )}
 
-          {/* Lightweight Live Play-by-Play / Turn Notice Strip (mutually exclusive with Manual Arrange, Dragging, AND Active Action Prompt!) */}
+          {/* Lightweight Live Play-by-Play / Spotlight Origin Strip (below 3D spotlight, mutually exclusive with Manual Arrange, Dragging, AND Active Action Prompt!) */}
           {state.phase === 'playing' && !showManualArrangeBar && !dragState?.dragging && !hasActionPrompt && (
             <div
               style={{
                 fontSize: 10.5,
                 color: isMyTurnDiscard ? '#fef08a' : '#d1fae5',
-                background: isMyTurnDiscard ? 'rgba(146, 64, 14, 0.72)' : 'rgba(10, 14, 12, 0.46)',
-                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.14)',
+                background: isMyTurnDiscard ? 'rgba(146, 64, 14, 0.72)' : 'rgba(10, 14, 12, 0.54)',
+                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.16)',
                 borderRadius: 999,
                 padding: '2px 12px',
                 fontWeight: 700,
@@ -1869,8 +1974,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             >
               {isMyTurnDiscard
                 ? '轮到您出牌：单击选中再点 / 双击 / 上滑即可出牌'
-                : state.lastActionNotice ||
-                  `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
+                : isTrue3D && state.spotlightTile
+                  ? `${spotlightOriginLabel}${state.lastActionNotice ? ` · ${state.lastActionNotice}` : ''}`
+                  : state.lastActionNotice ||
+                    `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
             </div>
           )}
         </div>
@@ -1898,14 +2005,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(rightSeat.seatIndex as SeatIndex)}
           />
-          <MeldCluster
-            melds={rightSeat.melds}
-            isOpponent
-            compact
-            matchTile={selectedTileObj}
-            cardBack={themePrefs.cardBack}
-          />
-          <DiscardStrip tiles={rightSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+          {!isTrue3D && (
+            <>
+              <MeldCluster
+                melds={rightSeat.melds}
+                isOpponent
+                compact
+                matchTile={selectedTileObj}
+                cardBack={themePrefs.cardBack}
+              />
+              <DiscardStrip tiles={rightSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+            </>
+          )}
         </div>
       </div>
 
@@ -2127,15 +2238,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5 }}>
-            <MeldCluster
-              melds={selfSeat.melds}
-              compact
-              matchTile={selectedTileObj}
-              cardBack={themePrefs.cardBack}
-            />
-            <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
-          </div>
+          {!isTrue3D && (
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5 }}>
+              <MeldCluster
+                melds={selfSeat.melds}
+                compact
+                matchTile={selectedTileObj}
+                cardBack={themePrefs.cardBack}
+              />
+              <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <SeatPlate
               seat={selfSeat}

@@ -697,6 +697,94 @@ export const SettingsModal: React.FC<{
           >
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
+                牌桌渲染引擎
+              </div>
+              <div style={{ fontSize: 10, color: '#cbb78e' }}>
+                Three.js 真 3D 立体牌桌与实体骨牌（不支持时自动降级 2D）
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+              <button
+                type="button"
+                className={themePrefs.renderMode === '3d' ? 'btn-gold' : 'btn-wood'}
+                style={{ padding: '4px 10px', fontSize: 11 }}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setThemePrefs({ renderMode: '3d' });
+                }}
+              >
+                真 3D 牌桌
+              </button>
+              <button
+                type="button"
+                className={themePrefs.renderMode === '2d' ? 'btn-gold' : 'btn-wood'}
+                style={{ padding: '4px 10px', fontSize: 11 }}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setThemePrefs({ renderMode: '2d' });
+                }}
+              >
+                2D 经典手绘
+              </button>
+            </div>
+          </div>
+          {themePrefs.renderMode === '3d' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingTop: 5,
+                borderTop: '1px solid rgba(230,182,71,0.18)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
+                  3D 牌桌镜头视角
+                </div>
+                <div style={{ fontSize: 10, color: '#cbb78e' }}>
+                  坐姿经典 3D 纵深感，或高俯视全景清晰看牌
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className={themePrefs.cameraPreset === 'classic3d' ? 'btn-gold' : 'btn-wood'}
+                  style={{ padding: '4px 10px', fontSize: 11 }}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setThemePrefs({ cameraPreset: 'classic3d' });
+                  }}
+                >
+                  经典 3D
+                </button>
+                <button
+                  type="button"
+                  className={themePrefs.cameraPreset === 'top3d' ? 'btn-gold' : 'btn-wood'}
+                  style={{ padding: '4px 10px', fontSize: 11 }}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setThemePrefs({ cameraPreset: 'top3d' });
+                  }}
+                >
+                  高俯视 3D
+                </button>
+              </div>
+            </div>
+          )}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingTop: 5,
+              borderTop: '1px solid rgba(230,182,71,0.18)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>
                 精简 3D 动效（低配省电模式）
               </div>
               <div style={{ fontSize: 10, color: '#cbb78e' }}>

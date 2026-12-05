@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 
 export type TableThemeId = 'jade' | 'mahogany' | 'porcelain';
 export type CardBackId = 'brocade' | 'celadon';
+export type RenderModeId = '3d' | '2d';
+export type CameraPresetId = 'classic3d' | 'top3d';
 
 export interface ThemePrefs {
   tableTheme: TableThemeId;
   cardBack: CardBackId;
+  /** True 3D Three.js tabletop ('3d') vs classic 2D hand-painted tabletop ('2d') */
+  renderMode: RenderModeId;
+  /** 3D camera viewing angle preset */
+  cameraPreset: CameraPresetId;
   /** Low-power / reduced 3D motion mode: disables dust, shake, Canvas particles & simplifies 3D flips */
   reducedMotion: boolean;
 }
@@ -32,7 +38,13 @@ export const CARD_BACKS: readonly {
 ];
 
 const STORAGE_KEY = 'yxph_theme_prefs_v1';
-const DEFAULT_PREFS: ThemePrefs = { tableTheme: 'jade', cardBack: 'brocade', reducedMotion: false };
+const DEFAULT_PREFS: ThemePrefs = {
+  tableTheme: 'jade',
+  cardBack: 'brocade',
+  renderMode: '3d',
+  cameraPreset: 'classic3d',
+  reducedMotion: false,
+};
 
 let currentPrefs: ThemePrefs = loadPrefs();
 const listeners = new Set<(p: ThemePrefs) => void>();
@@ -45,6 +57,8 @@ function loadPrefs(): ThemePrefs {
       return {
         tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
         cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
+        renderMode: p.renderMode === '2d' ? '2d' : '3d',
+        cameraPreset: p.cameraPreset === 'top3d' ? 'top3d' : 'classic3d',
         reducedMotion: Boolean(p.reducedMotion),
       };
     }
@@ -58,6 +72,8 @@ function applyToDom(p: ThemePrefs) {
   if (typeof document === 'undefined') return;
   document.documentElement.setAttribute('data-table-theme', p.tableTheme);
   document.documentElement.setAttribute('data-card-back', p.cardBack);
+  document.documentElement.setAttribute('data-render-mode', p.renderMode);
+  document.documentElement.setAttribute('data-camera-preset', p.cameraPreset);
   document.documentElement.setAttribute('data-reduced-motion', p.reducedMotion ? 'true' : 'false');
 }
 
