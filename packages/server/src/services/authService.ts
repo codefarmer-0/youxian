@@ -1,0 +1,514 @@
+import type { AuthResponse, RealNameStatus, UserProfile } from '@youxian/shared';
+import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, type ServerConfig } from '../config.js';
+import type { AppDatabase, UserRow } from '../db/database.js';
+import {
+  hashPassword,
+  randomDigits,
+  randomId,
+  sha256Hex,
+  signJwt,
+  verifyJwt,
+  verifyPassword,
+} from '../utils/crypto.js';
+import { HttpError } from '../utils/http.js';
+
+export interface WeChatAuthAdapter {
+  exchangeCode(code: string): Promise<{ openid: string; nickname: string; avatar: string }>;
+}
+
+export interface PhoneAuthAdapter {
+  sendCode(phone: string): Promise<{ codeSent: boolean; debugCode?: string }>;
+  verifyCode(phone: string, code: string): Promise<boolean>;
+}
+
+export interface RealNameComplianceStatus {
+  verified: boolean;
+  realNameStatus: RealNameStatus;
+  realNameMasked: string | null;
+  isMinor: boolean;
+  ageGroup: string;
+  canPlayNow: boolean;
+  remainingMinutesToday: number;
+  restrictionReason?: string;
+}
+
+class DefaultWeChatAdapter implements WeChatAuthAdapter {
+  constructor(private readonly config: ServerConfig) {}
+
+  async exchangeCode(code: string): Promise<{ openid: string; nickname: string; avatar: string }> {
+    if (!code || code.trim().length < 4) {
+      throw new HttpError(400, 'INVALID_WECHAT_CODE', 'Invalid WeChat authorization code');
+    }
+    if (this.config.wechatAppId && this.config.wechatAppSecret && !code.startsWith('mock_')) {
+      throw new HttpError(
+        501,
+        'WECHAT_REMOTE_NOT_ENABLED',
+        'WeChat OAuth remote endpoint requires production network credentials'
+      );
+    }
+    const openid = `wx_${sha256Hex(code).slice(0, 16)}`;
+    return {
+      openid,
+      nickname: `微信牌友_${openid.slice(-4)}`,
+      avatar: 'portrait-player',
+    };
+  }
+}
+
+class DefaultPhoneAdapter implements PhoneAuthAdapter {
+  private readonly codes = new Map<string, { code: string; expiresAt: number }>();
+
+  constructor(private readonly config: ServerConfig) {}
+
+  async sendCode(phone: string): Promise<{ codeSent: boolean; debugCode?: string }> {
+    if (!/^1\d{10}$/.test(phone)) {
+      throw new HttpError(400, 'INVALID_PHONE', 'Please provide a valid 11-digit China mobile number');
+    }
+    const code = this.config.nodeEnv === 'production' ? randomDigits(6) : '123456';
+    this.codes.set(phone, { code, expiresAt: Date.now() + 5 * 60_000 });
+    return {
+      codeSent: true,
+      ...(this.config.nodeEnv !== 'production' ? { debugCode: code } : {}),
+    };
+  }
+
+  async verifyCode(phone: string, code: string): Promise<boolean> {
+    if (this.config.nodeEnv !== 'production' && code === '123456') {
+      return true;
+    }
+    const entry = this.codes.get(phone);
+    if (!entry || entry.expiresAt < Date.now()) return false;
+    if (entry.code !== code) return false;
+    this.codes.delete(phone);
+    return true;
+  }
+}
+
+export function getRealNameStatus(row: UserRow): RealNameStatus {
+  if (row.real_name_verified !== 1) return 'UNVERIFIED';
+  return row.is_minor === 1 ? 'MINOR' : 'ADULT';
+}
+
+export function toUserProfile(row: UserRow): UserProfile {
+  const winRate =
+    row.total_games > 0 ? Number(((row.total_wins / row.total_games) * 100).toFixed(1)) : 0;
+  return {
+    id: row.id,
+    username: row.username ?? row.id,
+    nickname: row.nickname,
+    avatar: row.avatar,
+    isGuest: row.login_type === 'guest',
+    gold: row.gold,
+    roomCards: row.diamonds,
+    realNameStatus: getRealNameStatus(row),
+    totalMatches: row.total_games,
+    totalWins: row.total_wins,
+    winRate,
+    isBanned: row.banned_until > Date.now(),
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function parseChineseIdCard(idCard: string): { valid: boolean; birthYear: number; age: number } {
+  const trimmed = idCard.trim().toUpperCase();
+  if (!/^\d{17}[\dX]$/.test(trimmed)) {
+    return { valid: false, birthYear: 0, age: 0 };
+  }
+  const year = Number.parseInt(trimmed.slice(6, 10), 10);
+  const month = Number.parseInt(trimmed.slice(10, 12), 10);
+  const day = Number.parseInt(trimmed.slice(12, 14), 10);
+  if (
+    year < 1900 ||
+    year > new Date().getFullYear() ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return { valid: false, birthYear: 0, age: 0 };
+  }
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  if (now.getMonth() + 1 < month || (now.getMonth() + 1 === month && now.getDate() < day)) {
+    age -= 1;
+  }
+  return { valid: true, birthYear: year, age };
+}
+
+function maskRealName(name: string): string {
+  const s = name.trim();
+  if (s.length <= 1) return '*';
+  if (s.length === 2) return `${s[0]}*`;
+  return `${s[0]}${'*'.repeat(s.length - 2)}${s[s.length - 1]}`;
+}
+
+export class AuthService {
+  public readonly wechatAdapter: WeChatAuthAdapter;
+  public readonly phoneAdapter: PhoneAuthAdapter;
+
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly config: ServerConfig,
+    adapters?: { wechat?: WeChatAuthAdapter; phone?: PhoneAuthAdapter }
+  ) {
+    this.wechatAdapter = adapters?.wechat ?? new DefaultWeChatAdapter(config);
+    this.phoneAdapter = adapters?.phone ?? new DefaultPhoneAdapter(config);
+  }
+
+  public getUserById(userId: string): UserRow | null {
+    const row = this.db.db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as
+      | UserRow
+      | undefined;
+    return row ?? null;
+  }
+
+  public requireActiveUser(userId: string): UserRow {
+    const user = this.getUserById(userId);
+    if (!user) {
+      throw new HttpError(401, 'USER_NOT_FOUND', 'User not found');
+    }
+    if (user.banned_until > Date.now()) {
+      throw new HttpError(
+        403,
+        'USER_BANNED',
+        `Account is suspended until ${new Date(user.banned_until).toISOString()}${user.ban_reason ? `: ${user.ban_reason}` : ''}`
+      );
+    }
+    return user;
+  }
+
+  private initialBalances(isGuest: boolean): { gold: number; diamonds: number } {
+    if (this.config.testMaxAssets) {
+      return { gold: TEST_MAX_GOLD, diamonds: TEST_MAX_YUANBAO };
+    }
+    return isGuest ? { gold: 10000, diamonds: 20 } : { gold: 12000, diamonds: 30 };
+  }
+
+  public guestLogin(nickname?: string): AuthResponse {
+    const now = Date.now();
+    const id = randomId('usr');
+    const guestNick =
+      nickname && nickname.trim().length > 0
+        ? nickname.trim().slice(0, 20)
+        : `游客_${randomDigits(5)}`;
+    const avatar = 'portrait-player';
+    const bal = this.initialBalances(true);
+
+    this.db.db
+      .prepare(
+        `INSERT INTO users (id, nickname, avatar, login_type, gold, diamonds, role, created_at, updated_at)
+         VALUES (?, ?, ?, 'guest', ?, ?, 'player', ?, ?)`
+      )
+      .run(id, guestNick, avatar, bal.gold, bal.diamonds, now, now);
+
+    const user = this.requireActiveUser(id);
+    return this.issueTokens(user);
+  }
+
+  public register(username: string, password: string, nickname?: string): AuthResponse {
+    const cleanUser = username.trim();
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(cleanUser)) {
+      throw new HttpError(
+        400,
+        'INVALID_USERNAME',
+        'Username must be 3-24 characters (letters, digits, underscore)'
+      );
+    }
+    if (!password || password.length < 6 || password.length > 64) {
+      throw new HttpError(400, 'INVALID_PASSWORD', 'Password must be 6-64 characters');
+    }
+
+    const existing = this.db.db
+      .prepare('SELECT id FROM users WHERE username = ?')
+      .get(cleanUser) as { id: string } | undefined;
+    if (existing) {
+      throw new HttpError(409, 'USERNAME_TAKEN', 'Username is already registered');
+    }
+
+    const now = Date.now();
+    const id = randomId('usr');
+    const { hash, salt } = hashPassword(password);
+    const nick = (nickname?.trim() || cleanUser).slice(0, 20);
+    const avatar = 'portrait-player';
+    const bal = this.initialBalances(false);
+
+    this.db.db
+      .prepare(
+        `INSERT INTO users
+         (id, username, password_hash, password_salt, nickname, avatar, login_type, gold, diamonds, role, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'password', ?, ?, 'player', ?, ?)`
+      )
+      .run(id, cleanUser, hash, salt, nick, avatar, bal.gold, bal.diamonds, now, now);
+
+    const user = this.requireActiveUser(id);
+    return this.issueTokens(user);
+  }
+
+  public loginWithPassword(username: string, password: string): AuthResponse {
+    const cleanUser = username.trim();
+    const row = this.db.db
+      .prepare('SELECT * FROM users WHERE username = ?')
+      .get(cleanUser) as UserRow | undefined;
+    if (!row || !row.password_hash || !row.password_salt) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid username or password');
+    }
+    if (!verifyPassword(password, row.password_hash, row.password_salt)) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid username or password');
+    }
+    const active = this.requireActiveUser(row.id);
+    return this.issueTokens(active);
+  }
+
+  public async loginWithWeChat(code: string): Promise<AuthResponse> {
+    const info = await this.wechatAdapter.exchangeCode(code);
+    let row = this.db.db
+      .prepare('SELECT * FROM users WHERE openid = ?')
+      .get(info.openid) as UserRow | undefined;
+
+    if (!row) {
+      const now = Date.now();
+      const id = randomId('usr');
+      const bal = this.initialBalances(false);
+      this.db.db
+        .prepare(
+          `INSERT INTO users
+           (id, nickname, avatar, login_type, openid, gold, diamonds, role, created_at, updated_at)
+           VALUES (?, ?, ?, 'wechat', ?, ?, ?, 'player', ?, ?)`
+        )
+        .run(id, info.nickname, info.avatar, info.openid, bal.gold, bal.diamonds, now, now);
+      row = this.requireActiveUser(id);
+    } else {
+      row = this.requireActiveUser(row.id);
+    }
+    return this.issueTokens(row);
+  }
+
+  public async sendPhoneCode(phone: string): Promise<{ codeSent: boolean; debugCode?: string }> {
+    return this.phoneAdapter.sendCode(phone);
+  }
+
+  public async loginWithPhone(phone: string, code: string): Promise<AuthResponse> {
+    const ok = await this.phoneAdapter.verifyCode(phone, code);
+    if (!ok) {
+      throw new HttpError(401, 'INVALID_SMS_CODE', 'SMS verification code is invalid or expired');
+    }
+    let row = this.db.db
+      .prepare('SELECT * FROM users WHERE phone = ?')
+      .get(phone) as UserRow | undefined;
+    if (!row) {
+      const now = Date.now();
+      const id = randomId('usr');
+      const nick = `牌友_${phone.slice(-4)}`;
+      const bal = this.initialBalances(false);
+      this.db.db
+        .prepare(
+          `INSERT INTO users
+           (id, nickname, avatar, login_type, phone, gold, diamonds, role, created_at, updated_at)
+           VALUES (?, ?, 'portrait-player', 'phone', ?, ?, ?, 'player', ?, ?)`
+        )
+        .run(id, nick, phone, bal.gold, bal.diamonds, now, now);
+      row = this.requireActiveUser(id);
+    } else {
+      row = this.requireActiveUser(row.id);
+    }
+    return this.issueTokens(row);
+  }
+
+  public refreshAccessToken(refreshToken: string): AuthResponse {
+    const payload = verifyJwt(refreshToken, this.config.jwtRefreshSecret, 'refresh');
+    if (!payload) {
+      throw new HttpError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+    }
+    const tokenHash = sha256Hex(refreshToken);
+    const stored = this.db.db
+      .prepare('SELECT * FROM refresh_tokens WHERE token_hash = ?')
+      .get(tokenHash) as
+      | { token_hash: string; user_id: string; expires_at: number; revoked: number }
+      | undefined;
+
+    if (!stored || stored.revoked === 1 || stored.expires_at < Date.now()) {
+      throw new HttpError(401, 'REFRESH_TOKEN_REVOKED', 'Refresh token has been revoked or expired');
+    }
+
+    this.db.db
+      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?')
+      .run(tokenHash);
+
+    const user = this.requireActiveUser(payload.sub);
+    return this.issueTokens(user);
+  }
+
+  public revokeRefreshToken(refreshToken: string): void {
+    const tokenHash = sha256Hex(refreshToken);
+    this.db.db
+      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?')
+      .run(tokenHash);
+  }
+
+  public verifyAccessToken(token: string): UserRow {
+    const payload = verifyJwt(token, this.config.jwtSecret, 'access');
+    if (!payload) {
+      throw new HttpError(401, 'UNAUTHORIZED', 'Invalid or expired access token');
+    }
+    return this.requireActiveUser(payload.sub);
+  }
+
+  public verifyRealName(userId: string, realName: string, idCard: string): RealNameComplianceStatus {
+    const user = this.requireActiveUser(userId);
+    const cleanName = realName.trim();
+    if (cleanName.length < 2 || cleanName.length > 20) {
+      throw new HttpError(400, 'INVALID_REAL_NAME', 'Real name must be 2-20 characters');
+    }
+    const parsed = parseChineseIdCard(idCard);
+    if (!parsed.valid) {
+      throw new HttpError(400, 'INVALID_ID_CARD', 'Invalid 18-digit resident ID card number');
+    }
+    const isMinor = parsed.age < 18 ? 1 : 0;
+    const ageGroup =
+      parsed.age < 8
+        ? 'under_8'
+        : parsed.age < 16
+          ? '8_to_15'
+          : parsed.age < 18
+            ? '16_to_17'
+            : 'adult';
+    const masked = maskRealName(cleanName);
+    const idHash = sha256Hex(idCard.trim().toUpperCase());
+
+    this.db.db
+      .prepare(
+        `UPDATE users
+         SET real_name_verified = 1, real_name_masked = ?, id_card_hash = ?,
+             is_minor = ?, age_group = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(masked, idHash, isMinor, ageGroup, Date.now(), user.id);
+
+    this.db.db
+      .prepare(
+        `INSERT INTO user_tasks (user_id, task_id, progress, target, claimed, updated_at)
+         VALUES (?, 'task_real_name', 1, 1, 0, ?)
+         ON CONFLICT(user_id, task_id) DO UPDATE SET progress = 1, updated_at = excluded.updated_at`
+      )
+      .run(user.id, Date.now());
+
+    return this.getComplianceStatus(user.id);
+  }
+
+  public getComplianceStatus(userId: string, nowDate = new Date()): RealNameComplianceStatus {
+    const user = this.requireActiveUser(userId);
+    const today = todayStr();
+    const playedToday = user.last_play_date === today ? user.daily_play_minutes : 0;
+    const realNameStatus = getRealNameStatus(user);
+
+    if (user.real_name_verified !== 1) {
+      if (this.config.antiAddictionStrict) {
+        return {
+          verified: false,
+          realNameStatus,
+          realNameMasked: null,
+          isMinor: false,
+          ageGroup: 'unverified',
+          canPlayNow: false,
+          remainingMinutesToday: 0,
+          restrictionReason: '根据国家新闻出版署防沉迷规定，请先完成实名认证后再进行游戏。',
+        };
+      }
+      const remaining = Math.max(0, 60 - playedToday);
+      return {
+        verified: false,
+        realNameStatus,
+        realNameMasked: null,
+        isMinor: false,
+        ageGroup: 'unverified',
+        canPlayNow: remaining > 0,
+        remainingMinutesToday: remaining,
+        restrictionReason:
+          remaining <= 0 ? '游客体验时长已满，请完成实名认证后继续游戏。' : undefined,
+      };
+    }
+
+    if (user.is_minor === 1) {
+      const day = nowDate.getDay();
+      const hour = nowDate.getHours();
+      const allowedWindow = (day === 0 || day === 5 || day === 6) && hour === 20;
+      const remaining = Math.max(0, 60 - playedToday);
+      if (!allowedWindow || remaining <= 0) {
+        return {
+          verified: true,
+          realNameStatus,
+          realNameMasked: user.real_name_masked,
+          isMinor: true,
+          ageGroup: user.age_group,
+          canPlayNow: false,
+          remainingMinutesToday: remaining,
+          restrictionReason:
+            '未成年人仅可在周五、周六、周日及法定节假日 20:00-21:00 进行最多1小时游戏。',
+        };
+      }
+      return {
+        verified: true,
+        realNameStatus,
+        realNameMasked: user.real_name_masked,
+        isMinor: true,
+        ageGroup: user.age_group,
+        canPlayNow: true,
+        remainingMinutesToday: remaining,
+      };
+    }
+
+    return {
+      verified: true,
+      realNameStatus,
+      realNameMasked: user.real_name_masked,
+      isMinor: false,
+      ageGroup: user.age_group,
+      canPlayNow: true,
+      remainingMinutesToday: 1440,
+    };
+  }
+
+  public addPlayMinutes(userId: string, minutes: number): void {
+    if (minutes <= 0) return;
+    const today = todayStr();
+    const user = this.getUserById(userId);
+    if (!user) return;
+    const base = user.last_play_date === today ? user.daily_play_minutes : 0;
+    this.db.db
+      .prepare('UPDATE users SET daily_play_minutes = ?, last_play_date = ?, updated_at = ? WHERE id = ?')
+      .run(base + minutes, today, Date.now(), userId);
+  }
+
+  private issueTokens(user: UserRow): AuthResponse {
+    const access = signJwt(
+      { sub: user.id, role: user.role, typ: 'access' },
+      this.config.jwtSecret,
+      this.config.jwtAccessTtlSec
+    );
+    const refresh = signJwt(
+      { sub: user.id, role: user.role, typ: 'refresh' },
+      this.config.jwtRefreshSecret,
+      this.config.jwtRefreshTtlSec
+    );
+
+    this.db.db
+      .prepare(
+        `INSERT INTO refresh_tokens (token_hash, user_id, expires_at, revoked, created_at)
+         VALUES (?, ?, ?, 0, ?)`
+      )
+      .run(sha256Hex(refresh.token), user.id, refresh.expiresAt, Date.now());
+
+    return {
+      user: toUserProfile(user),
+      tokens: {
+        accessToken: access.token,
+        refreshToken: refresh.token,
+        expiresIn: this.config.jwtAccessTtlSec,
+      },
+    };
+  }
+}

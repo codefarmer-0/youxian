@@ -1,0 +1,24 @@
+{
+  "version": "1.0.5",
+  "versionCode": 5,
+  "minSupportedVersionCode": 1,
+  "forceUpdate": false,
+  "releaseNotes": [
+    "全新3D牌桌景深、弧形透视手牌与3.5px古骨立体字牌",
+    "新增整理牌3D波浪翻转、开局3D扇形发牌与拖拽惯性3D倾角回弹",
+    "新增牌墩真双面3D翻牌亮牌、3D抛牌落地波纹与印章重砸微震",
+    "新增胡牌史诗级3D鎏金玉玺庆典、3D翻滚金币花瓣与结算波浪展牌",
+    "设置新增「精简3D动效」低配省电模式"
+  ],
+  "fileName": "youxian-penghu.apk",
+  "downloadUrl": "https://fail2banclientaws4.petsanything.com/apk/youxian-penghu.apk?v=c39744fcb7f0",
+  "sizeBytes": 5074185,
+  "sha256": "c39744fcb7f07c253262fbe505aee3fa3367a72536696ee44e0b58d8c1ce5103",
+  "builtAt": "2026-12-05T07:50:20Z",
+  "minSdk": 22,
+  "targetSdk": 34,
+  "packageId": "com.xiangyun.youxianpenghu",
+  "appName": "湘韵·攸县碰胡",
+  "signed": true,
+  "signingCertSha256": "ab5e7bfcf15aed7aa4c9a755035575c49edfe9f9259795cccf067b5ad2203618"
+}

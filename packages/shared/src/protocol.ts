@@ -1,0 +1,100 @@
+import type {
+  ActionType,
+  Announcement,
+  DissolveVoteState,
+  GoldTier,
+  MatchSummary,
+  PlayerActionInput,
+  RoomConfig,
+  RoomSnapshot,
+  RoundResult,
+  SanitizedGameState,
+  SeatIndex,
+  TileId,
+} from './types.js';
+
+// ============================================================
+// WebSocket 客户端 -> 服务端消息协议
+// ============================================================
+
+export type ClientMessage =
+  | { type: 'AUTH'; token: string }
+  | { type: 'PING'; ts: number }
+  | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string }
+  | { type: 'JOIN_ROOM'; roomCode: string }
+  | { type: 'LEAVE_ROOM' }
+  | { type: 'READY'; ready: boolean }
+  | { type: 'START_GAME'; fillAi?: boolean }
+  | { type: 'GAME_ACTION'; action: Omit<PlayerActionInput, 'seat'> }
+  | { type: 'NEXT_ROUND' }
+  | { type: 'REQUEST_DISSOLVE' }
+  | { type: 'VOTE_DISSOLVE'; agree: boolean }
+  | { type: 'TOGGLE_AUTO_PLAY'; enabled: boolean }
+  | { type: 'CHAT_QUICK'; quickId: string }
+  | { type: 'CHAT_EMOJI'; emojiId: string }
+  | { type: 'CHAT_TEXT'; text: string }
+  | { type: 'CHAT_VOICE'; audioBase64: string; mimeType: string; durationMs: number }
+  | { type: 'CHAT_PROP'; propId: string; targetSeat: SeatIndex }
+  | { type: 'QUICK_MATCH'; tier: GoldTier }
+  | { type: 'CANCEL_MATCH' }
+  | { type: 'RECONNECT_SYNC' };
+
+// ============================================================
+// WebSocket 服务端 -> 客户端消息协议
+// ============================================================
+
+export interface ActionEffectPayload {
+  seq: number;
+  seat: SeatIndex;
+  effect: ActionType | 'OPENING_TI' | 'WUFU_ALARM' | 'HUANG_ZHUANG';
+  tileId?: TileId;
+  text: string;
+  scoreDelta?: number;
+}
+
+export type ServerMessage =
+  | { type: 'AUTH_OK'; userId: string; activeRoomCode?: string }
+  | { type: 'AUTH_ERROR'; code: string; message: string }
+  | { type: 'PONG'; ts: number; serverTime: number }
+  | { type: 'ERROR'; code: string; message: string }
+  | { type: 'ROOM_STATE'; room: RoomSnapshot }
+  | { type: 'GAME_STATE'; state: SanitizedGameState; turnDeadlineAt: number | null }
+  | { type: 'ACTION_EFFECT'; payload: ActionEffectPayload }
+  | { type: 'ROUND_SETTLEMENT'; result: RoundResult }
+  | { type: 'MATCH_SETTLEMENT'; summary: MatchSummary }
+  | { type: 'DISSOLVE_UPDATE'; vote: DissolveVoteState | null; dissolved?: boolean }
+  | {
+      type: 'CHAT_BROADCAST';
+      seat: SeatIndex;
+      userId: string;
+      nickname: string;
+      kind: 'QUICK' | 'EMOJI' | 'TEXT' | 'VOICE' | 'PROP';
+      contentId: string;
+      text: string;
+      messageId?: string;
+      sentAt?: number;
+      audioBase64?: string;
+      mimeType?: string;
+      durationMs?: number;
+      targetSeat?: SeatIndex;
+    }
+  | { type: 'MATCH_STATUS'; status: 'MATCHING' | 'MATCHED' | 'CANCELLED'; tier?: GoldTier; roomCode?: string }
+  | { type: 'PLAYER_PRESENCE'; seat: SeatIndex; isOnline: boolean; isAutoPlay: boolean }
+  | { type: 'ANNOUNCEMENT'; announcement: Announcement };
+
+// ============================================================
+// 统一 REST API 响应包装
+// ============================================================
+
+export interface ApiSuccess<T> {
+  ok: true;
+  data: T;
+}
+
+export interface ApiFailure {
+  ok: false;
+  code: string;
+  message: string;
+}
+
+export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;

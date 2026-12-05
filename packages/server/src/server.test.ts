@@ -1,0 +1,1514 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { WebSocket } from 'ws';
+import {
+  MASKED_TILE_ID,
+  chooseAiActionFromSanitized,
+  replayRoundFrames,
+  type ClientMessage,
+  type MatchHistoryItem,
+  type MatchSummary,
+  type PlayerActionInput,
+  type ReplayRecord,
+  type RoundResult,
+  type SanitizedGameState,
+  type ServerMessage,
+} from '@youxian/shared';
+import { createServerApp, type YouxianServerApp } from './app.js';
+import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, loadConfig } from './config.js';
+import { hmacSha256Hex } from './utils/crypto.js';
+
+interface ApiRes<T = unknown> {
+  status: number;
+  body: { ok: true; data: T } | { ok: false; code: string; message: string };
+}
+
+async function api<T = unknown>(
+  baseUrl: string,
+  method: string,
+  path: string,
+  options: { token?: string; body?: unknown; headers?: Record<string, string> } = {}
+): Promise<ApiRes<T>> {
+  const headers: Record<string, string> = {
+    ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    ...(options.headers ?? {}),
+  };
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const json = (await res.json()) as ApiRes<T>['body'];
+  return { status: res.status, body: json };
+}
+
+class WsTestClient {
+  public readonly ws: WebSocket;
+  public readonly inbox: ServerMessage[] = [];
+  private waiters: Array<{
+    predicate: (msg: ServerMessage) => boolean;
+    resolve: (msg: ServerMessage) => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }> = [];
+
+  private constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.on('message', (data) => {
+      const msg = JSON.parse(data.toString('utf8')) as ServerMessage;
+      for (let i = 0; i < this.waiters.length; i += 1) {
+        if (this.waiters[i].predicate(msg)) {
+          const w = this.waiters.splice(i, 1)[0];
+          clearTimeout(w.timer);
+          w.resolve(msg);
+          return;
+        }
+      }
+      this.inbox.push(msg);
+    });
+  }
+
+  static async connect(wsUrl: string): Promise<WsTestClient> {
+    const ws = new WebSocket(wsUrl);
+    const client = new WsTestClient(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    return client;
+  }
+
+  send(msg: ClientMessage): void {
+    this.ws.send(JSON.stringify(msg));
+  }
+
+  waitFor<T extends ServerMessage = ServerMessage>(
+    predicate: (msg: ServerMessage) => boolean,
+    timeoutMs = 5000
+  ): Promise<T> {
+    const idx = this.inbox.findIndex(predicate);
+    if (idx >= 0) {
+      return Promise.resolve(this.inbox.splice(idx, 1)[0] as T);
+    }
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const wIdx = this.waiters.findIndex((w) => w.timer === timer);
+        if (wIdx >= 0) this.waiters.splice(wIdx, 1);
+        reject(new Error(`Timed out waiting for WS message (${timeoutMs}ms)`));
+      }, timeoutMs);
+      this.waiters.push({
+        predicate,
+        resolve: (m) => resolve(m as T),
+        reject,
+        timer,
+      });
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.ws.readyState === WebSocket.CLOSED) return;
+    await new Promise<void>((resolve) => {
+      this.ws.once('close', () => resolve());
+      this.ws.close();
+    });
+  }
+}
+
+function assertSanitizedStateSecure(state: SanitizedGameState): void {
+  // Never leak raw deck array
+  assert.equal('deck' in (state as unknown as Record<string, unknown>), false);
+  assert.equal(typeof state.deckCount, 'number');
+
+  const isReveal = state.phase === 'ROUND_END' || state.phase === 'MATCH_END';
+  for (const p of state.players) {
+    if (p.seat !== state.viewerSeat) {
+      if (!isReveal) {
+        assert.equal(p.hand, undefined, `Leaked opponent hand for seat ${p.seat}`);
+      }
+      assert.equal(p.passedPeng, undefined, `Leaked opponent passedPeng for seat ${p.seat}`);
+      assert.equal(p.passedChi, undefined, `Leaked opponent passedChi for seat ${p.seat}`);
+
+      for (const m of p.melds) {
+        if (!isReveal && m.hidden === true && m.type === 'SAO') {
+          assert.equal(m.tileCode, undefined, `Leaked hidden SAO tileCode for seat ${p.seat}`);
+          for (const t of m.tiles) {
+            assert.equal(t, MASKED_TILE_ID, `Leaked hidden SAO tileId for seat ${p.seat}`);
+          }
+        }
+      }
+    } else {
+      assert.ok(Array.isArray(p.hand), 'Viewer should see own hand');
+    }
+  }
+}
+
+function startTestApp(): Promise<{ app: YouxianServerApp; baseUrl: string; wsUrl: string }> {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    turnTimeoutMs: 4000,
+    matchmakingAiFillMs: 120,
+    dissolveTimeoutMs: 2000,
+    httpRateLimitPerMin: 1000,
+    wsRateLimitPerSec: 200,
+    sandboxPayment: true,
+    testMaxAssets: false,
+    antiAddictionStrict: false,
+    wechatApiV3Key: 'test-wechat-secret',
+    adminApiKey: 'test-admin-key',
+  });
+  return app.start().then((info) => ({ app, baseUrl: info.baseUrl, wsUrl: info.wsUrl }));
+}
+
+test('Auth, JWT refresh rotation, WeChat/Phone adapters, and Anti-Addiction compliance', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    // 1. Health check
+    const health = await fetch(`${baseUrl}/health`).then((r) => r.json() as Promise<{ ok: boolean }>);
+    assert.equal(health.ok, true);
+
+    // 2. Guest login
+    const guestRes = await api<{
+      user: { id: string; isGuest: boolean; gold: number; roomCards: number; avatar: string };
+      tokens: { accessToken: string; refreshToken: string };
+    }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname: '测试游客' } });
+    assert.equal(guestRes.status, 200);
+    assert.equal(guestRes.body.ok, true);
+    if (!guestRes.body.ok) return;
+    assert.equal(guestRes.body.data.user.isGuest, true);
+    assert.equal(guestRes.body.data.user.gold, 10000);
+    assert.equal(guestRes.body.data.user.avatar, 'portrait-player');
+
+    // 3. Register + Login + Refresh rotation
+    const reg = await api<{
+      user: { id: string; username: string; avatar: string };
+      tokens: { accessToken: string; refreshToken: string };
+    }>(baseUrl, 'POST', '/api/auth/register', {
+      body: { username: 'player_one', password: 'Password123', nickname: '攸县高手' },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.ok, true);
+    if (!reg.body.ok) return;
+    assert.equal(reg.body.data.user.avatar, 'portrait-player');
+
+    const firstRefresh = reg.body.data.tokens.refreshToken;
+    const rotated = await api<{ tokens: { accessToken: string; refreshToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/refresh',
+      { body: { refreshToken: firstRefresh } }
+    );
+    assert.equal(rotated.status, 200);
+    assert.equal(rotated.body.ok, true);
+
+    // Reusing old refresh token must fail
+    const replayRefresh = await api(baseUrl, 'POST', '/api/auth/refresh', {
+      body: { refreshToken: firstRefresh },
+    });
+    assert.equal(replayRefresh.status, 401);
+    assert.equal(replayRefresh.body.ok, false);
+
+    // 4. Built-in demo login
+    const demoLogin = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'demo', password: 'Demo123456' },
+    });
+    assert.equal(demoLogin.status, 200);
+    assert.equal(demoLogin.body.ok, true);
+    if (demoLogin.body.ok) assert.equal(demoLogin.body.data.user.avatar, 'portrait-player');
+
+    // 5. WeChat & Phone adapters
+    const wx = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/wechat', {
+      body: { code: 'mock_wx_code_001' },
+    });
+    assert.equal(wx.status, 200);
+    assert.equal(wx.body.ok, true);
+    if (wx.body.ok) assert.equal(wx.body.data.user.avatar, 'portrait-player');
+
+    const smsCode = await api<{ codeSent: boolean; debugCode?: string }>(
+      baseUrl,
+      'POST',
+      '/api/auth/phone/code',
+      { body: { phone: '13800138000' } }
+    );
+    assert.equal(smsCode.status, 200);
+    const phoneLogin = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/phone', {
+      body: { phone: '13800138000', code: '123456' },
+    });
+    assert.equal(phoneLogin.status, 200);
+    if (phoneLogin.body.ok) assert.equal(phoneLogin.body.data.user.avatar, 'portrait-player');
+
+    // 6. Real-name compliance (adult + minor recharge block)
+    const token = rotated.body.ok ? rotated.body.data.tokens.accessToken : '';
+    const verifyAdult = await api<{ verified: boolean; realNameStatus: string; canPlayNow: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/compliance/real-name',
+      { token, body: { realName: '张三丰', idCard: '430223199005151234' } }
+    );
+    assert.equal(verifyAdult.status, 200);
+    assert.equal(verifyAdult.body.ok, true);
+    if (verifyAdult.body.ok) {
+      assert.equal(verifyAdult.body.data.verified, true);
+      assert.equal(verifyAdult.body.data.realNameStatus, 'ADULT');
+      assert.equal(verifyAdult.body.data.canPlayNow, true);
+    }
+
+    // Minor verification blocks expensive recharge
+    const minorGuest = await api<{ tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest'
+    );
+    assert.equal(minorGuest.body.ok, true);
+    if (!minorGuest.body.ok) return;
+    const minorToken = minorGuest.body.data.tokens.accessToken;
+    const birthYearUnder8 = new Date().getFullYear() - 6;
+    const verifyMinor = await api<{ isMinor: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/compliance/real-name',
+      { token: minorToken, body: { realName: '小明', idCard: `430223${birthYearUnder8}01011234` } }
+    );
+    assert.equal(verifyMinor.status, 200);
+    if (verifyMinor.body.ok) assert.equal(verifyMinor.body.data.isMinor, true);
+
+    const minorOrder = await api(baseUrl, 'POST', '/api/shop/orders', {
+      token: minorToken,
+      body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+    });
+    assert.equal(minorOrder.status, 403);
+    assert.equal(minorOrder.body.ok, false);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Economy ledger idempotency, payment webhook signature/idempotency, checkin, tasks, bankruptcy', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    const authRes = await api<{
+      user: { id: string; gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/guest');
+    assert.equal(authRes.body.ok, true);
+    if (!authRes.body.ok) return;
+    const userId = authRes.body.data.user.id;
+    const token = authRes.body.data.tokens.accessToken;
+
+    // 1. Atomic ledger idempotency
+    const l1 = app.economy.applyLedgerChange({
+      userId,
+      currency: 'GOLD',
+      delta: -500,
+      reason: 'test_deduct',
+      idempotencyKey: 'idem_key_001',
+    });
+    const l2 = app.economy.applyLedgerChange({
+      userId,
+      currency: 'GOLD',
+      delta: -500,
+      reason: 'test_deduct',
+      idempotencyKey: 'idem_key_001',
+    });
+    assert.equal(l1.deduplicated, false);
+    assert.equal(l2.deduplicated, true);
+    assert.equal(l1.balanceAfter, 9500);
+    assert.equal(l2.balanceAfter, 9500);
+
+    // 2. Shop order + WeChat webhook HMAC verification + duplicate callback idempotency
+    const orderRes = await api<{ orderId: string; orderNo: string; priceCents: number }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      { token, body: { itemId: 'prod_bundle_18', channel: 'WECHAT' } }
+    );
+    assert.equal(orderRes.status, 201);
+    assert.equal(orderRes.body.ok, true);
+    if (!orderRes.body.ok) return;
+    const orderNo = orderRes.body.data.orderNo;
+
+    const cbPayload = {
+      amountCents: orderRes.body.data.priceCents,
+      orderNo,
+      providerTradeNo: 'wx_tx_999999',
+    };
+    // Invalid signature must fail 401
+    const badCb = await api(baseUrl, 'POST', '/api/shop/callback/wechat', {
+      body: cbPayload,
+      headers: { 'X-Signature': 'bad-sig' },
+    });
+    assert.equal(badCb.status, 401);
+
+    // Valid signature credits 120,000 gold + 25 roomCards
+    const canonical = `amountCents=${cbPayload.amountCents}&orderNo=${cbPayload.orderNo}&providerTradeNo=${cbPayload.providerTradeNo}`;
+    const validSig = hmacSha256Hex('test-wechat-secret', canonical);
+    const cb1 = await api<{ deduplicated: boolean; gold: number; roomCards: number }>(
+      baseUrl,
+      'POST',
+      '/api/shop/callback/wechat',
+      { body: cbPayload, headers: { 'X-Signature': validSig } }
+    );
+    assert.equal(cb1.status, 200);
+    assert.equal(cb1.body.ok, true);
+    if (!cb1.body.ok) return;
+    assert.equal(cb1.body.data.deduplicated, false);
+    assert.equal(cb1.body.data.gold, 9500 + 120000);
+    assert.equal(cb1.body.data.roomCards, 20 + 25);
+
+    // Duplicate callback must NOT double-credit!
+    const cb2 = await api<{ deduplicated: boolean; gold: number; roomCards: number }>(
+      baseUrl,
+      'POST',
+      '/api/shop/callback/wechat',
+      { body: cbPayload, headers: { 'X-Signature': validSig } }
+    );
+    assert.equal(cb2.status, 200);
+    assert.equal(cb2.body.ok, true);
+    if (cb2.body.ok) {
+      assert.equal(cb2.body.data.deduplicated, true);
+      assert.equal(cb2.body.data.gold, 9500 + 120000);
+      assert.equal(cb2.body.data.roomCards, 20 + 25);
+    }
+
+    // 3. Sandbox pay flow
+    const sOrder = await api<{ orderNo: string }>(baseUrl, 'POST', '/api/shop/orders', {
+      token,
+      body: { itemId: 'prod_dia_12', channel: 'SANDBOX' },
+    });
+    assert.equal(sOrder.status, 201);
+    if (sOrder.body.ok) {
+      const sPay = await api<{ roomCards: number }>(
+        baseUrl,
+        'POST',
+        `/api/shop/orders/${sOrder.body.data.orderNo}/sandbox-pay`,
+        { token }
+      );
+      assert.equal(sPay.status, 200);
+      if (sPay.body.ok) assert.equal(sPay.body.data.roomCards, 20 + 25 + 30);
+    }
+
+    // 4. Daily check-in (once per day)
+    const ci1 = await api<{ streakDays: number; rewardGold: number }>(
+      baseUrl,
+      'POST',
+      '/api/rewards/checkin',
+      { token }
+    );
+    assert.equal(ci1.status, 200);
+    const ci2 = await api(baseUrl, 'POST', '/api/rewards/checkin', { token });
+    assert.equal(ci2.status, 409);
+
+    // 5. Novice task claim (verify real-name -> claim task_real_name)
+    await api(baseUrl, 'POST', '/api/compliance/real-name', {
+      token,
+      body: { realName: '李四海', idCard: '430223198808081234' },
+    });
+    const claimTask = await api(baseUrl, 'POST', '/api/rewards/tasks/task_real_name/claim', {
+      token,
+    });
+    assert.equal(claimTask.status, 200);
+    const claimTaskDup = await api(baseUrl, 'POST', '/api/rewards/tasks/task_real_name/claim', {
+      token,
+    });
+    assert.equal(claimTaskDup.status, 409);
+
+    // 6. Bankruptcy relief (drain gold below 1000, claim up to 3 times, 4th fails 429)
+    const notBankrupt = await api(baseUrl, 'POST', '/api/rewards/bankruptcy/claim', { token });
+    assert.equal(notBankrupt.status, 400);
+
+    for (let i = 1; i <= 3; i += 1) {
+      const u = app.auth.getUserById(userId)!;
+      app.economy.applyLedgerChange({
+        userId,
+        currency: 'GOLD',
+        delta: -(u.gold - 100),
+        reason: 'drain_for_test',
+        idempotencyKey: `drain_${i}`,
+      });
+      const claim = await api<{ claimedToday: number; gold: number }>(
+        baseUrl,
+        'POST',
+        '/api/rewards/bankruptcy/claim',
+        { token }
+      );
+      assert.equal(claim.status, 200);
+      if (claim.body.ok) {
+        assert.equal(claim.body.data.claimedToday, i);
+        assert.equal(claim.body.data.gold, 3100);
+      }
+    }
+    const uAfter = app.auth.getUserById(userId)!;
+    app.economy.applyLedgerChange({
+      userId,
+      currency: 'GOLD',
+      delta: -(uAfter.gold - 100),
+      reason: 'drain_for_test_4',
+      idempotencyKey: 'drain_4',
+    });
+    const fourth = await api(baseUrl, 'POST', '/api/rewards/bankruptcy/claim', { token });
+    assert.equal(fourth.status, 429);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Clubs (create, apply, approve, open table) and Admin operations (ban/unban, announcements)', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    const owner = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '茶楼馆主' } }
+    );
+    const member = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '亲友成员' } }
+    );
+    assert.equal(owner.body.ok, true);
+    assert.equal(member.body.ok, true);
+    if (!owner.body.ok || !member.body.ok) return;
+
+    const ownerToken = owner.body.data.tokens.accessToken;
+    const memberToken = member.body.data.tokens.accessToken;
+    const memberId = member.body.data.user.id;
+
+    // Create club
+    const clubRes = await api<{ id: string; clubCode: string }>(baseUrl, 'POST', '/api/clubs', {
+      token: ownerToken,
+      body: { name: '攸县老友茶楼', notice: '欢迎各位乡亲切磋牌技' },
+    });
+    assert.equal(clubRes.status, 201);
+    assert.equal(clubRes.body.ok, true);
+    if (!clubRes.body.ok) return;
+    const clubId = clubRes.body.data.id;
+
+    // Lookup by code & apply to join
+    const lookup = await api<{ id: string }>(
+      baseUrl,
+      'GET',
+      `/api/clubs/by-code/${clubRes.body.data.clubCode}`,
+      { token: memberToken }
+    );
+    assert.equal(lookup.status, 200);
+
+    const joinReq = await api<{ status: string }>(baseUrl, 'POST', `/api/clubs/${clubId}/join`, {
+      token: memberToken,
+    });
+    assert.equal(joinReq.status, 200);
+    if (joinReq.body.ok) assert.equal(joinReq.body.data.status, 'PENDING');
+
+    // Unapproved member cannot open table
+    const deniedTable = await api(baseUrl, 'POST', `/api/clubs/${clubId}/tables`, {
+      token: memberToken,
+      body: {},
+    });
+    assert.equal(deniedTable.status, 403);
+
+    // Owner approves member
+    const approve = await api<{ status: string }>(
+      baseUrl,
+      'POST',
+      `/api/clubs/${clubId}/members/${memberId}/review`,
+      { token: ownerToken, body: { approve: true } }
+    );
+    assert.equal(approve.status, 200);
+    if (approve.body.ok) assert.equal(approve.body.data.status, 'APPROVED');
+
+    // Approved member opens club table
+    const table = await api<{ roomCode: string }>(baseUrl, 'POST', `/api/clubs/${clubId}/tables`, {
+      token: memberToken,
+      body: { config: { totalRounds: 4 } },
+    });
+    assert.equal(table.status, 201);
+    assert.equal(table.body.ok, true);
+
+    // Admin announcement + stats + ban/unban
+    const noKeyStats = await api(baseUrl, 'GET', '/api/admin/stats');
+    assert.equal(noKeyStats.status, 403);
+
+    const adminStats = await api<{ totalClubs: number; activeRooms: number }>(
+      baseUrl,
+      'GET',
+      '/api/admin/stats',
+      { headers: { 'X-Admin-Key': 'test-admin-key' } }
+    );
+    assert.equal(adminStats.status, 200);
+    if (adminStats.body.ok) {
+      assert.equal(adminStats.body.data.totalClubs, 1);
+      assert.equal(adminStats.body.data.activeRooms, 1);
+    }
+
+    const ann = await api(baseUrl, 'POST', '/api/admin/announcements', {
+      headers: { 'X-Admin-Key': 'test-admin-key' },
+      body: { title: '周末大奖赛', content: '周六晚8点攸县碰胡赛开启', priority: 2 },
+    });
+    assert.equal(ann.status, 201);
+
+    const ban = await api(baseUrl, 'POST', `/api/admin/users/${memberId}/ban`, {
+      headers: { 'X-Admin-Key': 'test-admin-key' },
+      body: { durationMinutes: 30, reason: '测试封禁' },
+    });
+    assert.equal(ban.status, 200);
+
+    const meWhileBanned = await api(baseUrl, 'GET', '/api/me', { token: memberToken });
+    assert.equal(meWhileBanned.status, 403);
+
+    const unban = await api(baseUrl, 'POST', `/api/admin/users/${memberId}/unban`, {
+      headers: { 'X-Admin-Key': 'test-admin-key' },
+    });
+    assert.equal(unban.status, 200);
+
+    const meAfterUnban = await api(baseUrl, 'GET', '/api/me', { token: memberToken });
+    assert.equal(meAfterUnban.status, 200);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('WS authoritative 4-round match, anti-cheat sanitization, reconnect, replay fidelity, and gold quick match', async () => {
+  const { app, baseUrl, wsUrl } = await startTestApp();
+  try {
+    const p1Auth = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '真人房主' } }
+    );
+    assert.equal(p1Auth.body.ok, true);
+    if (!p1Auth.body.ok) return;
+    const token = p1Auth.body.data.tokens.accessToken;
+
+    let wsClient = await WsTestClient.connect(wsUrl);
+    wsClient.send({ type: 'AUTH', token });
+    const authOk = await wsClient.waitFor((m) => m.type === 'AUTH_OK');
+    assert.equal(authOk.type, 'AUTH_OK');
+
+    // Heartbeat ping/pong
+    wsClient.send({ type: 'PING', ts: 123456 });
+    const pong = await wsClient.waitFor((m) => m.type === 'PONG');
+    assert.equal(pong.type, 'PONG');
+
+    // Create 4-round friend room and start with AI fill
+    wsClient.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    const roomMsg = await wsClient.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE'
+    );
+    const roomCode = roomMsg.room.roomCode;
+    assert.match(roomCode, /^\d{6}$/);
+
+    wsClient.send({ type: 'START_GAME', fillAi: true });
+
+    // Verify the 3 AI-filled seats use the exact unified names
+    const startedRoom = await wsClient.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING'
+    );
+    const aiNicknames = startedRoom.room.players
+      .filter((p): p is NonNullable<typeof p> => p !== null && p.isAi)
+      .map((p) => p.nickname);
+    assert.deepEqual(aiNicknames, ['攸县老汤', '洣水阿娇', '大同桥琴仔']);
+    const aiAvatars = startedRoom.room.players
+      .filter((p): p is NonNullable<typeof p> => p !== null && p.isAi)
+      .map((p) => p.avatar);
+    assert.deepEqual(aiAvatars, ['portrait-laotang', 'portrait-ajiao', 'portrait-qinzai']);
+
+    let reconnectedOnce = false;
+    let illegalTestedOnce = false;
+    let matchSummary: MatchSummary | null = null;
+    let roundSettlements: RoundResult[] = [];
+    let statesChecked = 0;
+    let lastActedSeq = -1;
+
+    // Drive the full 4-round match through real WS messages using ONLY sanitized client state
+    while (!matchSummary) {
+      const msg = await wsClient.waitFor(
+        (m) =>
+          m.type === 'GAME_STATE' ||
+          m.type === 'ROUND_SETTLEMENT' ||
+          m.type === 'MATCH_SETTLEMENT' ||
+          m.type === 'ERROR',
+        8000
+      );
+
+      if (msg.type === 'ERROR') {
+        throw new Error(`Unexpected WS error during match: ${msg.code} ${msg.message}`);
+      }
+
+      if (msg.type === 'ROUND_SETTLEMENT') {
+        roundSettlements.push(msg.result);
+        if (msg.result.roundIndex < 4) {
+          wsClient.send({ type: 'NEXT_ROUND' });
+        }
+        continue;
+      }
+
+      if (msg.type === 'MATCH_SETTLEMENT') {
+        matchSummary = msg.summary;
+        break;
+      }
+
+      if (msg.type === 'GAME_STATE') {
+        const st = msg.state;
+        assertSanitizedStateSecure(st);
+        statesChecked += 1;
+
+        // Test illegal action rejection once on player's discard turn
+        if (
+          !illegalTestedOnce &&
+          st.phase === 'WAIT_DISCARD' &&
+          st.availableActions.some((a) => a.type === 'DISCARD')
+        ) {
+          illegalTestedOnce = true;
+          wsClient.send({
+            type: 'GAME_ACTION',
+            action: { type: 'DISCARD', tileId: 999 },
+          });
+          const errMsg = await wsClient.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+            (m) => m.type === 'ERROR'
+          );
+          assert.equal(errMsg.code, 'ILLEGAL_ACTION');
+        }
+
+        // Test mid-game disconnect & reconnect recovery once
+        if (!reconnectedOnce && st.phase === 'WAIT_DISCARD' && st.availableActions.length > 0) {
+          reconnectedOnce = true;
+          await wsClient.close();
+
+          wsClient = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(token)}`);
+          const reAuth = await wsClient.waitFor<Extract<ServerMessage, { type: 'AUTH_OK' }>>(
+            (m) => m.type === 'AUTH_OK'
+          );
+          assert.equal(reAuth.activeRoomCode, roomCode);
+          const syncedGame = await wsClient.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+            (m) => m.type === 'GAME_STATE'
+          );
+          assertSanitizedStateSecure(syncedGame.state);
+
+          // Act on the synced state
+          const decision = chooseAiActionFromSanitized(syncedGame.state);
+          if (decision) {
+            lastActedSeq = syncedGame.state.seq;
+            const { seat: _omit, ...clientAction } = decision;
+            wsClient.send({ type: 'GAME_ACTION', action: clientAction });
+          }
+          continue;
+        }
+
+        if (
+          st.seq > lastActedSeq &&
+          st.availableActions.length > 0 &&
+          st.phase !== 'ROUND_END' &&
+          st.phase !== 'MATCH_END'
+        ) {
+          const decision = chooseAiActionFromSanitized(st);
+          if (decision) {
+            lastActedSeq = st.seq;
+            const { seat: _omit, ...clientAction } = decision;
+            wsClient.send({ type: 'GAME_ACTION', action: clientAction });
+          }
+        }
+      }
+    }
+
+    assert.ok(statesChecked >= 4, 'Should have received and audited multiple sanitized states');
+    assert.equal(reconnectedOnce, true, 'Should have verified mid-game reconnect');
+    assert.equal(roundSettlements.length, 4, 'Should have completed all 4 rounds');
+    assert.equal(matchSummary.totalRoundsPlayed, 4);
+
+    // Verify match record & deterministic replay fidelity via REST API
+    const recordsRes = await api<MatchHistoryItem[]>(baseUrl, 'GET', '/api/records', { token });
+    assert.equal(recordsRes.status, 200);
+    assert.equal(recordsRes.body.ok, true);
+    if (!recordsRes.body.ok) return;
+    assert.equal(recordsRes.body.data.length, 1);
+    assert.equal(recordsRes.body.data[0].replayIds.length, 4);
+
+    // Replay round 1 & round 2 deterministically using @youxian/shared replayRoundFrames
+    for (let r = 0; r < 2; r += 1) {
+      const replayId: string = recordsRes.body.data[0].replayIds[r];
+      const repRes = await api<ReplayRecord>(baseUrl, 'GET', `/api/replays/${replayId}`, { token });
+      assert.equal(repRes.status, 200);
+      assert.equal(repRes.body.ok, true);
+      if (!repRes.body.ok) continue;
+      const rep: ReplayRecord = repRes.body.data;
+      const actions: PlayerActionInput[] = rep.steps
+        .map((s) => s.action)
+        .filter((a): a is PlayerActionInput => 'seat' in a);
+      const frames = replayRoundFrames({
+        seed: rep.seed,
+        config: rep.config,
+        dealerSeat: rep.dealerSeat,
+        dealerStreak: rep.dealerStreak,
+        actions,
+      });
+      const finalFrame = frames[frames.length - 1];
+      assert.ok(finalFrame.roundResult, `Replay round ${r + 1} should reach roundResult`);
+      assert.deepEqual(finalFrame.roundResult!.roundDeltas, rep.result.roundDeltas);
+      assert.equal(finalFrame.roundResult!.winnerSeat, rep.result.winnerSeat);
+    }
+
+    // Gold quick match (auto-fills AI after 120ms) + play 1 round + leave cleanly
+    wsClient.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    const matching = await wsClient.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING'
+    );
+    assert.equal(matching.status, 'MATCHING');
+    const matched = await wsClient.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHED'
+    );
+    assert.ok(matched.roomCode);
+
+    // Play round 1 of gold match and capture roundResult
+    let goldRoundResult: RoundResult | null = null;
+    while (!goldRoundResult) {
+      const m = await wsClient.waitFor(
+        (msg) => msg.type === 'GAME_STATE' || msg.type === 'ROUND_SETTLEMENT',
+        8000
+      );
+      if (m.type === 'ROUND_SETTLEMENT') {
+        goldRoundResult = m.result;
+        break;
+      }
+      if (m.type === 'GAME_STATE') {
+        assertSanitizedStateSecure(m.state);
+        if (m.state.availableActions.length > 0 && m.state.phase !== 'ROUND_END') {
+          const decision = chooseAiActionFromSanitized(m.state);
+          if (decision) {
+            const { seat: _omit, ...clientAction } = decision;
+            wsClient.send({ type: 'GAME_ACTION', action: clientAction });
+          }
+        }
+      }
+    }
+    wsClient.send({ type: 'LEAVE_ROOM' });
+    await wsClient.close();
+
+    // Verify gold table fee & exact roundDeltas[0] ledger delta (no baseScore^2 double-multiply!)
+    const ledgerRes = await api<Array<{ reason: string; delta: number }>>(
+      baseUrl,
+      'GET',
+      '/api/ledger',
+      { token }
+    );
+    assert.equal(ledgerRes.status, 200);
+    if (ledgerRes.body.ok) {
+      assert.ok(ledgerRes.body.data.some((e) => e.reason === 'gold_table_fee'));
+      assert.ok(ledgerRes.body.data.some((e) => e.reason === 'room_create_fee'));
+      const expectedGoldDelta = goldRoundResult.roundDeltas[0];
+      if (expectedGoldDelta !== 0) {
+        const roundEntry = ledgerRes.body.data.find(
+          (e) => e.reason === 'gold_match_win' || e.reason === 'gold_match_loss'
+        );
+        assert.ok(roundEntry, 'Expected gold match round ledger entry');
+        assert.equal(
+          roundEntry!.delta,
+          expectedGoldDelta,
+          `Gold delta (${roundEntry!.delta}) must equal engine roundDeltas[0] (${expectedGoldDelta})`
+        );
+      }
+    }
+  } finally {
+    await app.stop();
+  }
+});
+
+test('WS two-human room chat & dissolve vote workflow', async () => {
+  const { app, baseUrl, wsUrl } = await startTestApp();
+  try {
+    const a1 = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', {
+      body: { nickname: '甲' },
+    });
+    const a2 = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', {
+      body: { nickname: '乙' },
+    });
+    assert.equal(a1.body.ok, true);
+    assert.equal(a2.body.ok, true);
+    if (!a1.body.ok || !a2.body.ok) return;
+
+    const c1 = await WsTestClient.connect(`${wsUrl}?token=${a1.body.data.tokens.accessToken}`);
+    const c2 = await WsTestClient.connect(`${wsUrl}?token=${a2.body.data.tokens.accessToken}`);
+    await c1.waitFor((m) => m.type === 'AUTH_OK');
+    await c2.waitFor((m) => m.type === 'AUTH_OK');
+
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    const r1 = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE'
+    );
+    c2.send({ type: 'JOIN_ROOM', roomCode: r1.room.roomCode });
+    await c2.waitFor((m) => m.type === 'ROOM_STATE');
+
+    // Quick chat broadcast
+    c1.send({ type: 'CHAT_QUICK', quickId: 'q1' });
+    const chat = await c2.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST'
+    );
+    assert.ok(chat.text.length > 0);
+
+    // Start game with 2 AI fill, then dissolve via mutual vote
+    c1.send({ type: 'START_GAME', fillAi: true });
+    await c1.waitFor((m) => m.type === 'GAME_STATE');
+    await c2.waitFor((m) => m.type === 'GAME_STATE');
+
+    c1.send({ type: 'REQUEST_DISSOLVE' });
+    await c2.waitFor((m) => m.type === 'DISSOLVE_UPDATE' && m.vote !== null);
+
+    c2.send({ type: 'VOTE_DISSOLVE', agree: true });
+    const dissolved = await c1.waitFor<Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>>(
+      (m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true
+    );
+    assert.equal(dissolved.dissolved, true);
+
+    await c1.close();
+    await c2.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    turnTimeoutMs: 120,
+    wsRateLimitPerSec: 8,
+    httpRateLimitPerMin: 500,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+  try {
+    const auth = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest');
+    assert.equal(auth.body.ok, true);
+    if (!auth.body.ok) return;
+    const token = auth.body.data.tokens.accessToken;
+
+    const client = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(token)}`);
+    await client.waitFor((m) => m.type === 'AUTH_OK');
+
+    // Start AI-filled room and do NOT act — server should trigger auto-play after 120ms and finish round 1!
+    client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    await client.waitFor((m) => m.type === 'ROOM_STATE');
+    client.send({ type: 'START_GAME', fillAi: true });
+
+    const autoPresence = await client.waitFor<Extract<ServerMessage, { type: 'PLAYER_PRESENCE' }>>(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === 0 && m.isAutoPlay === true,
+      3000
+    );
+    assert.equal(autoPresence.isAutoPlay, true);
+
+    const roundEnd = await client.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
+      (m) => m.type === 'ROUND_SETTLEMENT',
+      5000
+    );
+    assert.equal(roundEnd.result.roundIndex, 1);
+
+    // Verify WS rate limiter triggers RATE_LIMITED on rapid ping burst
+    for (let i = 0; i < 15; i += 1) {
+      client.send({ type: 'PING', ts: i });
+    }
+    const rateLimited = await client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'RATE_LIMITED',
+      2000
+    );
+    assert.equal(rateLimited.code, 'RATE_LIMITED');
+
+    await client.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Payment webhook hardening: sandbox disabled in prod, provider mismatch, and strict amount check', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    sandboxPayment: false,
+    wechatApiV3Key: 'prod-wechat-secret',
+    alipayPublicKey: 'prod-alipay-secret',
+  });
+  const { baseUrl } = await app.start();
+  try {
+    const auth = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest');
+    assert.equal(auth.body.ok, true);
+    if (!auth.body.ok) return;
+    const token = auth.body.data.tokens.accessToken;
+
+    // Creating a sandbox order is blocked when SANDBOX_PAYMENT=false
+    const blockedSandboxOrder = await api(baseUrl, 'POST', '/api/shop/orders', {
+      token,
+      body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+    });
+    assert.equal(blockedSandboxOrder.status, 403);
+
+    // Create a WECHAT order
+    const wxOrder = await api<{ orderNo: string; priceCents: number }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      { token, body: { itemId: 'prod_bundle_18', channel: 'WECHAT' } }
+    );
+    assert.equal(wxOrder.status, 201);
+    assert.equal(wxOrder.body.ok, true);
+    if (!wxOrder.body.ok) return;
+    const { orderNo, priceCents } = wxOrder.body.data;
+
+    // 1. Forged sandbox callback must be blocked 403 SANDBOX_DISABLED
+    const forgedSandbox = { amountCents: 0, orderNo };
+    const forgedSig = hmacSha256Hex('sandbox-payment-secret', `amountCents=0&orderNo=${orderNo}`);
+    const sandboxCb = await api(baseUrl, 'POST', '/api/shop/callback/sandbox', {
+      body: forgedSandbox,
+      headers: { 'X-Signature': forgedSig },
+    });
+    assert.equal(sandboxCb.status, 403);
+    if (!sandboxCb.body.ok) assert.equal(sandboxCb.body.code, 'SANDBOX_DISABLED');
+
+    // 2. Cross-provider callback (Alipay callback for a WeChat order) must fail 400 PROVIDER_MISMATCH
+    const crossPayload = { amountCents: priceCents, orderNo };
+    const alipaySig = hmacSha256Hex(
+      'prod-alipay-secret',
+      `amountCents=${priceCents}&orderNo=${orderNo}`
+    );
+    const crossCb = await api(baseUrl, 'POST', '/api/shop/callback/alipay', {
+      body: crossPayload,
+      headers: { 'X-Signature': alipaySig },
+    });
+    assert.equal(crossCb.status, 400);
+    if (!crossCb.body.ok) assert.equal(crossCb.body.code, 'PROVIDER_MISMATCH');
+
+    // 3. Zero or missing amountCents on matching provider must fail 400 AMOUNT_MISMATCH
+    const zeroPayload = { amountCents: 0, orderNo };
+    const zeroSig = hmacSha256Hex('prod-wechat-secret', `amountCents=0&orderNo=${orderNo}`);
+    const zeroCb = await api(baseUrl, 'POST', '/api/shop/callback/wechat', {
+      body: zeroPayload,
+      headers: { 'X-Signature': zeroSig },
+    });
+    assert.equal(zeroCb.status, 400);
+    if (!zeroCb.body.ok) assert.equal(zeroCb.body.code, 'AMOUNT_MISMATCH');
+
+    const missingAmtPayload = { orderNo };
+    const missingSig = hmacSha256Hex('prod-wechat-secret', `orderNo=${orderNo}`);
+    const missingCb = await api(baseUrl, 'POST', '/api/shop/callback/wechat', {
+      body: missingAmtPayload,
+      headers: { 'X-Signature': missingSig },
+    });
+    assert.equal(missingCb.status, 400);
+    if (!missingCb.body.ok) assert.equal(missingCb.body.code, 'AMOUNT_MISMATCH');
+
+    // 4. Legitimate WECHAT callback with exact amountCents succeeds
+    const okPayload = { amountCents: priceCents, orderNo };
+    const okSig = hmacSha256Hex(
+      'prod-wechat-secret',
+      `amountCents=${priceCents}&orderNo=${orderNo}`
+    );
+    const okCb = await api<{ deduplicated: boolean }>(baseUrl, 'POST', '/api/shop/callback/wechat', {
+      body: okPayload,
+      headers: { 'X-Signature': okSig },
+    });
+    assert.equal(okCb.status, 200);
+    assert.equal(okCb.body.ok, true);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('APK download distribution: 404 before build, metadata JSON, HEAD/GET streaming with SHA-256, and landing HTML', async () => {
+  const tempReleasesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'youxian-releases-test-'));
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    releasesDir: tempReleasesDir,
+  });
+  const { baseUrl } = await app.start();
+  try {
+    // 1. Before APK exists: /api/app/version, latest.json & .apk return friendly 404 JSON; /download returns 200 pending HTML
+    const missingAppVer = await fetch(`${baseUrl}/api/app/version`);
+    assert.equal(missingAppVer.status, 404);
+    const missingAppVerJson = (await missingAppVer.json()) as { ok: boolean; code: string };
+    assert.equal(missingAppVerJson.ok, false);
+    assert.equal(missingAppVerJson.code, 'APK_NOT_READY');
+
+    const missingMeta = await fetch(`${baseUrl}/download/latest.json`);
+    assert.equal(missingMeta.status, 404);
+    const missingMetaJson = (await missingMeta.json()) as { ok: boolean; code: string };
+    assert.equal(missingMetaJson.ok, false);
+    assert.equal(missingMetaJson.code, 'APK_NOT_READY');
+
+    const missingApk = await fetch(`${baseUrl}/download/youxian-penghu.apk`);
+    assert.equal(missingApk.status, 404);
+
+    const pendingPage = await fetch(`${baseUrl}/download`);
+    assert.equal(pendingPage.status, 200);
+    assert.match(pendingPage.headers.get('content-type') ?? '', /text\/html/);
+    const pendingHtml = await pendingPage.text();
+    assert.ok(pendingHtml.includes('湘韵·攸县碰胡'));
+    assert.ok(pendingHtml.includes('正在打包构建中'));
+
+    // 2. Write a simulated APK binary + full auto-update latest.json manifest
+    const fakeApkBytes = Buffer.concat([
+      Buffer.from('PK\x03\x04'),
+      crypto.randomBytes(64 * 1024),
+    ]);
+    const expectedSha256 = crypto.createHash('sha256').update(fakeApkBytes).digest('hex');
+    const customDownloadUrl = `https://fail2banclientaws4.petsanything.com/apk/youxian-penghu.apk?v=${expectedSha256.slice(0, 12)}`;
+    fs.writeFileSync(path.join(tempReleasesDir, 'youxian-penghu.apk'), fakeApkBytes);
+    fs.writeFileSync(
+      path.join(tempReleasesDir, 'latest.json'),
+      JSON.stringify(
+        {
+          version: '1.0.3',
+          versionCode: 3,
+          minSupportedVersionCode: 1,
+          forceUpdate: false,
+          releaseNotes: ['支持游戏内自动更新', '手牌支持自由拖拽手工理牌'],
+          fileName: 'youxian-penghu.apk',
+          downloadUrl: customDownloadUrl,
+          sizeBytes: fakeApkBytes.length,
+          sha256: expectedSha256,
+          builtAt: '2026-12-05T06:45:00.000Z',
+          minSdk: 22,
+          targetSdk: 34,
+          packageId: 'com.xiangyun.youxianpenghu',
+        },
+        null,
+        2
+      )
+    );
+
+    // 3. GET /download/latest.json returns exact metadata + CORS *
+    const metaRes = await fetch(`${baseUrl}/download/latest.json`);
+    assert.equal(metaRes.status, 200);
+    assert.equal(metaRes.headers.get('access-control-allow-origin'), '*');
+    const metaJson = (await metaRes.json()) as {
+      version: string;
+      versionCode: number;
+      minSupportedVersionCode: number;
+      forceUpdate: boolean;
+      releaseNotes: string[];
+      fileName: string;
+      sizeBytes: number;
+      sha256: string;
+      packageId: string;
+      downloadUrl: string;
+    };
+    assert.equal(metaJson.version, '1.0.3');
+    assert.equal(metaJson.versionCode, 3);
+    assert.equal(metaJson.minSupportedVersionCode, 1);
+    assert.equal(metaJson.forceUpdate, false);
+    assert.deepEqual(metaJson.releaseNotes, ['支持游戏内自动更新', '手牌支持自由拖拽手工理牌']);
+    assert.equal(metaJson.fileName, 'youxian-penghu.apk');
+    assert.equal(metaJson.sizeBytes, fakeApkBytes.length);
+    assert.equal(metaJson.sha256, expectedSha256);
+    assert.equal(metaJson.packageId, 'com.xiangyun.youxianpenghu');
+    assert.equal(metaJson.downloadUrl, customDownloadUrl);
+
+    // 3b. Public GET /api/app/version returns ApiResponse wrapped metadata + CORS *
+    const appVerRes = await fetch(`${baseUrl}/api/app/version`);
+    assert.equal(appVerRes.status, 200);
+    assert.equal(appVerRes.headers.get('access-control-allow-origin'), '*');
+    const appVerJson = (await appVerRes.json()) as {
+      ok: boolean;
+      data: typeof metaJson;
+    };
+    assert.equal(appVerJson.ok, true);
+    assert.equal(appVerJson.data.version, '1.0.3');
+    assert.equal(appVerJson.data.versionCode, 3);
+    assert.equal(appVerJson.data.sha256, expectedSha256);
+    assert.deepEqual(appVerJson.data.releaseNotes, ['支持游戏内自动更新', '手牌支持自由拖拽手工理牌']);
+
+    // 4. HEAD /download/youxian-penghu.apk returns exact headers and empty body
+    const headRes = await fetch(`${baseUrl}/download/youxian-penghu.apk`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(
+      headRes.headers.get('content-type'),
+      'application/vnd.android.package-archive'
+    );
+    assert.equal(
+      headRes.headers.get('content-disposition'),
+      'attachment; filename="youxian-penghu.apk"'
+    );
+    assert.equal(headRes.headers.get('content-length'), String(fakeApkBytes.length));
+    assert.equal(headRes.headers.get('x-content-sha256'), expectedSha256);
+    assert.equal((await headRes.arrayBuffer()).byteLength, 0);
+
+    // 5. GET /download/youxian-penghu.apk streams exact APK bytes matching SHA-256
+    const getApkRes = await fetch(`${baseUrl}/download/youxian-penghu.apk`);
+    assert.equal(getApkRes.status, 200);
+    assert.equal(getApkRes.headers.get('x-content-sha256'), expectedSha256);
+    const downloadedBuf = Buffer.from(await getApkRes.arrayBuffer());
+    assert.equal(downloadedBuf.length, fakeApkBytes.length);
+    assert.equal(
+      crypto.createHash('sha256').update(downloadedBuf).digest('hex'),
+      expectedSha256
+    );
+
+    // 6. GET /download renders mobile-friendly Hunan-style landing page with Build + releaseNotes + versioned CTA
+    const pageRes = await fetch(`${baseUrl}/download`);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.ok(html.includes('湘韵·攸县碰胡'));
+    assert.ok(html.includes('v1.0.3 (Build 3)'));
+    assert.ok(html.includes('支持游戏内自动更新'));
+    assert.ok(html.includes('手牌支持自由拖拽手工理牌'));
+    assert.ok(html.includes(expectedSha256));
+    assert.ok(html.includes(`/download/youxian-penghu.apk?v=${expectedSha256.slice(0, 12)}`));
+    assert.ok(html.includes('单机离线模式'));
+    assert.ok(html.includes('联机对战模式'));
+  } finally {
+    await app.stop();
+    fs.rmSync(tempReleasesDir, { recursive: true, force: true });
+  }
+});
+
+test('WS in-room text chat, voice relay, 12 emojis, interactive props, sanitization & rate limiting', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    chatTextCooldownMs: 300,
+    chatVoiceCooldownMs: 400,
+    chatPropCooldownMs: 300,
+    wsRateLimitPerSec: 100,
+    httpRateLimitPerMin: 500,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+  try {
+    const a1 = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', {
+      body: { nickname: '语音房主' },
+    });
+    const a2 = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', {
+      body: { nickname: '牌友小攸' },
+    });
+    assert.equal(a1.body.ok, true);
+    assert.equal(a2.body.ok, true);
+    if (!a1.body.ok || !a2.body.ok) return;
+
+    const c1 = await WsTestClient.connect(`${wsUrl}?token=${a1.body.data.tokens.accessToken}`);
+    const c2 = await WsTestClient.connect(`${wsUrl}?token=${a2.body.data.tokens.accessToken}`);
+    await c1.waitFor((m) => m.type === 'AUTH_OK');
+    await c2.waitFor((m) => m.type === 'AUTH_OK');
+
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    const r1 = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE'
+    );
+    c2.send({ type: 'JOIN_ROOM', roomCode: r1.room.roomCode });
+    await c2.waitFor((m) => m.type === 'ROOM_STATE');
+
+    // 1. New 12-emoji set + messageId / sentAt
+    c1.send({ type: 'CHAT_EMOJI', emojiId: 'e12' });
+    const emojiMsg = await c2.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST' && m.kind === 'EMOJI'
+    );
+    assert.equal(emojiMsg.contentId, 'e12');
+    assert.ok(emojiMsg.messageId && emojiMsg.messageId.length > 0);
+    assert.equal(typeof emojiMsg.sentAt, 'number');
+
+    // 2. Text chat: sensitive word filtering + control-char stripping + 80-char truncation
+    const longDirty = `你好\u0007世界 傻逼 ${'牌'.repeat(100)}`;
+    c1.send({ type: 'CHAT_TEXT', text: longDirty });
+    const textMsg = await c2.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST' && m.kind === 'TEXT'
+    );
+    assert.ok(textMsg.text.includes('**'), 'Sensitive word should be masked');
+    assert.equal(textMsg.text.includes('傻逼'), false);
+    assert.equal(textMsg.text.includes('\u0007'), false);
+    assert.equal(Array.from(textMsg.text).length, 80);
+    assert.ok(textMsg.messageId && typeof textMsg.sentAt === 'number');
+
+    // Immediate second text message hits cooldown rate limit
+    c1.send({ type: 'CHAT_TEXT', text: '刷屏测试' });
+    const textRateErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'CHAT_RATE_LIMITED'
+    );
+    assert.equal(textRateErr.code, 'CHAT_RATE_LIMITED');
+
+    // Empty text rejected (use c2 so not on cooldown)
+    c2.send({ type: 'CHAT_TEXT', text: '   \n\t  ' });
+    const emptyErr = await c2.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'EMPTY_CHAT_TEXT'
+    );
+    assert.equal(emptyErr.code, 'EMPTY_CHAT_TEXT');
+
+    // 3. Voice message: invalid MIME, invalid duration, invalid base64, oversized >256KB
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: Buffer.from('hello').toString('base64'),
+      mimeType: 'application/javascript',
+      durationMs: 1200,
+    });
+    const badMimeErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_VOICE_MIME'
+    );
+    assert.equal(badMimeErr.code, 'INVALID_VOICE_MIME');
+
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: Buffer.from('hello').toString('base64'),
+      mimeType: 'audio/webm;codecs=opus',
+      durationMs: 50,
+    });
+    const badDurErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_VOICE_DURATION'
+    );
+    assert.equal(badDurErr.code, 'INVALID_VOICE_DURATION');
+
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: '!!!not_base64!!!',
+      mimeType: 'audio/webm;codecs=opus',
+      durationMs: 1000,
+    });
+    const badB64Err = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_VOICE_DATA'
+    );
+    assert.equal(badB64Err.code, 'INVALID_VOICE_DATA');
+
+    // Oversized 300KB payload must be rejected with VOICE_TOO_LARGE without dropping socket
+    const oversizedB64 = crypto.randomBytes(300 * 1024).toString('base64');
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: oversizedB64,
+      mimeType: 'audio/webm;codecs=opus',
+      durationMs: 3000,
+    });
+    const tooLargeErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'VOICE_TOO_LARGE'
+    );
+    assert.equal(tooLargeErr.code, 'VOICE_TOO_LARGE');
+
+    // Legitimate 32KB voice message broadcasts cleanly to room
+    const validVoiceB64 = crypto.randomBytes(32 * 1024).toString('base64');
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: validVoiceB64,
+      mimeType: 'audio/webm;codecs=opus',
+      durationMs: 2400,
+    });
+    const voiceBroadcast = await c2.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST' && m.kind === 'VOICE'
+    );
+    assert.equal(voiceBroadcast.audioBase64, validVoiceB64);
+    assert.equal(voiceBroadcast.mimeType, 'audio/webm;codecs=opus');
+    assert.equal(voiceBroadcast.durationMs, 2400);
+    assert.ok(voiceBroadcast.messageId && typeof voiceBroadcast.sentAt === 'number');
+
+    // Immediate second voice message hits voice cooldown
+    c1.send({
+      type: 'CHAT_VOICE',
+      audioBase64: Buffer.from('abc').toString('base64'),
+      mimeType: 'audio/ogg',
+      durationMs: 1000,
+    });
+    const voiceRateErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'CHAT_VOICE_RATE_LIMITED'
+    );
+    assert.equal(voiceRateErr.code, 'CHAT_VOICE_RATE_LIMITED');
+
+    // 4. Interactive props: self-target & invalid prop rejected, valid prop broadcast
+    c1.send({ type: 'CHAT_PROP', propId: 'p_flower', targetSeat: 0 });
+    const selfPropErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_TARGET_SEAT'
+    );
+    assert.equal(selfPropErr.code, 'INVALID_TARGET_SEAT');
+
+    c1.send({ type: 'CHAT_PROP', propId: 'p_nonexistent', targetSeat: 1 });
+    const badPropErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_PROP'
+    );
+    assert.equal(badPropErr.code, 'INVALID_PROP');
+
+    c1.send({ type: 'CHAT_PROP', propId: 'p_flower', targetSeat: 1 });
+    const propBroadcast = await c2.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST' && m.kind === 'PROP'
+    );
+    assert.equal(propBroadcast.contentId, 'p_flower');
+    assert.equal(propBroadcast.text, '🌹');
+    assert.equal(propBroadcast.targetSeat, 1);
+    assert.ok(propBroadcast.messageId && typeof propBroadcast.sentAt === 'number');
+
+    await c1.close();
+    await c2.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev/max-assets, and production guard', async () => {
+  // Verify config defaults: dev -> true, prod -> false
+  assert.equal(loadConfig({ nodeEnv: 'development' }).testMaxAssets, true);
+  assert.equal(loadConfig({ nodeEnv: 'production' }).testMaxAssets, false);
+
+  const tmpDb = path.join(os.tmpdir(), `youxian-maxassets-${Date.now()}.sqlite`);
+  // First create DB in prod mode so demo starts at 50,000 / 100
+  const prodApp = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: tmpDb,
+    nodeEnv: 'production',
+    testMaxAssets: false,
+  });
+  const prodInfo = await prodApp.start();
+  try {
+    const prodDemo = await api<{
+      user: { gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(prodInfo.baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'demo', password: 'Demo123456' },
+    });
+    assert.equal(prodDemo.status, 200);
+    assert.equal(prodDemo.body.ok, true);
+    if (!prodDemo.body.ok) return;
+    assert.equal(prodDemo.body.data.user.gold, 50000);
+    assert.equal(prodDemo.body.data.user.roomCards, 100);
+
+    // Production mode must block POST /api/dev/max-assets with 403 TEST_MODE_DISABLED
+    const blocked = await api(prodInfo.baseUrl, 'POST', '/api/dev/max-assets', {
+      token: prodDemo.body.data.tokens.accessToken,
+    });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.ok, false);
+    if (!blocked.body.ok) assert.equal(blocked.body.code, 'TEST_MODE_DISABLED');
+  } finally {
+    await prodApp.stop();
+  }
+
+  // Reopen same SQLite DB with testMaxAssets: true -> existing demo boosted & new users start maxed
+  const testApp = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: tmpDb,
+    nodeEnv: 'development',
+    testMaxAssets: true,
+    matchmakingAiFillMs: 100,
+  });
+  const { baseUrl, wsUrl } = await testApp.start();
+  try {
+    // Existing demo boosted on startup
+    const demoLogin = await api<{
+      user: { id: string; gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'demo', password: 'Demo123456' },
+    });
+    assert.equal(demoLogin.body.ok, true);
+    if (!demoLogin.body.ok) return;
+    assert.equal(demoLogin.body.data.user.gold, TEST_MAX_GOLD);
+    assert.equal(demoLogin.body.data.user.roomCards, TEST_MAX_YUANBAO);
+
+    // New guest, registered, WeChat, Phone users all start with max assets
+    const guest = await api<{
+      user: { id: string; gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname: '满资产游客' } });
+    assert.equal(guest.body.ok, true);
+    if (!guest.body.ok) return;
+    assert.equal(guest.body.data.user.gold, TEST_MAX_GOLD);
+    assert.equal(guest.body.data.user.roomCards, TEST_MAX_YUANBAO);
+
+    const reg = await api<{ user: { gold: number; roomCards: number } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/register',
+      { body: { username: 'rich_player', password: 'Password123' } }
+    );
+    assert.equal(reg.body.ok, true);
+    if (reg.body.ok) {
+      assert.equal(reg.body.data.user.gold, TEST_MAX_GOLD);
+      assert.equal(reg.body.data.user.roomCards, TEST_MAX_YUANBAO);
+    }
+
+    const wx = await api<{ user: { gold: number; roomCards: number } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/wechat',
+      { body: { code: 'mock_rich_wx' } }
+    );
+    assert.equal(wx.body.ok, true);
+    if (wx.body.ok) {
+      assert.equal(wx.body.data.user.gold, TEST_MAX_GOLD);
+      assert.equal(wx.body.data.user.roomCards, TEST_MAX_YUANBAO);
+    }
+
+    const ph = await api<{ user: { gold: number; roomCards: number } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/phone',
+      { body: { phone: '13900139000', code: '123456' } }
+    );
+    assert.equal(ph.body.ok, true);
+    if (ph.body.ok) {
+      assert.equal(ph.body.data.user.gold, TEST_MAX_GOLD);
+      assert.equal(ph.body.data.user.roomCards, TEST_MAX_YUANBAO);
+    }
+
+    // Drain guest assets, then call POST /api/dev/max-assets -> restored via ledger
+    const guestId = guest.body.data.user.id;
+    const guestToken = guest.body.data.tokens.accessToken;
+    testApp.economy.applyLedgerChange({
+      userId: guestId,
+      currency: 'GOLD',
+      delta: -500_000,
+      reason: 'test_spend',
+      idempotencyKey: 'spend_gold_1',
+    });
+    testApp.economy.applyLedgerChange({
+      userId: guestId,
+      currency: 'ROOM_CARD',
+      delta: -250,
+      reason: 'test_spend',
+      idempotencyKey: 'spend_cards_1',
+    });
+
+    const refill = await api<{ gold: number; roomCards: number }>(
+      baseUrl,
+      'POST',
+      '/api/dev/max-assets',
+      { token: guestToken }
+    );
+    assert.equal(refill.status, 200);
+    assert.equal(refill.body.ok, true);
+    if (refill.body.ok) {
+      assert.equal(refill.body.data.gold, TEST_MAX_GOLD);
+      assert.equal(refill.body.data.roomCards, TEST_MAX_YUANBAO);
+    }
+
+    const ledger = await api<Array<{ reason: string; currency: string; delta: number }>>(
+      baseUrl,
+      'GET',
+      '/api/ledger',
+      { token: guestToken }
+    );
+    assert.equal(ledger.body.ok, true);
+    if (ledger.body.ok) {
+      assert.ok(ledger.body.data.some((e) => e.reason === 'dev_max_assets' && e.currency === 'GOLD' && e.delta === 500_000));
+      assert.ok(ledger.body.data.some((e) => e.reason === 'dev_max_assets' && e.currency === 'ROOM_CARD' && e.delta === 250));
+    }
+
+    // Max-gold user can enter BEGINNER & ADVANCED gold matchmaking freely without GOLD_EXCEEDS_TIER
+    const ws = await WsTestClient.connect(`${wsUrl}?token=${guestToken}`);
+    await ws.waitFor((m) => m.type === 'AUTH_OK');
+    ws.send({ type: 'QUICK_MATCH', tier: 'ADVANCED' });
+    const matched = await ws.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHED',
+      3000
+    );
+    assert.ok(matched.roomCode);
+    await ws.close();
+  } finally {
+    await testApp.stop();
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(`${tmpDb}${suffix}`)) fs.unlinkSync(`${tmpDb}${suffix}`);
+    }
+  }
+});

@@ -1,0 +1,1277 @@
+import {
+  ALL_SEATS,
+  DEALER_INITIAL_HAND_SIZE,
+  DEFAULT_ROOM_CONFIG,
+  HU_TYPE_LABELS,
+  NON_DEALER_INITIAL_HAND_SIZE,
+  TOTAL_TILES,
+  nextSeat,
+  seatDistance,
+  tileIdToCode,
+} from './constants.js';
+import {
+  countOpeningFourOfAKinds,
+  countTilesByCode,
+  evaluateHuCandidates,
+  findChiOptions,
+  isOpeningSevenPairs,
+  type HuCandidate,
+} from './handUtils.js';
+import { normalizeSeed, shuffleDeck } from './rng.js';
+import {
+  buildHuangZhuangResult,
+  buildWinRoundResult,
+  createActionScoreEvent,
+  pickBestHuCandidate,
+} from './scoring.js';
+import type {
+  ActionScoreEvent,
+  AvailableAction,
+  ChiOption,
+  GameState,
+  Meld,
+  PendingClaimEntry,
+  PlayerActionInput,
+  PlayerGameState,
+  RoomConfig,
+  SeatIndex,
+  TileCode,
+  TileId,
+  TileSource,
+} from './types.js';
+
+export interface CreateMatchOptions {
+  seed?: number;
+  config?: Partial<RoomConfig>;
+  dealerSeat?: SeatIndex;
+  dealerStreak?: number;
+}
+
+function createInitialPlayer(seat: SeatIndex): PlayerGameState {
+  return {
+    seat,
+    hand: [],
+    melds: [],
+    discards: [],
+    passedPeng: [],
+    passedChi: [],
+    passedHu: false,
+    wufuAlarm: false,
+    pengSaoCount: 0,
+    tiPaoCount: 0,
+    actionScore: 0,
+    totalScore: 0,
+    consecutiveWins: 0,
+    winCount: 0,
+    ziMoCount: 0,
+    dianPaoCount: 0,
+    totalTiPaoCount: 0,
+    maxSingleRoundWin: 0,
+  };
+}
+
+/** 深拷贝 GameState，保证状态机纯函数风格（不意外修改外部引用） */
+export function cloneGameState(state: GameState): GameState {
+  return structuredClone(state);
+}
+
+/** 创建一场新的攸县碰胡对局（并自动发第 1 局牌） */
+export function createMatchState(options: CreateMatchOptions = {}): GameState {
+  const seed = normalizeSeed(options.seed ?? Date.now());
+  const config: RoomConfig = {
+    ...DEFAULT_ROOM_CONFIG,
+    ...options.config,
+    maxPlayers: 4,
+  };
+  const dealerSeat: SeatIndex = options.dealerSeat ?? 0;
+
+  const state: GameState = {
+    seed,
+    rngState: seed,
+    roundIndex: 0,
+    totalRounds: config.totalRounds,
+    phase: 'IDLE',
+    dealerSeat,
+    dealerStreak: options.dealerStreak ?? 0,
+    currentTurnSeat: dealerSeat,
+    deck: [],
+    activeTile: null,
+    players: [
+      createInitialPlayer(0),
+      createInitialPlayer(1),
+      createInitialPlayer(2),
+      createInitialPlayer(3),
+    ],
+    pendingClaims: [],
+    isDealerFirstDiscard: false,
+    openingHuSeat: null,
+    lastAction: null,
+    actionScoreLog: [],
+    roundResult: null,
+    roundHistory: [],
+    config,
+    seq: 0,
+  };
+
+  return startNextRound(state);
+}
+
+/** 开始下一局（洗牌、发牌、检测起手双龙/七小对/起手提/天胡） */
+export function startNextRound(prevState: GameState): GameState {
+  const state = cloneGameState(prevState);
+
+  if (state.phase === 'MATCH_END' || state.roundIndex >= state.totalRounds) {
+    throw new Error('Match has already ended');
+  }
+
+  state.roundIndex += 1;
+  state.phase = 'DEALING';
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  state.openingHuSeat = null;
+  state.lastAction = null;
+  state.actionScoreLog = [];
+  state.roundResult = null;
+  state.currentTurnSeat = state.dealerSeat;
+
+  // 重置单局状态（保留累计总分与生涯统计）
+  for (const s of ALL_SEATS) {
+    const p = state.players[s];
+    p.hand = [];
+    p.melds = [];
+    p.discards = [];
+    p.passedPeng = [];
+    p.passedChi = [];
+    p.passedHu = false;
+    p.wufuAlarm = false;
+    p.pengSaoCount = 0;
+    p.tiPaoCount = 0;
+    p.actionScore = 0;
+  }
+
+  // 洗牌与发牌：庄家 15 张，闲家各 14 张，底牌 23 张
+  const shuffled = shuffleDeck(state.rngState);
+  state.rngState = shuffled.rngState;
+  const deck = shuffled.deck;
+
+  let cursor = 0;
+  for (let offset = 0; offset < 4; offset++) {
+    const seat = nextSeat(state.dealerSeat, offset);
+    const count = offset === 0 ? DEALER_INITIAL_HAND_SIZE : NON_DEALER_INITIAL_HAND_SIZE;
+    state.players[seat].hand = deck.slice(cursor, cursor + count).sort((a, b) => a - b);
+    cursor += count;
+  }
+  state.deck = deck.slice(cursor);
+
+  // 1. 起手双龙 / 七小对自动成胡检测（从庄家起按顺位）
+  if (state.config.autoWinSpecialHand) {
+    for (let offset = 0; offset < 4; offset++) {
+      const seat = nextSeat(state.dealerSeat, offset);
+      const p = state.players[seat];
+      const dragons = countOpeningFourOfAKinds(p.hand);
+      if (dragons.length >= 2) {
+        const specialMelds = buildOpeningSpecialMelds(p.hand, 'SHUANG_LONG');
+        const candidate: HuCandidate = {
+          primaryHuType: 'SHUANG_LONG',
+          formedFourMeldType: null,
+          formedFourMeldCode: null,
+          upgradedMeldIndex: null,
+          formedTripletType: null,
+          decomposition: { handMelds: [], pairCode: null },
+          finalMelds: specialMelds,
+          winTileId: null,
+        };
+        finalizeWin(state, {
+          winnerSeat: seat,
+          loserSeat: null,
+          winTileId: null,
+          winSource: 'OPENING',
+          candidates: [candidate],
+        });
+        return state;
+      }
+
+      if (isOpeningSevenPairs(p.hand)) {
+        const specialMelds = buildOpeningSpecialMelds(p.hand, 'QI_XIAO_DUI');
+        const candidate: HuCandidate = {
+          primaryHuType: 'QI_XIAO_DUI',
+          formedFourMeldType: null,
+          formedFourMeldCode: null,
+          upgradedMeldIndex: null,
+          formedTripletType: null,
+          decomposition: { handMelds: [], pairCode: null },
+          finalMelds: specialMelds,
+          winTileId: null,
+        };
+        finalizeWin(state, {
+          winnerSeat: seat,
+          loserSeat: null,
+          winTileId: null,
+          winSource: 'OPENING',
+          candidates: [candidate],
+        });
+        return state;
+      }
+    }
+  }
+
+  // 2. 处理全桌起手提（4 张同牌自动亮提并结算起手提喜分）
+  // 当关闭 autoWinSpecialHand 且存在起手多提（闲家 >=2 提或庄家 >=3 提）时，按需从底牌补张以对齐听牌张数（13 + tiPaoCount）
+  for (let offset = 0; offset < 4; offset++) {
+    const seat = nextSeat(state.dealerSeat, offset);
+    const p = state.players[seat];
+    const isDealer = offset === 0;
+
+    let progress = true;
+    while (progress) {
+      progress = false;
+      const dragons = countOpeningFourOfAKinds(p.hand);
+      for (const code of dragons) {
+        const tiles = p.hand.filter((id) => tileIdToCode(id) === code);
+        p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
+        const ev = applyActionScore(state, {
+          seat,
+          action: 'OPENING_TI',
+          tileCode: code,
+          source: 'OPENING',
+        });
+        p.melds.push({
+          type: 'TI',
+          tiles,
+          tileCode: code,
+          hidden: false,
+          triggerSource: 'OPENING',
+          actionScore: ev.deltas[seat],
+        });
+        p.tiPaoCount += 1;
+        p.pengSaoCount += 1;
+        p.totalTiPaoCount += 1;
+        updateWuFuAlarm(state, seat);
+        state.lastAction = {
+          seq: ++state.seq,
+          seat,
+          type: 'OPENING_TI',
+          tileId: tiles[0],
+          tiles,
+          label: '起手提',
+        };
+        progress = true;
+      }
+
+      // 补张对齐听牌总牌数：闲家目标 max(14, 13 + tiPaoCount)，庄家目标 max(15, 13 + tiPaoCount)
+      const ownedCount =
+        p.hand.length + p.melds.reduce((acc, m) => acc + m.tiles.length, 0);
+      const targetOwned = Math.max(isDealer ? DEALER_INITIAL_HAND_SIZE : NON_DEALER_INITIAL_HAND_SIZE, 13 + p.tiPaoCount);
+      if (ownedCount < targetOwned && state.deck.length > 0) {
+        const need = Math.min(targetOwned - ownedCount, state.deck.length);
+        const drawn = state.deck.splice(0, need);
+        p.hand = [...p.hand, ...drawn].sort((a, b) => a - b);
+        progress = true;
+      }
+    }
+  }
+
+  // 3. 检测庄家天胡
+  const dealer = state.players[state.dealerSeat];
+  const tianHuCandidates = evaluateHuCandidates({
+    hand: dealer.hand,
+    tableMelds: dealer.melds,
+    tiPaoCount: dealer.tiPaoCount,
+    candidateTileId: null,
+    source: 'OPENING',
+    isSelfDraw: true,
+    isOpeningTianHu: true,
+    enableWuFu: state.config.enableWuFu,
+  });
+
+  if (tianHuCandidates.length > 0) {
+    const best = pickBestHuCandidate({
+      candidates: tianHuCandidates,
+      winnerSeat: state.dealerSeat,
+      dealerSeat: state.dealerSeat,
+      dealerStreak: state.dealerStreak,
+      winSource: 'OPENING',
+      loserSeat: null,
+      xingTileId: null,
+      config: state.config,
+      isTianHu: true,
+    });
+    const options: AvailableAction[] = [
+      {
+        type: 'HU',
+        forced: state.config.mustHu,
+        huPreview: {
+          huTypes: best.evaluation.huTypes,
+          estimatedBaseScore: best.evaluation.perOpponentHuScore,
+        },
+      },
+    ];
+    if (!state.config.mustHu) {
+      options.push({ type: 'PASS' });
+    }
+    state.phase = 'WAIT_CLAIM';
+    state.openingHuSeat = state.dealerSeat;
+    state.pendingClaims = [{ seat: state.dealerSeat, options, chosen: null }];
+    return state;
+  }
+
+  // 4. 庄家进入出牌阶段（若因关闭自动胡且起手>=2提无需打牌，则直接下家摸牌）
+  if (dealer.tiPaoCount >= 2 || dealer.hand.length === 0) {
+    drawFromDeck(state, nextSeat(state.dealerSeat, 1));
+  } else {
+    state.phase = 'WAIT_DISCARD';
+    state.currentTurnSeat = state.dealerSeat;
+    state.isDealerFirstDiscard = true;
+  }
+
+  return state;
+}
+
+function buildOpeningSpecialMelds(hand: readonly TileId[], kind: 'SHUANG_LONG' | 'QI_XIAO_DUI'): Meld[] {
+  const byCode = new Map<TileCode, TileId[]>();
+  for (const id of [...hand].sort((a, b) => a - b)) {
+    const code = tileIdToCode(id);
+    const list = byCode.get(code) ?? [];
+    list.push(id);
+    byCode.set(code, list);
+  }
+  const melds: Meld[] = [];
+  if (kind === 'SHUANG_LONG') {
+    for (const [code, ids] of byCode.entries()) {
+      melds.push({
+        type: ids.length === 4 ? 'TI' : 'KAN',
+        tiles: ids,
+        tileCode: code,
+        hidden: false,
+        triggerSource: 'OPENING',
+      });
+    }
+  } else {
+    for (const [code, ids] of byCode.entries()) {
+      for (let i = 0; i < ids.length; i += 2) {
+        const chunk = ids.slice(i, i + 2);
+        melds.push({
+          type: 'KAN',
+          tiles: chunk,
+          tileCode: code,
+          hidden: false,
+          triggerSource: 'OPENING',
+        });
+      }
+    }
+  }
+  return melds;
+}
+
+/** 返回手牌中允许打出的牌（遵循不拆手坎原则；若全为手坎则全部可打以防死锁） */
+export function getDiscardableTiles(hand: readonly TileId[]): TileId[] {
+  const counts = countTilesByCode(hand);
+  const nonKan = hand.filter((id) => counts[tileIdToCode(id)] < 3);
+  return nonKan.length > 0 ? nonKan : [...hand];
+}
+
+/** 获取指定座位当前全部可用动作 */
+export function getAvailableActions(state: GameState, seat: SeatIndex): AvailableAction[] {
+  if (state.phase === 'WAIT_DISCARD') {
+    if (state.currentTurnSeat === seat) {
+      return [{ type: 'DISCARD' }];
+    }
+    return [];
+  }
+  if (state.phase === 'WAIT_CLAIM') {
+    const entry = state.pendingClaims.find((c) => c.seat === seat && c.chosen === null);
+    return entry ? entry.options : [];
+  }
+  return [];
+}
+
+/** 执行玩家动作（返回全新不可变 GameState） */
+export function applyAction(prevState: GameState, action: PlayerActionInput): GameState {
+  const state = cloneGameState(prevState);
+
+  if (state.phase === 'WAIT_DISCARD') {
+    if (action.seat !== state.currentTurnSeat) {
+      throw new Error(`Not seat ${action.seat}'s turn to discard (expected ${state.currentTurnSeat})`);
+    }
+    if (action.type !== 'DISCARD' || action.tileId === undefined) {
+      throw new Error(`Expected DISCARD action with tileId, got ${action.type}`);
+    }
+
+    const player = state.players[action.seat];
+    const discardable = getDiscardableTiles(player.hand);
+    if (!discardable.includes(action.tileId)) {
+      if (!player.hand.includes(action.tileId)) {
+        throw new Error(`Tile ${action.tileId} is not in seat ${action.seat}'s hand`);
+      }
+      throw new Error(`Cannot break hand Kan when discarding tile ${action.tileId}`);
+    }
+
+    // 执行出牌
+    player.hand = player.hand.filter((id) => id !== action.tileId);
+    player.passedHu = false;
+    const code = tileIdToCode(action.tileId);
+    if (!player.passedChi.includes(code)) {
+      player.passedChi.push(code);
+    }
+
+    state.activeTile = {
+      tileId: action.tileId,
+      fromSeat: action.seat,
+      source: 'DISCARD',
+      seq: ++state.seq,
+    };
+    state.lastAction = {
+      seq: state.seq,
+      seat: action.seat,
+      type: 'DISCARD',
+      tileId: action.tileId,
+      label: '出牌',
+    };
+
+    evaluateActiveTileClaims(state);
+    return state;
+  }
+
+  if (state.phase === 'WAIT_CLAIM') {
+    const entry = state.pendingClaims.find((c) => c.seat === action.seat && c.chosen === null);
+    if (!entry) {
+      throw new Error(`Seat ${action.seat} has no pending claim`);
+    }
+
+    const allowed = entry.options.find((o) => o.type === action.type);
+    if (!allowed) {
+      throw new Error(`Action ${action.type} is not allowed for seat ${action.seat}`);
+    }
+
+    // 校验吃牌选项合法性
+    if (action.type === 'CHI') {
+      if (!action.chiOption) {
+        throw new Error('CHI action requires chiOption');
+      }
+      const matched = matchChiOption(allowed.chiOptions ?? [], action.chiOption);
+      if (!matched) {
+        throw new Error('Invalid chiOption (violates meld or mandatory Bi rule)');
+      }
+      entry.chosen = { ...action, chiOption: matched };
+    } else {
+      entry.chosen = { ...action };
+    }
+
+    // 开局天胡决策分支
+    if (state.openingHuSeat !== null) {
+      const dealerSeat = state.openingHuSeat;
+      state.openingHuSeat = null;
+      state.pendingClaims = [];
+
+      if (action.type === 'HU') {
+        const dealer = state.players[dealerSeat];
+        const candidates = evaluateHuCandidates({
+          hand: dealer.hand,
+          tableMelds: dealer.melds,
+          tiPaoCount: dealer.tiPaoCount,
+          candidateTileId: null,
+          source: 'OPENING',
+          isSelfDraw: true,
+          isOpeningTianHu: true,
+          enableWuFu: state.config.enableWuFu,
+        });
+        finalizeWin(state, {
+          winnerSeat: dealerSeat,
+          loserSeat: null,
+          winTileId: null,
+          winSource: 'OPENING',
+          candidates,
+          isTianHu: true,
+        });
+        return state;
+      }
+
+      // 庄家放弃天胡（仅 mustHu=false 可达）
+      if (state.players[dealerSeat].tiPaoCount >= 2 || state.players[dealerSeat].hand.length === 0) {
+        drawFromDeck(state, nextSeat(dealerSeat, 1));
+      } else {
+        state.phase = 'WAIT_DISCARD';
+        state.currentTurnSeat = dealerSeat;
+        state.isDealerFirstDiscard = true;
+      }
+      return state;
+    }
+
+    // 常规活动牌抢动作结算
+    tryResolvePendingClaims(state);
+    return state;
+  }
+
+  throw new Error(`Cannot apply action in phase ${state.phase}`);
+}
+
+function matchChiOption(options: readonly ChiOption[], input: ChiOption): ChiOption | null {
+  const norm = (opt: ChiOption): string => {
+    const main = [...opt.tiles].sort((a, b) => a - b).join(',');
+    const bis = opt.biGroups
+      .map((g) => [...g].sort((a, b) => a - b).join(','))
+      .sort()
+      .join('|');
+    return `${main}#${bis}`;
+  };
+  const targetKey = norm(input);
+  for (const opt of options) {
+    if (norm(opt) === targetKey) return opt;
+  }
+  // 也支持按牌码集合匹配（若客户端传了同牌码不同物理 ID）
+  const normCode = (opt: ChiOption): string => {
+    const main = opt.tiles.map(tileIdToCode).sort((a, b) => a - b).join(',');
+    const bis = opt.biGroups
+      .map((g) => g.map(tileIdToCode).sort((a, b) => a - b).join(','))
+      .sort()
+      .join('|');
+    return `${main}#${bis}`;
+  };
+  const targetCodeKey = normCode(input);
+  for (const opt of options) {
+    if (normCode(opt) === targetCodeKey) return opt;
+  }
+  return null;
+}
+
+/** 摸牌（翻底牌）并进入裁决 */
+function drawFromDeck(state: GameState, drawerSeat: SeatIndex): void {
+  if (state.deck.length === 0) {
+    finalizeHuangZhuang(state);
+    return;
+  }
+
+  const tileId = state.deck.shift()!;
+  state.isDealerFirstDiscard = false;
+  state.players[drawerSeat].passedHu = false;
+  state.currentTurnSeat = drawerSeat;
+  state.activeTile = {
+    tileId,
+    fromSeat: drawerSeat,
+    source: 'DECK',
+    seq: ++state.seq,
+  };
+  state.lastAction = {
+    seq: state.seq,
+    seat: drawerSeat,
+    type: 'DRAW',
+    tileId,
+    label: '翻底牌',
+  };
+
+  evaluateActiveTileClaims(state);
+}
+
+/** 评估当前活动牌的各家合法动作，严格执行 胡 > 提 > 跑 > 扫 > 碰 > 吃 */
+function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
+  const active = state.activeTile;
+  if (!active) return;
+
+  const { tileId, fromSeat, source } = active;
+  const code = tileIdToCode(tileId);
+
+  // ========================================================
+  // 阶段 1：胡牌优先级（自摸 > 顺位截胡）
+  // ========================================================
+  if (!skipHuStage) {
+    const huOrder: SeatIndex[] =
+      source === 'DECK'
+        ? [fromSeat, nextSeat(fromSeat, 1), nextSeat(fromSeat, 2), nextSeat(fromSeat, 3)]
+        : [nextSeat(fromSeat, 1), nextSeat(fromSeat, 2), nextSeat(fromSeat, 3)];
+
+    const huEntries: PendingClaimEntry[] = [];
+    for (const seat of huOrder) {
+      const p = state.players[seat];
+      if (p.passedHu) continue;
+      const isSelfDraw = source === 'DECK' && seat === fromSeat;
+      const isDiHu = source === 'DISCARD' && state.isDealerFirstDiscard;
+      const candidates = evaluateHuCandidates({
+        hand: p.hand,
+        tableMelds: p.melds,
+        tiPaoCount: p.tiPaoCount,
+        candidateTileId: tileId,
+        source,
+        isSelfDraw,
+        isDealerFirstDiscardDiHu: isDiHu,
+        enableWuFu: state.config.enableWuFu,
+      });
+      if (candidates.length > 0) {
+        const best = pickBestHuCandidate({
+          candidates,
+          winnerSeat: seat,
+          dealerSeat: state.dealerSeat,
+          dealerStreak: state.dealerStreak,
+          winSource: source,
+          loserSeat: source === 'DISCARD' ? fromSeat : null,
+          xingTileId: null,
+          config: state.config,
+          isDiHu,
+        });
+        const forcedHu = state.config.mustHu || (isSelfDraw && p.hand.length === 2 && p.tiPaoCount === 0);
+        const options: AvailableAction[] = [
+          {
+            type: 'HU',
+            tileId,
+            forced: forcedHu,
+            huPreview: {
+              huTypes: best.evaluation.huTypes,
+              estimatedBaseScore: best.evaluation.perOpponentHuScore,
+            },
+          },
+        ];
+        if (!forcedHu) {
+          options.push({ type: 'PASS' });
+        }
+        huEntries.push({ seat, options, chosen: null });
+        // 若最高顺位玩家必胡，则无需等待低顺位玩家
+        if (forcedHu) break;
+      }
+    }
+
+    if (huEntries.length > 0) {
+      state.phase = 'WAIT_CLAIM';
+      state.pendingClaims = huEntries;
+      return;
+    }
+  }
+
+  // ========================================================
+  // 阶段 2：强制动作 提(TI) > 跑(PAO) > 扫(SAO)
+  // （由4张牌守恒可知全桌至多只有1家满足提/跑/扫，绝无冲突）
+  // ========================================================
+
+  // 2a. 提（扫穿）：仅摸牌者本人（手坎+自摸，或暗扫+自摸）
+  if (source === 'DECK') {
+    const drawer = state.players[fromSeat];
+    const counts = countTilesByCode(drawer.hand);
+    const saoIdx = drawer.melds.findIndex(
+      (m) => (m.type === 'SAO' || m.type === 'CHOU_SAO') && m.tileCode === code,
+    );
+    if (counts[code] === 3 || saoIdx !== -1) {
+      executeTiOrPao(state, fromSeat, 'TI', saoIdx);
+      return;
+    }
+  }
+
+  // 2b. 跑：任意家手坎 / 桌上扫(含臭扫) / 桌上碰(仅限翻底牌，打出的牌不可跑碰)
+  const paoOrder: SeatIndex[] =
+    source === 'DECK'
+      ? [fromSeat, nextSeat(fromSeat, 1), nextSeat(fromSeat, 2), nextSeat(fromSeat, 3)]
+      : [nextSeat(fromSeat, 1), nextSeat(fromSeat, 2), nextSeat(fromSeat, 3)];
+
+  for (const seat of paoOrder) {
+    const p = state.players[seat];
+    const counts = countTilesByCode(p.hand);
+    const saoIdx = p.melds.findIndex(
+      (m) => (m.type === 'SAO' || m.type === 'CHOU_SAO') && m.tileCode === code,
+    );
+    const pengIdx =
+      source === 'DECK'
+        ? p.melds.findIndex((m) => m.type === 'PENG' && m.tileCode === code)
+        : -1;
+
+    if (counts[code] === 3) {
+      executeTiOrPao(state, seat, 'PAO', -1);
+      return;
+    }
+    if (saoIdx !== -1) {
+      executeTiOrPao(state, seat, 'PAO', saoIdx);
+      return;
+    }
+    if (pengIdx !== -1) {
+      executeTiOrPao(state, seat, 'PAO', pengIdx);
+      return;
+    }
+  }
+
+  // 2c. 扫 / 偎（仅摸牌者本人：手中恰有 2 张同牌且扫后至少剩 1 张可打）
+  if (source === 'DECK') {
+    const drawer = state.players[fromSeat];
+    const counts = countTilesByCode(drawer.hand);
+    if (counts[code] === 2 && drawer.hand.length >= 3) {
+      executeSao(state, fromSeat);
+      return;
+    }
+  }
+
+  // ========================================================
+  // 阶段 3：可选动作 碰(PENG) > 吃(CHI，含下比)
+  // ========================================================
+  const claimsBySeat = new Map<SeatIndex, AvailableAction[]>();
+  const addOption = (seat: SeatIndex, opt: AvailableAction) => {
+    const arr = claimsBySeat.get(seat) ?? [];
+    arr.push(opt);
+    claimsBySeat.set(seat, arr);
+  };
+
+  // 3a. 碰（非来源座位，手中恰 2 张，未过碰，且碰后手牌>=1可出牌）
+  for (let offset = 1; offset <= 3; offset++) {
+    const seat = nextSeat(fromSeat, offset);
+    const p = state.players[seat];
+    const counts = countTilesByCode(p.hand);
+    if (counts[code] === 2 && !p.passedPeng.includes(code) && p.hand.length >= 3) {
+      addOption(seat, { type: 'PENG', tileId });
+    }
+  }
+
+  // 3b. 吃（摸牌：摸牌者与下家；出牌：仅下家；未过吃；且吃+下比后至少剩 1 张牌可打）
+  const chiSeats: SeatIndex[] =
+    source === 'DECK' ? [fromSeat, nextSeat(fromSeat, 1)] : [nextSeat(fromSeat, 1)];
+
+  for (const seat of chiSeats) {
+    const p = state.players[seat];
+    if (p.passedChi.includes(code)) continue;
+    const rawOptions = findChiOptions(p.hand, tileId).filter(
+      (opt) => p.hand.length - 2 - opt.biGroups.length * 3 >= 1,
+    );
+    if (rawOptions.length > 0) {
+      addOption(seat, { type: 'CHI', tileId, chiOptions: rawOptions });
+    }
+  }
+
+  if (claimsBySeat.size > 0) {
+    const entries: PendingClaimEntry[] = [];
+    // 按顺位排序存储 pendingClaims
+    const seatOrder: SeatIndex[] = [
+      fromSeat,
+      nextSeat(fromSeat, 1),
+      nextSeat(fromSeat, 2),
+      nextSeat(fromSeat, 3),
+    ];
+    for (const seat of seatOrder) {
+      const opts = claimsBySeat.get(seat);
+      if (opts && opts.length > 0) {
+        opts.push({ type: 'PASS' });
+        entries.push({ seat, options: opts, chosen: null });
+      }
+    }
+    state.phase = 'WAIT_CLAIM';
+    state.pendingClaims = entries;
+    return;
+  }
+
+  // 无人要牌 -> 归入弃牌河，下家摸牌
+  archiveActiveTileAndDrawNext(state);
+}
+
+/** 裁决挂起的多人抢动作队列 */
+function tryResolvePendingClaims(state: GameState): void {
+  const active = state.activeTile;
+  if (!active) return;
+
+  const isHuStage = state.pendingClaims.some((c) => c.options.some((o) => o.type === 'HU'));
+
+  if (isHuStage) {
+    // 按 pendingClaims 顺序（已按自摸 > 顺位排好）检查最高优先级胡牌
+    for (const entry of state.pendingClaims) {
+      if (entry.chosen === null) {
+        // 更高优先级玩家尚未表态，继续等待
+        return;
+      }
+      if (entry.chosen.type === 'HU') {
+        const seat = entry.seat;
+        const p = state.players[seat];
+        const isSelfDraw = active.source === 'DECK' && seat === active.fromSeat;
+        const isDiHu = active.source === 'DISCARD' && state.isDealerFirstDiscard;
+        const candidates = evaluateHuCandidates({
+          hand: p.hand,
+          tableMelds: p.melds,
+          tiPaoCount: p.tiPaoCount,
+          candidateTileId: active.tileId,
+          source: active.source,
+          isSelfDraw,
+          isDealerFirstDiscardDiHu: isDiHu,
+          enableWuFu: state.config.enableWuFu,
+        });
+        finalizeWin(state, {
+          winnerSeat: seat,
+          loserSeat: active.source === 'DISCARD' ? active.fromSeat : null,
+          winTileId: active.tileId,
+          winSource: active.source,
+          candidates,
+          isDiHu,
+        });
+        return;
+      }
+    }
+
+    // 全部可胡玩家均选择了 PASS（仅 mustHu=false 可达）
+    for (const entry of state.pendingClaims) {
+      state.players[entry.seat].passedHu = true;
+    }
+    state.pendingClaims = [];
+    evaluateActiveTileClaims(state, true);
+    return;
+  }
+
+  // 非胡阶段：优先级 PENG > 本家 CHI > 下家 CHI
+  const pengEntry = state.pendingClaims.find((c) => c.options.some((o) => o.type === 'PENG'));
+
+  // 1. 若有人可碰，先看碰牌者决策
+  if (pengEntry) {
+    if (pengEntry.chosen === null) {
+      return; // 等待碰牌者决定
+    }
+    if (pengEntry.chosen.type === 'PENG') {
+      executePeng(state, pengEntry.seat);
+      return;
+    }
+    // 碰牌者未选 PENG（选了 PASS 或 CHI）-> 记过碰
+    const code = tileIdToCode(active.tileId);
+    if (!state.players[pengEntry.seat].passedPeng.includes(code)) {
+      state.players[pengEntry.seat].passedPeng.push(code);
+    }
+  }
+
+  // 2. 检查 CHI 优先级（摸牌时：fromSeat > nextSeat(fromSeat, 1)；出牌时仅 nextSeat）
+  const chiOrder: SeatIndex[] =
+    active.source === 'DECK'
+      ? [active.fromSeat, nextSeat(active.fromSeat, 1)]
+      : [nextSeat(active.fromSeat, 1)];
+
+  for (const seat of chiOrder) {
+    const entry = state.pendingClaims.find(
+      (c) => c.seat === seat && c.options.some((o) => o.type === 'CHI'),
+    );
+    if (!entry) continue;
+    if (entry.chosen === null) {
+      return; // 等待该顺位吃牌者决定
+    }
+    if (entry.chosen.type === 'CHI' && entry.chosen.chiOption) {
+      executeChi(state, seat, entry.chosen.chiOption);
+      return;
+    }
+    // 选了 PASS -> 记过吃
+    const code = tileIdToCode(active.tileId);
+    if (!state.players[seat].passedChi.includes(code)) {
+      state.players[seat].passedChi.push(code);
+    }
+  }
+
+  // 全部放弃 -> 归入弃牌河并轮到下家摸牌
+  state.pendingClaims = [];
+  archiveActiveTileAndDrawNext(state);
+}
+
+function executeTiOrPao(
+  state: GameState,
+  seat: SeatIndex,
+  kind: 'TI' | 'PAO',
+  upgradeMeldIdx: number,
+): void {
+  const active = state.activeTile!;
+  const p = state.players[seat];
+  const code = tileIdToCode(active.tileId);
+  const prevTiPaoCount = p.tiPaoCount;
+
+  const ev = applyActionScore(state, {
+    seat,
+    action: kind,
+    tileCode: code,
+    fromSeat: active.fromSeat,
+    source: active.source,
+  });
+
+  let tiles: TileId[];
+  if (upgradeMeldIdx !== -1) {
+    const existing = p.melds[upgradeMeldIdx];
+    existing.type = kind;
+    existing.tiles = [...existing.tiles, active.tileId];
+    existing.hidden = false;
+    existing.triggerSource = active.source;
+    existing.actionScore = (existing.actionScore ?? 0) + ev.deltas[seat];
+    tiles = [...existing.tiles];
+    // 原本已有碰/扫计入 pengSaoCount，升级不重复增加 pengSaoCount
+  } else {
+    const kanTiles = p.hand.filter((id) => tileIdToCode(id) === code);
+    p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
+    tiles = [...kanTiles, active.tileId];
+    p.melds.push({
+      type: kind,
+      tiles,
+      tileCode: code,
+      fromSeat: active.fromSeat,
+      hidden: false,
+      triggerSource: active.source,
+      actionScore: ev.deltas[seat],
+    });
+    p.pengSaoCount += 1;
+  }
+
+  p.tiPaoCount += 1;
+  p.totalTiPaoCount += 1;
+  updateWuFuAlarm(state, seat);
+
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  state.currentTurnSeat = seat;
+  state.lastAction = {
+    seq: ++state.seq,
+    seat,
+    type: kind,
+    tileId: active.tileId,
+    tiles,
+    label: kind === 'TI' ? '提（扫穿）' : prevTiPaoCount >= 1 ? '重跑' : '跑',
+  };
+
+  // 重跑不打牌规则：
+  // 首次提/跑（prevTiPaoCount === 0）必须打一张牌；第二次及以上（重跑/二提）免打牌，直接交下家摸牌
+  if (prevTiPaoCount === 0 && p.hand.length > 0) {
+    state.phase = 'WAIT_DISCARD';
+    state.currentTurnSeat = seat;
+  } else {
+    drawFromDeck(state, nextSeat(seat, 1));
+  }
+}
+
+function executeSao(state: GameState, seat: SeatIndex): void {
+  const active = state.activeTile!;
+  const p = state.players[seat];
+  const code = tileIdToCode(active.tileId);
+
+  const pairTiles = p.hand.filter((id) => tileIdToCode(id) === code);
+  p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
+  const tiles = [...pairTiles, active.tileId];
+
+  const isChouSao = p.passedPeng.includes(code);
+  const ev = applyActionScore(state, {
+    seat,
+    action: 'SAO',
+    tileCode: code,
+    fromSeat: active.fromSeat,
+    source: active.source,
+  });
+
+  p.melds.push({
+    type: isChouSao ? 'CHOU_SAO' : 'SAO',
+    tiles,
+    tileCode: code,
+    fromSeat: seat,
+    hidden: !isChouSao, // 正常暗扫对他家隐藏；臭扫公开
+    triggerSource: 'DECK',
+    actionScore: ev.deltas[seat],
+  });
+  p.pengSaoCount += 1;
+  updateWuFuAlarm(state, seat);
+
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  state.currentTurnSeat = seat;
+  state.phase = 'WAIT_DISCARD';
+  state.lastAction = {
+    seq: ++state.seq,
+    seat,
+    type: 'SAO',
+    tileId: active.tileId,
+    tiles,
+    label: isChouSao ? '臭扫' : '扫（偎）',
+  };
+}
+
+function executePeng(state: GameState, seat: SeatIndex): void {
+  const active = state.activeTile!;
+  const p = state.players[seat];
+  const code = tileIdToCode(active.tileId);
+
+  const pairTiles = p.hand.filter((id) => tileIdToCode(id) === code);
+  p.hand = p.hand.filter((id) => tileIdToCode(id) !== code);
+  const tiles = [...pairTiles, active.tileId];
+
+  const ev = applyActionScore(state, {
+    seat,
+    action: 'PENG',
+    tileCode: code,
+    fromSeat: active.fromSeat,
+    source: active.source,
+  });
+
+  p.melds.push({
+    type: 'PENG',
+    tiles,
+    tileCode: code,
+    fromSeat: active.fromSeat,
+    hidden: false,
+    triggerSource: active.source,
+    actionScore: ev.deltas[seat],
+  });
+  p.pengSaoCount += 1;
+  updateWuFuAlarm(state, seat);
+
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  state.currentTurnSeat = seat;
+  state.phase = 'WAIT_DISCARD';
+  state.lastAction = {
+    seq: ++state.seq,
+    seat,
+    type: 'PENG',
+    tileId: active.tileId,
+    tiles,
+    label: '碰',
+  };
+}
+
+function executeChi(state: GameState, seat: SeatIndex, chiOption: ChiOption): void {
+  const active = state.activeTile!;
+  const p = state.players[seat];
+
+  const removeSet = new Set<TileId>([...chiOption.tiles]);
+  for (const bg of chiOption.biGroups) {
+    for (const id of bg) removeSet.add(id);
+  }
+  p.hand = p.hand.filter((id) => !removeSet.has(id));
+
+  const mainMeldTiles = [active.tileId, ...chiOption.tiles];
+  p.melds.push({
+    type: 'CHI',
+    tiles: mainMeldTiles,
+    fromSeat: active.fromSeat,
+    hidden: false,
+    triggerSource: active.source,
+  });
+
+  for (const bg of chiOption.biGroups) {
+    p.melds.push({
+      type: 'CHI',
+      tiles: [...bg],
+      fromSeat: seat,
+      hidden: false,
+      triggerSource: active.source,
+    });
+  }
+
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  state.currentTurnSeat = seat;
+  state.phase = 'WAIT_DISCARD';
+  state.lastAction = {
+    seq: ++state.seq,
+    seat,
+    type: 'CHI',
+    tileId: active.tileId,
+    tiles: mainMeldTiles,
+    label: chiOption.biGroups.length > 0 ? '吃并下比' : '吃',
+  };
+}
+
+function archiveActiveTileAndDrawNext(state: GameState): void {
+  const active = state.activeTile!;
+  state.players[active.fromSeat].discards.push(active.tileId);
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.isDealerFirstDiscard = false;
+  drawFromDeck(state, nextSeat(active.fromSeat, 1));
+}
+
+function applyActionScore(
+  state: GameState,
+  params: {
+    seat: SeatIndex;
+    action: 'PENG' | 'SAO' | 'PAO' | 'TI' | 'OPENING_TI';
+    tileCode: TileCode;
+    fromSeat?: SeatIndex;
+    source: TileSource;
+  },
+): ActionScoreEvent {
+  const ev = createActionScoreEvent({
+    seq: ++state.seq,
+    seat: params.seat,
+    action: params.action,
+    tileCode: params.tileCode,
+    fromSeat: params.fromSeat,
+    source: params.source,
+    baseScore: state.config.baseScore,
+  });
+  state.actionScoreLog.push(ev);
+  for (const s of ALL_SEATS) {
+    state.players[s].actionScore += ev.deltas[s];
+  }
+  return ev;
+}
+
+function updateWuFuAlarm(state: GameState, seat: SeatIndex): void {
+  if (state.config.enableWuFu && state.players[seat].pengSaoCount >= 4) {
+    state.players[seat].wufuAlarm = true;
+  }
+}
+
+function finalizeWin(
+  state: GameState,
+  params: {
+    winnerSeat: SeatIndex;
+    loserSeat: SeatIndex | null;
+    winTileId: TileId | null;
+    winSource: TileSource;
+    candidates: readonly HuCandidate[];
+    isTianHu?: boolean;
+    isDiHu?: boolean;
+  },
+): void {
+  const { winnerSeat, loserSeat, winTileId, winSource, candidates } = params;
+
+  // 若有活动胡牌张，归入赢家手牌，保持全桌 80 张守恒
+  if (winTileId !== null) {
+    state.players[winnerSeat].hand = [...state.players[winnerSeat].hand, winTileId].sort(
+      (a, b) => a - b,
+    );
+  }
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.openingHuSeat = null;
+  state.isDealerFirstDiscard = false;
+
+  // 决定醒牌（翻醒看底牌墩顶第一张；跟醒看胡牌张）
+  let xingTileId: TileId | null = null;
+  if (state.config.xingMode === 'FAN_XING') {
+    xingTileId = state.deck.length > 0 ? state.deck[0] : null;
+  } else if (state.config.xingMode === 'GEN_XING') {
+    xingTileId = winTileId ?? state.players[winnerSeat].hand[0] ?? null;
+  }
+
+  const { candidate, evaluation } = pickBestHuCandidate({
+    candidates,
+    winnerSeat,
+    dealerSeat: state.dealerSeat,
+    dealerStreak: state.dealerStreak,
+    winSource,
+    loserSeat,
+    xingTileId,
+    config: state.config,
+    isTianHu: params.isTianHu,
+    isDiHu: params.isDiHu,
+  });
+
+  const result = buildWinRoundResult({
+    state,
+    winnerSeat,
+    loserSeat,
+    winTileId,
+    winSource,
+    candidate,
+    evaluation,
+    xingTileId,
+  });
+
+  // 更新总分与统计
+  for (const s of ALL_SEATS) {
+    const p = state.players[s];
+    p.totalScore = result.totalScores[s];
+    if (s === winnerSeat) {
+      p.winCount += 1;
+      p.consecutiveWins += 1;
+      if (result.loserSeat === null) {
+        p.ziMoCount += 1;
+      }
+      if (result.roundDeltas[s] > p.maxSingleRoundWin) {
+        p.maxSingleRoundWin = result.roundDeltas[s];
+      }
+    } else {
+      p.consecutiveWins = 0;
+      if (s === result.loserSeat) {
+        p.dianPaoCount += 1;
+      }
+    }
+  }
+
+  state.dealerSeat = result.nextDealerSeat;
+  state.dealerStreak = result.nextDealerStreak;
+  state.roundResult = result;
+  state.roundHistory.push(result);
+  state.phase = state.roundIndex >= state.totalRounds ? 'MATCH_END' : 'ROUND_END';
+  state.lastAction = {
+    seq: ++state.seq,
+    seat: winnerSeat,
+    type: 'HU',
+    tileId: winTileId ?? undefined,
+    label: HU_TYPE_LABELS[candidate.primaryHuType] ?? '胡牌',
+  };
+}
+
+function finalizeHuangZhuang(state: GameState): void {
+  const result = buildHuangZhuangResult(state);
+  for (const s of ALL_SEATS) {
+    state.players[s].totalScore = result.totalScores[s];
+    state.players[s].consecutiveWins = 0;
+  }
+  state.activeTile = null;
+  state.pendingClaims = [];
+  state.openingHuSeat = null;
+  state.isDealerFirstDiscard = false;
+  state.dealerSeat = result.nextDealerSeat;
+  state.dealerStreak = 0;
+  state.roundResult = result;
+  state.roundHistory.push(result);
+  state.phase = state.roundIndex >= state.totalRounds ? 'MATCH_END' : 'ROUND_END';
+  state.lastAction = {
+    seq: ++state.seq,
+    seat: state.currentTurnSeat,
+    type: 'PASS',
+    label: '黄庄',
+  };
+}
+
+export function isRoundOver(state: GameState): boolean {
+  return state.phase === 'ROUND_END' || state.phase === 'MATCH_END';
+}
+
+export function isMatchOver(state: GameState): boolean {
+  return state.phase === 'MATCH_END';
+}
+
+/**
+ * 强不变量断言（供单元测试、百局压测和服务端巡检使用）：
+ * 1. 全桌物理牌总数恒等于 80 且 0..79 互不重复。
+ * 2. 四家总分之和恒等于 0（零和博弈守恒）。
+ * 3. 非终局阶段必然存在合法等待座位（无死锁）。
+ */
+export function assertGameInvariants(state: GameState): void {
+  const seen = new Set<TileId>();
+  const addTile = (id: TileId, where: string) => {
+    if (!Number.isInteger(id) || id < 0 || id >= TOTAL_TILES) {
+      throw new Error(`Invalid tileId ${id} in ${where}`);
+    }
+    if (seen.has(id)) {
+      throw new Error(`Duplicate tileId ${id} found in ${where}`);
+    }
+    seen.add(id);
+  };
+
+  for (const s of ALL_SEATS) {
+    const p = state.players[s];
+    for (const id of p.hand) addTile(id, `seat ${s} hand`);
+    for (const m of p.melds) {
+      for (const id of m.tiles) addTile(id, `seat ${s} meld(${m.type})`);
+    }
+    for (const id of p.discards) addTile(id, `seat ${s} discards`);
+  }
+  for (const id of state.deck) addTile(id, 'deck');
+  if (state.activeTile) {
+    addTile(state.activeTile.tileId, 'activeTile');
+  }
+
+  if (seen.size !== TOTAL_TILES) {
+    throw new Error(`Tile conservation violated: expected ${TOTAL_TILES}, got ${seen.size}`);
+  }
+
+  const scoreSum = state.players.reduce((acc, p) => acc + p.totalScore, 0);
+  if (scoreSum !== 0) {
+    throw new Error(`Zero-sum score invariant violated: sum=${scoreSum}`);
+  }
+
+  if (state.phase === 'WAIT_DISCARD') {
+    const hand = state.players[state.currentTurnSeat].hand;
+    if (hand.length === 0) {
+      throw new Error(`Deadlock: WAIT_DISCARD with empty hand on seat ${state.currentTurnSeat}`);
+    }
+  } else if (state.phase === 'WAIT_CLAIM') {
+    const pending = state.pendingClaims.filter((c) => c.chosen === null);
+    if (pending.length === 0) {
+      throw new Error('Deadlock: WAIT_CLAIM with no unresolved pendingClaims');
+    }
+  }
+}

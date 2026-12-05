@@ -1,0 +1,1543 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  GOLD_TIER_CONFIGS,
+  INTERACTIVE_PROPS,
+  type ChiOption,
+  type GoldTier,
+  type MatchSummary,
+  type RoomSnapshot,
+  type RoundResult,
+  type SanitizedGameState,
+  type SeatIndex,
+  type ServerMessage,
+} from '@youxian/shared';
+import {
+  DEFAULT_ROOM_CONFIG,
+  type ActionFxVM,
+  type AiDifficultyVM,
+  type AppMode,
+  type ChatBubbleVM,
+  type ChatHistoryItemVM,
+  type ChiOptionVM,
+  type FinalSettlementVM,
+  type FlyingPropVM,
+  type LeaderboardEntryVM,
+  type MatchRecordVM,
+  type OfflineSavedSummaryVM,
+  type RoomConfigVM,
+  type RoundSettlementVM,
+  type ShopItemVM,
+  type SignInDayVM,
+  type TableStateVM,
+  type TeahouseClubVM,
+  type UserProfileVM,
+} from './types/viewModel';
+import { AudioSettings, soundEngine } from './utils/audio';
+import { voicePlaybackQueue, type RecordedVoiceClip } from './utils/voiceRecorder';
+import { LoginScreen } from './components/LoginScreen';
+import { LobbyScreen } from './components/LobbyScreen';
+import { GameTableScreen } from './components/GameTableScreen';
+import {
+  CreateRoomModal,
+  JoinRoomModal,
+  OfflineSetupModal,
+  OnlineRequiredModal,
+  RealNameModal,
+  RulesModal,
+  ScoringQuickModal,
+  SettingsModal,
+  type OfflineLaunchOptions,
+} from './components/Modals';
+import { ProfileModal } from './components/ProfileModal';
+import { UpdateModal } from './components/UpdateModal';
+import {
+  checkAppUpdate,
+  isUpdateDismissedToday,
+  type UpdateCheckResult,
+} from './services/updater';
+import { isNativeCapacitorApp } from './services/serverConfig';
+import {
+  LeaderboardModal,
+  ReliefModal,
+  ShopModal,
+  SignInModal,
+  TeahouseModal,
+} from './components/CommercialModals';
+import { FinalResultModal, RoundResultModal } from './components/SettlementModals';
+import { WinCelebration3D } from './components/WinCelebration3D';
+import { useThemePrefs } from './utils/themePrefs';
+import { ReplayViewerModal } from './components/ReplayViewerModal';
+import { api, clearTokens, getSavedToken, saveTokens } from './services/api';
+import { gameWs } from './services/wsClient';
+import {
+  buildTableStateVM,
+  checkInToVM,
+  clubToVM,
+  leaderboardToVM,
+  matchHistoryToVM,
+  matchSummaryToVM,
+  replayRecordToMatchRecordVM,
+  roomConfigToShared,
+  roundResultToVM,
+  shopItemToVM,
+  tierIdToGoldTier,
+  tileIdToVM,
+  userProfileToVM,
+} from './services/adapters';
+import {
+  FALLBACK_CLUBS,
+  FALLBACK_LEADERBOARD,
+  FALLBACK_SHOP_ITEMS,
+  FALLBACK_SIGNIN_DAYS,
+} from './services/fallbackData';
+import {
+  claimOfflineCheckIn,
+  claimOfflineSubsidy,
+  clearOfflineMatchSnapshot,
+  getOfflineCheckInState,
+  getOfflineSavedSummary,
+  getOfflineSubsidyState,
+  loadOfflineHistory,
+  loadOfflineProfile,
+  maxOutOfflineAssets,
+  saveOfflineProfile,
+} from './services/offlineStorage';
+import {
+  getDefaultOfflineGoldConfig,
+  OfflinePracticeSession,
+} from './services/offlinePractice';
+
+type ActiveModal =
+  | null
+  | 'createRoom'
+  | 'joinRoom'
+  | 'teahouse'
+  | 'shop'
+  | 'signIn'
+  | 'relief'
+  | 'history'
+  | 'leaderboard'
+  | 'rules'
+  | 'scoringQuick'
+  | 'profile'
+  | 'settings'
+  | 'realName'
+  | 'offlineSetup'
+  | 'onlineRequired';
+
+const LAST_MODE_KEY = 'yxph_last_app_mode_v1';
+
+function readLastMode(): AppMode | null {
+  try {
+    const v = localStorage.getItem(LAST_MODE_KEY);
+    return v === 'offline' || v === 'online' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastMode(mode: AppMode | null) {
+  try {
+    if (mode) localStorage.setItem(LAST_MODE_KEY, mode);
+    else localStorage.removeItem(LAST_MODE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export const App: React.FC = () => {
+  // ---- Top-level Dual Mode State (null = Launch/Login Screen) ----
+  const [appMode, setAppMode] = useState<AppMode | null>(null);
+  const [loginInitialMode, setLoginInitialMode] = useState<'online' | 'offline'>('online');
+  const [onlineUser, setOnlineUser] = useState<UserProfileVM | null>(null);
+  const [offlineUser, setOfflineUser] = useState<UserProfileVM>(() => loadOfflineProfile());
+
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [wsStatus, setWsStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected');
+
+  // Audio settings
+  const [audio, setAudio] = useState<AudioSettings>(() => soundEngine.getSettings());
+  useEffect(() => soundEngine.subscribe(setAudio), []);
+
+  // Online Room & Game State
+  const [onlineRoom, setOnlineRoom] = useState<RoomSnapshot | null>(null);
+  const [onlineGame, setOnlineGame] = useState<SanitizedGameState | null>(null);
+  const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
+  const [turnCountdownSec, setTurnCountdownSec] = useState(15);
+  const [onlineRoundRes, setOnlineRoundRes] = useState<RoundSettlementVM | null>(null);
+  const [onlineFinalRes, setOnlineFinalRes] = useState<FinalSettlementVM | null>(null);
+
+  // Offline Match & Save State
+  const [offlineTable, setOfflineTable] = useState<TableStateVM | null>(null);
+  const offlineRef = useRef<OfflinePracticeSession | null>(null);
+  const [savedOfflineMatch, setSavedOfflineMatch] = useState<OfflineSavedSummaryVM | null>(() =>
+    getOfflineSavedSummary(),
+  );
+  const [offlineSetupSubMode, setOfflineSetupSubMode] = useState<'gold' | 'custom'>('custom');
+
+  // Visual FX & Chat bubbles & History & Flying Props & Toasts & Modals
+  const [actionFx, setActionFx] = useState<ActionFxVM[]>([]);
+  const [chatBubbles, setChatBubbles] = useState<ChatBubbleVM[]>([]);
+  const [chatHistory, setChatHistory] = useState<ChatHistoryItemVM[]>([]);
+  const [flyingProps, setFlyingProps] = useState<FlyingPropVM[]>([]);
+  const [muteOthersChat, setMuteOthersChat] = useState(false);
+  const muteOthersChatRef = useRef(false);
+  muteOthersChatRef.current = muteOthersChat;
+  // In-App Auto-Update State
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const autoCheckedUpdateRef = useRef(false);
+
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const [modal, setModal] = useState<ActiveModal>(null);
+  const [onlineRequiredFeature, setOnlineRequiredFeature] = useState<string>('联机功能');
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  // Online Commercial Data
+  const [onlineShopItems, setOnlineShopItems] = useState<ShopItemVM[]>(FALLBACK_SHOP_ITEMS);
+  const [onlineSignInDays, setOnlineSignInDays] = useState<SignInDayVM[]>(FALLBACK_SIGNIN_DAYS);
+  const [onlineSignInStreak, setOnlineSignInStreak] = useState(0);
+  const [onlineCanSignInToday, setOnlineCanSignInToday] = useState(true);
+  const [onlineReliefState, setOnlineReliefState] = useState({
+    remainingToday: 3,
+    threshold: 1000,
+    grantCoins: 2000,
+  });
+  const [clubs, setClubs] = useState<TeahouseClubVM[]>(FALLBACK_CLUBS);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>(FALLBACK_LEADERBOARD);
+  const [onlineHistory, setOnlineHistory] = useState<MatchRecordVM[]>([]);
+  const [announcementText, setAnnouncementText] = useState<string>('');
+
+  // Offline Independent Economy / History Data
+  const [offlineSignIn, setOfflineSignIn] = useState(() => getOfflineCheckInState());
+  const [offlineRelief, setOfflineRelief] = useState(() => getOfflineSubsidyState());
+  const [offlineHistory, setOfflineHistory] = useState<MatchRecordVM[]>(() => loadOfflineHistory());
+
+  const showToast = useCallback((text: string) => {
+    setGlobalToast(text);
+    window.setTimeout(() => {
+      setGlobalToast((cur) => (cur === text ? null : cur));
+    }, 2800);
+  }, []);
+
+  const pushFx = useCallback((fx: ActionFxVM) => {
+    setActionFx((prev) => [...prev.filter((f) => f.seatIndex !== fx.seatIndex), fx]);
+    window.setTimeout(() => {
+      setActionFx((prev) => prev.filter((f) => f.id !== fx.id));
+    }, 1500);
+  }, []);
+
+  const pushBubble = useCallback((b: ChatBubbleVM, ttlMs = 3800) => {
+    setChatBubbles((prev) => [...prev.filter((x) => x.seatIndex !== b.seatIndex), b]);
+    window.setTimeout(() => {
+      setChatBubbles((prev) => prev.filter((x) => x.id !== b.id));
+    }, ttlMs);
+  }, []);
+
+  const pushChatHistory = useCallback((item: ChatHistoryItemVM) => {
+    setChatHistory((prev) => [...prev.slice(-49), item]);
+  }, []);
+
+  const pushFlyingProp = useCallback((prop: FlyingPropVM) => {
+    setFlyingProps((prev) => [...prev, prop]);
+    window.setTimeout(() => {
+      setFlyingProps((prev) => prev.filter((p) => p.id !== prop.id));
+    }, 1300);
+  }, []);
+
+  const refreshSavedSummary = useCallback(() => {
+    setSavedOfflineMatch(getOfflineSavedSummary());
+  }, []);
+
+  // Load commercial lobby data ONLY in Online mode
+  const refreshOnlineLobbyData = useCallback(async () => {
+    try {
+      const [items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
+        api.getShopItems(),
+        api.getCheckInStatus(),
+        api.getSubsidyStatus(),
+        api.getLeaderboard(),
+        api.getMatchHistory(),
+        api.getMyClubs(),
+        api.getAnnouncements(),
+      ]);
+
+      if (anns.status === 'fulfilled' && anns.value.length > 0) {
+        setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
+      }
+      if (items.status === 'fulfilled' && items.value.length > 0) {
+        setOnlineShopItems(items.value.map(shopItemToVM));
+      }
+      if (checkIn.status === 'fulfilled') {
+        setOnlineSignInDays(checkInToVM(checkIn.value));
+        setOnlineSignInStreak(checkIn.value.streakDays);
+        setOnlineCanSignInToday(!checkIn.value.checkedInToday);
+      }
+      if (subsidy.status === 'fulfilled') {
+        setOnlineReliefState({
+          remainingToday: Math.max(0, subsidy.value.dailyLimit - subsidy.value.claimedToday),
+          threshold: subsidy.value.thresholdGold,
+          grantCoins: subsidy.value.grantGold,
+        });
+      }
+      if (lb.status === 'fulfilled' && lb.value.length > 0) {
+        setLeaderboard(leaderboardToVM(lb.value));
+      }
+      if (hist.status === 'fulfilled') {
+        setOnlineHistory(hist.value.map(matchHistoryToVM));
+      }
+      if (myClubs.status === 'fulfilled' && myClubs.value.length > 0) {
+        const withTables = await Promise.all(
+          myClubs.value.map(async (c) => {
+            try {
+              const tbs = await api.getClubTables(c.id);
+              return clubToVM(c, tbs);
+            } catch {
+              return clubToVM(c, []);
+            }
+          }),
+        );
+        setClubs(withTables);
+      }
+    } catch {
+      // keep fallbacks silently
+    }
+  }, []);
+
+  // Auto-restore last mode on mount (zero backend requests if last mode was offline!)
+  useEffect(() => {
+    const lastMode = readLastMode();
+    if (lastMode === 'offline') {
+      setOfflineUser(loadOfflineProfile());
+      setOfflineSignIn(getOfflineCheckInState());
+      setOfflineRelief(getOfflineSubsidyState());
+      setOfflineHistory(loadOfflineHistory());
+      setSavedOfflineMatch(getOfflineSavedSummary());
+      setAppMode('offline');
+      return;
+    }
+
+    const token = getSavedToken();
+    if (!token) return;
+    api
+      .getProfile()
+      .then((profile) => {
+        setOnlineUser(userProfileToVM(profile));
+        setAppMode('online');
+        writeLastMode('online');
+        gameWs.connect(token);
+        refreshOnlineLobbyData();
+      })
+      .catch(() => {
+        clearTokens();
+      });
+  }, [refreshOnlineLobbyData]);
+
+  // Countdown tick for active online turn
+  useEffect(() => {
+    if (!turnDeadlineAt) return;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((turnDeadlineAt - Date.now()) / 1000));
+      setTurnCountdownSec(rem);
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [turnDeadlineAt]);
+
+  // Subscribe to WebSocket messages (online mode)
+  const onlineRoomRef = useRef<RoomSnapshot | null>(null);
+  onlineRoomRef.current = onlineRoom;
+  const onlineUserRef = useRef<UserProfileVM | null>(null);
+  onlineUserRef.current = onlineUser;
+  const lastSpokenOnlineSeqRef = useRef<number>(-1);
+
+  useEffect(() => {
+    const offStatus = gameWs.onStatus(setWsStatus);
+    const offMsg = gameWs.onMessage((msg: ServerMessage) => {
+      switch (msg.type) {
+        case 'AUTH_OK':
+          if (msg.activeRoomCode) {
+            gameWs.send({ type: 'RECONNECT_SYNC' });
+          }
+          break;
+        case 'ROOM_STATE':
+          setOnlineRoom(msg.room);
+          if (msg.room.turnDeadlineAt) setTurnDeadlineAt(msg.room.turnDeadlineAt);
+          setModal(null);
+          setJoinError(null);
+          break;
+        case 'GAME_STATE': {
+          setOnlineGame(msg.state);
+          setTurnDeadlineAt(msg.turnDeadlineAt);
+          if (msg.state.phase !== 'ROUND_END') {
+            setOnlineRoundRes(null);
+          }
+          const la = msg.state.lastAction;
+          if (la && la.seq !== lastSpokenOnlineSeqRef.current) {
+            lastSpokenOnlineSeqRef.current = la.seq;
+            if ((la.type === 'DISCARD' || la.type === 'DRAW') && la.tileId !== undefined && la.tileId >= 0) {
+              const vm = tileIdToVM(la.tileId);
+              if (la.type === 'DISCARD') soundEngine.playTileClack();
+              else soundEngine.playDeal();
+              soundEngine.playTileVoice(vm.value, vm.isBig);
+            }
+          }
+          break;
+        }
+        case 'ACTION_EFFECT': {
+          const eff = msg.payload.effect;
+          const map: Record<string, ActionFxVM['type']> = {
+            CHI: 'chi',
+            PENG: 'peng',
+            SAO: 'sao',
+            PAO: 'pao',
+            TI: 'ti',
+            OPENING_TI: 'ti',
+            HU: 'hu',
+            WUFU_ALARM: 'wufu',
+          };
+          const fxType = map[eff] || 'peng';
+          pushFx({
+            id: Date.now() + msg.payload.seq,
+            seatIndex: msg.payload.seat,
+            type: fxType,
+            text: msg.payload.text || eff,
+            scoreDelta: msg.payload.scoreDelta,
+          });
+          if (eff === 'HUANG_ZHUANG') soundEngine.playAction('draw');
+          else if (eff === 'WUFU_ALARM') soundEngine.playAction('wufu');
+          else if (eff === 'OPENING_TI') soundEngine.playAction('opening_ti');
+          else if (eff === 'TI') soundEngine.playAction('ti');
+          else if (eff === 'PAO') soundEngine.playAction('pao');
+          else if (eff === 'SAO')
+            soundEngine.playAction(msg.payload.text?.includes('臭') ? 'chou_sao' : 'sao');
+          else if (eff === 'PENG') soundEngine.playAction('peng');
+          else if (eff === 'CHI') soundEngine.playAction('chi');
+          else if (eff === 'HU') soundEngine.playAction('hu', true);
+          break;
+        }
+        case 'ROUND_SETTLEMENT': {
+          const r: RoundResult = msg.result;
+          const totalR = onlineRoomRef.current?.config.totalRounds ?? 8;
+          setOnlineRoundRes(roundResultToVM(r, onlineRoomRef.current, totalR));
+          soundEngine.playSettlementVoice(r.huTypes, r.isHuangZhuang);
+          break;
+        }
+        case 'MATCH_SETTLEMENT': {
+          const s: MatchSummary = msg.summary;
+          setOnlineFinalRes(matchSummaryToVM(s, onlineRoomRef.current));
+          setOnlineRoundRes(null);
+          refreshOnlineLobbyData();
+          break;
+        }
+        case 'DISSOLVE_UPDATE':
+          setOnlineRoom((prev) => (prev ? { ...prev, dissolveVote: msg.vote } : prev));
+          if (msg.dissolved) {
+            showToast('房间已解散，返回大厅');
+            setOnlineRoom(null);
+            setOnlineGame(null);
+            setOnlineRoundRes(null);
+            setOnlineFinalRes(null);
+          }
+          break;
+        case 'CHAT_BROADCAST': {
+          const mySeatIdx =
+            onlineRoomRef.current?.players.find((p) => p && p.userId === onlineUserRef.current?.id)?.seat ??
+            -1;
+          const isOther = msg.seat !== mySeatIdx;
+          const blocked = isOther && muteOthersChatRef.current;
+          const timeStr = new Date(msg.sentAt || Date.now()).toLocaleTimeString('zh-CN', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+
+          if (msg.kind === 'PROP') {
+            const propDef = INTERACTIVE_PROPS.find((p) => p.id === msg.contentId);
+            const targetSeat = msg.targetSeat ?? ((msg.seat + 1) % 4);
+            const targetName =
+              onlineRoomRef.current?.players[targetSeat]?.nickname || `座位${targetSeat + 1}`;
+            if (!blocked) {
+              pushFlyingProp({
+                id: Date.now() + Math.random(),
+                fromSeat: msg.seat,
+                targetSeat,
+                symbol: propDef?.symbol || msg.text || '🎁',
+                label: propDef?.label || '道具',
+              });
+              soundEngine.playPropSound(propDef?.sound);
+            }
+            pushChatHistory({
+              id: msg.messageId || `prop-${Date.now()}-${Math.random()}`,
+              seatIndex: msg.seat,
+              nickname: msg.nickname,
+              kind: 'PROP',
+              text: `向 ${targetName} 送出 ${propDef?.symbol || ''}${propDef?.label || msg.text}`,
+              sentAt: timeStr,
+              targetSeat,
+            });
+            break;
+          }
+
+          if (msg.kind === 'VOICE') {
+            if (!blocked) {
+              pushBubble(
+                {
+                  id: Date.now() + Math.random(),
+                  seatIndex: msg.seat,
+                  kind: 'VOICE',
+                  text: '语音消息',
+                  durationMs: msg.durationMs,
+                  audioBase64: msg.audioBase64,
+                  mimeType: msg.mimeType,
+                },
+                Math.max(3500, (msg.durationMs || 2000) + 1500),
+              );
+              if (msg.audioBase64) {
+                voicePlaybackQueue.enqueue(msg.audioBase64, msg.mimeType || 'audio/webm');
+              }
+            }
+            pushChatHistory({
+              id: msg.messageId || `voice-${Date.now()}-${Math.random()}`,
+              seatIndex: msg.seat,
+              nickname: msg.nickname,
+              kind: 'VOICE',
+              text: '语音消息',
+              sentAt: timeStr,
+              durationMs: msg.durationMs,
+              audioBase64: msg.audioBase64,
+              mimeType: msg.mimeType,
+            });
+            break;
+          }
+
+          if (!blocked || msg.kind === 'TEXT') {
+            pushBubble(
+              {
+                id: Date.now() + Math.random(),
+                seatIndex: msg.seat,
+                kind: msg.kind,
+                text: msg.text,
+                isEmoji: msg.kind === 'EMOJI',
+              },
+              msg.kind === 'EMOJI' ? 3000 : 4000,
+            );
+          }
+          if (!blocked && msg.kind === 'QUICK') {
+            soundEngine.playQuickChatVoice(msg.contentId, msg.text);
+          }
+          pushChatHistory({
+            id: msg.messageId || `chat-${Date.now()}-${Math.random()}`,
+            seatIndex: msg.seat,
+            nickname: msg.nickname,
+            kind: msg.kind,
+            text: msg.text,
+            sentAt: timeStr,
+          });
+          break;
+        }
+        case 'PLAYER_PRESENCE':
+          setOnlineRoom((prev) => {
+            if (!prev) return prev;
+            const players = prev.players.map((p, idx) =>
+              p && idx === msg.seat
+                ? { ...p, isOnline: msg.isOnline, isAutoPlay: msg.isAutoPlay }
+                : p,
+            );
+            return { ...prev, players };
+          });
+          break;
+        case 'ANNOUNCEMENT':
+          setAnnouncementText(`【${msg.announcement.title}】${msg.announcement.content}`);
+          showToast(`公告：${msg.announcement.title}`);
+          break;
+        case 'MATCH_STATUS':
+          if (msg.status === 'MATCHING') showToast('正在快速匹配牌友...');
+          break;
+        case 'ERROR':
+          setJoinError(msg.message);
+          showToast(msg.message);
+          break;
+      }
+    });
+    return () => {
+      offStatus();
+      offMsg();
+    };
+  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, showToast]);
+
+  // ---- Offline Session Helpers ----
+  const createOfflineCallbacks = useCallback(
+    () => ({
+      onState: setOfflineTable,
+      onFx: pushFx,
+      onRecordSaved: (rec: MatchRecordVM) => {
+        setOfflineHistory((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)].slice(0, 25));
+      },
+      onRoundGoldDelta: (delta: number, isWin: boolean) => {
+        setOfflineUser((prev) => {
+          const next: UserProfileVM = {
+            ...prev,
+            coins: Math.max(0, prev.coins + delta),
+            gamesPlayed: (prev.gamesPlayed || 0) + 1,
+            wins: (prev.wins || 0) + (isWin ? 1 : 0),
+          };
+          saveOfflineProfile(next);
+          return next;
+        });
+      },
+      onSaveChanged: refreshSavedSummary,
+    }),
+    [pushFx, refreshSavedSummary],
+  );
+
+  const launchOfflineMatch = (opts: OfflineLaunchOptions) => {
+    offlineRef.current?.dispose(false);
+    const tierLabel = opts.subMode === 'gold' && opts.tier ? GOLD_TIER_CONFIGS[opts.tier].name : undefined;
+    const session = OfflinePracticeSession.startNew(
+      {
+        playerName: offlineUser.nickname,
+        playerAvatar: offlineUser.avatar,
+        config: opts.config,
+        difficulty: opts.difficulty,
+        subMode: opts.subMode,
+        tierLabel,
+      },
+      createOfflineCallbacks(),
+    );
+    offlineRef.current = session;
+    setAppMode('offline');
+    writeLastMode('offline');
+    setModal(null);
+  };
+
+  const handleStartOfflineQuickGold = (tier: GoldTier, difficulty: AiDifficultyVM) => {
+    const { config, tierLabel } = getDefaultOfflineGoldConfig(tier);
+    offlineRef.current?.dispose(false);
+    const session = OfflinePracticeSession.startNew(
+      {
+        playerName: offlineUser.nickname,
+        playerAvatar: offlineUser.avatar,
+        config,
+        difficulty,
+        subMode: 'gold',
+        tierLabel,
+      },
+      createOfflineCallbacks(),
+    );
+    offlineRef.current = session;
+    setAppMode('offline');
+    writeLastMode('offline');
+    setModal(null);
+  };
+
+  const handleResumeOfflineMatch = () => {
+    offlineRef.current?.dispose(true);
+    const resumed = OfflinePracticeSession.resumeFromStorage(createOfflineCallbacks());
+    if (!resumed) {
+      showToast('单机存档已失效或不存在，请重新开局');
+      refreshSavedSummary();
+      return;
+    }
+    offlineRef.current = resumed;
+    setAppMode('offline');
+    writeLastMode('offline');
+    setModal(null);
+  };
+
+  const handleDiscardSavedOfflineMatch = () => {
+    clearOfflineMatchSnapshot();
+    refreshSavedSummary();
+    showToast('已清除上次单机存档');
+  };
+
+  // ---- Auth & Dual-Mode Switching Handlers ----
+  const handleGuestLogin = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await api.guestLogin();
+      saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
+      setOnlineUser(userProfileToVM(res.user));
+      setAppMode('online');
+      writeLastMode('online');
+      gameWs.connect(res.tokens.accessToken);
+      refreshOnlineLobbyData();
+    } catch {
+      setAuthError('无法连接联机服务器，您可一键切入单机模式离线畅玩');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAccountLogin = async (username: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await api.login(username, password);
+      saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
+      setOnlineUser(userProfileToVM(res.user));
+      setAppMode('online');
+      writeLastMode('online');
+      gameWs.connect(res.tokens.accessToken);
+      refreshOnlineLobbyData();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : '联机登录失败，请检查账号密码或网络连接');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleRegister = async (username: string, password: string, nickname: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await api.register(username, password, nickname);
+      saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
+      setOnlineUser(userProfileToVM(res.user));
+      setAppMode('online');
+      writeLastMode('online');
+      gameWs.connect(res.tokens.accessToken);
+      refreshOnlineLobbyData();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : '注册失败，请检查网络后重试');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEnterOfflineLobby = (nickname?: string) => {
+    const profile = loadOfflineProfile(nickname);
+    setOfflineUser(profile);
+    setOfflineSignIn(getOfflineCheckInState());
+    setOfflineRelief(getOfflineSubsidyState());
+    setOfflineHistory(loadOfflineHistory());
+    setSavedOfflineMatch(getOfflineSavedSummary());
+    setAppMode('offline');
+    writeLastMode('offline');
+    setModal(null);
+    setAuthError(null);
+  };
+
+  const handleSwitchMode = async (target: AppMode) => {
+    setModal(null);
+    if (target === 'offline') {
+      // Preserve online credentials so user can switch back instantly anytime!
+      setOnlineRoom(null);
+      setOnlineGame(null);
+      setOnlineRoundRes(null);
+      setOnlineFinalRes(null);
+      gameWs.disconnect();
+      handleEnterOfflineLobby();
+      showToast('已切换至单机模式（联机凭证已保留）');
+      return;
+    }
+
+    // Switching Offline -> Online
+    const savedToken = getSavedToken();
+    if (savedToken) {
+      try {
+        const profile = await api.getProfile();
+        setOnlineUser(userProfileToVM(profile));
+        setAppMode('online');
+        writeLastMode('online');
+        gameWs.connect(savedToken);
+        refreshOnlineLobbyData();
+        showToast('已无缝切回联机大厅');
+        return;
+      } catch {
+        clearTokens();
+      }
+    }
+    // No active online token -> present Login screen focused on Online tab
+    setLoginInitialMode('online');
+    setAuthError(null);
+    setAppMode(null);
+    writeLastMode(null);
+  };
+
+  const handleLogout = () => {
+    if (appMode === 'online') {
+      api.logout();
+      clearTokens();
+      gameWs.disconnect();
+      setOnlineUser(null);
+      setOnlineRoom(null);
+      setOnlineGame(null);
+      setOnlineRoundRes(null);
+      setOnlineFinalRes(null);
+    }
+    if (offlineRef.current) {
+      offlineRef.current.dispose(true);
+      offlineRef.current = null;
+      setOfflineTable(null);
+    }
+    setLoginInitialMode(appMode === 'offline' ? 'offline' : 'online');
+    setAppMode(null);
+    writeLastMode(null);
+    setModal(null);
+  };
+
+  // ---- Online Room creation / joining / quick match ----
+  const handleQuickMatch = (tier: GoldTier) => {
+    if (appMode !== 'online' || wsStatus !== 'connected') {
+      showToast('联机连接尚未就绪，请稍候或切换单机模式');
+      return;
+    }
+    gameWs.send({ type: 'QUICK_MATCH', tier });
+    showToast('已加入金币场快速匹配...');
+  };
+
+  const handleCreateRoom = (cfg: RoomConfigVM) => {
+    if (appMode !== 'online' || wsStatus !== 'connected') {
+      showToast('请先连接联机服务器');
+      return;
+    }
+    gameWs.send({ type: 'CREATE_ROOM', config: roomConfigToShared(cfg) });
+  };
+
+  const handleJoinRoom = (code: string) => {
+    if (appMode !== 'online' || wsStatus !== 'connected') {
+      setJoinError('当前未连接联机服务器');
+      return;
+    }
+    setJoinError(null);
+    gameWs.send({ type: 'JOIN_ROOM', roomCode: code });
+  };
+
+  // ---- Active Profile & Table View Model ----
+  const activeUser: UserProfileVM | null =
+    appMode === 'offline' ? offlineUser : appMode === 'online' ? onlineUser : null;
+
+  const activeTable: TableStateVM | null =
+    appMode === 'offline'
+      ? offlineTable
+      : appMode === 'online' && onlineRoom && onlineUser
+        ? buildTableStateVM({
+            room: onlineRoom,
+            game: onlineGame,
+            myUserId: onlineUser.id,
+            mode: 'online',
+            connectionStatus: wsStatus,
+            turnCountdownSec,
+            roundResult: onlineRoundRes,
+            finalResult: onlineFinalRes,
+          })
+        : null;
+
+  // Silent once-per-session update check:
+  // - Native Capacitor APK: always checks on launch/lobby (both online & offline modes, 4s timeout silent ignore if truly offline)
+  // - Web/H5 browser: only checks when in Online mode (keeps browser offline mode 100% zero-network)
+  useEffect(() => {
+    const isNative = isNativeCapacitorApp();
+    if ((!isNative && appMode !== 'online') || autoCheckedUpdateRef.current) return;
+    autoCheckedUpdateRef.current = true;
+    checkAppUpdate({ manual: false, offlineMode: appMode === 'offline' })
+      .then((res) => {
+        if (res.hasUpdate) {
+          setUpdateInfo(res);
+          const remoteCode = res.remote?.versionCode ?? 0;
+          if (res.forceUpdate || !isUpdateDismissedToday(remoteCode)) {
+            setShowUpdateModal(true);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [appMode]);
+
+  const handleManualCheckUpdate = async (): Promise<UpdateCheckResult> => {
+    const res = await checkAppUpdate({ manual: true, offlineMode: appMode === 'offline' });
+    if (res.hasUpdate) {
+      setUpdateInfo(res);
+      setModal(null);
+      setShowUpdateModal(true);
+    }
+    return res;
+  };
+
+  // Auto-crossfade BGM between Lobby/Login ('lobby') and Game Table ('table')
+  const inTable = Boolean(activeTable);
+  const [themePrefs] = useThemePrefs();
+  const [celebratedRoundKey, setCelebratedRoundKey] = useState<string | null>(null);
+
+  const currentRoundKey = activeTable?.roundResult
+    ? `${activeTable.roomCode}-${activeTable.roundResult.roundNumber}-${activeTable.roundResult.winnerSeat}-${activeTable.roundResult.totalFan}`
+    : null;
+  const shouldShowHuCelebration = Boolean(
+    activeTable?.roundResult &&
+      !activeTable.roundResult.isDraw &&
+      !themePrefs.reducedMotion &&
+      currentRoundKey &&
+      celebratedRoundKey !== currentRoundKey,
+  );
+
+  useEffect(() => {
+    soundEngine.setBgmScene(inTable ? 'table' : 'lobby');
+  }, [inTable]);
+
+  const handleUpdateProfile = (patch: { nickname?: string; avatar?: string }) => {
+    if (appMode === 'offline') {
+      setOfflineUser((prev) => {
+        const next = {
+          ...prev,
+          nickname: patch.nickname ?? prev.nickname,
+          avatar: patch.avatar ?? prev.avatar,
+        };
+        saveOfflineProfile(next);
+        return next;
+      });
+    } else if (appMode === 'online') {
+      setOnlineUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              nickname: patch.nickname ?? prev.nickname,
+              avatar: patch.avatar ?? prev.avatar,
+            }
+          : prev,
+      );
+    }
+  };
+
+  // ---- Table action dispatchers ----
+  const handleDiscard = (tileId: number) => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.discard(tileId);
+    } else {
+      gameWs.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId } });
+    }
+  };
+
+  const handleActionHu = () => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.actionHu();
+    } else {
+      gameWs.send({
+        type: 'GAME_ACTION',
+        action: { type: 'HU', tileId: onlineGame?.activeTile?.tileId },
+      });
+    }
+  };
+
+  const handleActionPeng = () => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.actionPeng();
+    } else {
+      gameWs.send({
+        type: 'GAME_ACTION',
+        action: { type: 'PENG', tileId: onlineGame?.activeTile?.tileId },
+      });
+    }
+  };
+
+  const handleActionChi = (opt: ChiOptionVM) => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.actionChi(opt);
+    } else {
+      const chiOption: ChiOption =
+        (opt.rawPayload as ChiOption) || {
+          tiles: [opt.chiTiles[0]?.id ?? 0, opt.chiTiles[1]?.id ?? 0],
+          biGroups: opt.biGroups.map((g) => g.map((t) => t.id)),
+        };
+      gameWs.send({
+        type: 'GAME_ACTION',
+        action: {
+          type: 'CHI',
+          tileId: onlineGame?.activeTile?.tileId,
+          chiOption,
+        },
+      });
+    }
+  };
+
+  const handleActionPass = () => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.actionPass();
+    } else {
+      gameWs.send({ type: 'GAME_ACTION', action: { type: 'PASS' } });
+    }
+  };
+
+  const handleLeaveTable = () => {
+    setChatHistory([]);
+    setChatBubbles([]);
+    setFlyingProps([]);
+    if (appMode === 'offline' && offlineRef.current) {
+      const finished = offlineTable?.phase === 'match_end';
+      offlineRef.current.dispose(!finished);
+      offlineRef.current = null;
+      setOfflineTable(null);
+      refreshSavedSummary();
+      if (!finished) {
+        showToast('单机进度已自动保存，可随时在大厅继续对局');
+      }
+    } else {
+      gameWs.send({ type: 'LEAVE_ROOM' });
+      setOnlineRoom(null);
+      setOnlineGame(null);
+      setOnlineRoundRes(null);
+      setOnlineFinalRes(null);
+    }
+  };
+
+  const nowTimeStr = () =>
+    new Date().toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+
+  const handleSendQuickChat = (quickId: string, text: string) => {
+    if (!activeTable || !activeUser) return;
+    if (activeTable.mode === 'offline') {
+      pushBubble({ id: Date.now(), seatIndex: activeTable.mySeat, kind: 'QUICK', text }, 3800);
+      pushChatHistory({
+        id: `local-q-${Date.now()}`,
+        seatIndex: activeTable.mySeat,
+        nickname: activeUser.nickname,
+        kind: 'QUICK',
+        text,
+        sentAt: nowTimeStr(),
+      });
+    } else {
+      gameWs.send({ type: 'CHAT_QUICK', quickId });
+    }
+  };
+
+  const handleSendEmojiChat = (emojiId: string, symbol: string) => {
+    if (!activeTable || !activeUser) return;
+    if (activeTable.mode === 'offline') {
+      pushBubble(
+        { id: Date.now(), seatIndex: activeTable.mySeat, kind: 'EMOJI', text: symbol, isEmoji: true },
+        3000,
+      );
+      pushChatHistory({
+        id: `local-e-${Date.now()}`,
+        seatIndex: activeTable.mySeat,
+        nickname: activeUser.nickname,
+        kind: 'EMOJI',
+        text: symbol,
+        sentAt: nowTimeStr(),
+      });
+    } else {
+      gameWs.send({ type: 'CHAT_EMOJI', emojiId });
+    }
+  };
+
+  const handleSendTextChat = (text: string) => {
+    if (!activeTable || !activeUser) return;
+    if (activeTable.mode === 'offline') {
+      pushBubble({ id: Date.now(), seatIndex: activeTable.mySeat, kind: 'TEXT', text }, 4000);
+      pushChatHistory({
+        id: `local-t-${Date.now()}`,
+        seatIndex: activeTable.mySeat,
+        nickname: activeUser.nickname,
+        kind: 'TEXT',
+        text,
+        sentAt: nowTimeStr(),
+      });
+    } else {
+      gameWs.send({ type: 'CHAT_TEXT', text });
+    }
+  };
+
+  const handleSendVoiceChat = (clip: RecordedVoiceClip) => {
+    if (!activeTable) return;
+    if (activeTable.mode === 'online') {
+      gameWs.send({
+        type: 'CHAT_VOICE',
+        audioBase64: clip.audioBase64,
+        mimeType: clip.mimeType,
+        durationMs: clip.durationMs,
+      });
+    }
+  };
+
+  const handleSendPropChat = (propId: string, targetSeat: SeatIndex) => {
+    if (!activeTable || !activeUser) return;
+    const propDef = INTERACTIVE_PROPS.find((p) => p.id === propId);
+    if (activeTable.mode === 'offline') {
+      pushFlyingProp({
+        id: Date.now(),
+        fromSeat: activeTable.mySeat,
+        targetSeat,
+        symbol: propDef?.symbol || '🎁',
+        label: propDef?.label || '道具',
+      });
+      const targetName =
+        activeTable.seats.find((s) => s.seatIndex === targetSeat)?.nickname || `牌友${targetSeat}`;
+      pushChatHistory({
+        id: `local-p-${Date.now()}`,
+        seatIndex: activeTable.mySeat,
+        nickname: activeUser.nickname,
+        kind: 'PROP',
+        text: `向 ${targetName} 送出 ${propDef?.symbol || ''}${propDef?.label || ''}`,
+        sentAt: nowTimeStr(),
+        targetSeat,
+      });
+    } else {
+      gameWs.send({ type: 'CHAT_PROP', propId, targetSeat });
+    }
+  };
+
+  // ---- Test Edition One-Click Max Assets (Offline + Online) ----
+  const handleMaxTestAssets = async (): Promise<string> => {
+    if (appMode === 'offline') {
+      const updated = maxOutOfflineAssets(offlineUser);
+      setOfflineUser(updated);
+      soundEngine.playAction('coin');
+      const msg = '测试版单机资产已拉满：9.99亿 金币 + 999.9万 元宝！';
+      showToast(msg);
+      return msg;
+    }
+    const fresh = await api.maxTestAssets();
+    setOnlineUser(userProfileToVM(fresh));
+    soundEngine.playAction('coin');
+    const msg = '测试版联机资产已补满：9.99亿 金币 + 999.9万 元宝！';
+    showToast(msg);
+    return msg;
+  };
+
+  // ---- Commercial Modal Actions (Strict Online vs Offline Isolation!) ----
+  const handleBuyItem = async (item: ShopItemVM): Promise<string> => {
+    if (appMode === 'offline') {
+      setOfflineUser((prev) => {
+        const next = {
+          ...prev,
+          coins: prev.coins + (item.coins || 0),
+          roomCards: prev.roomCards + (item.roomCards || 0),
+        };
+        saveOfflineProfile(next);
+        return next;
+      });
+      return `已领取单机体验礼包：${item.name}（本地资产已入账）`;
+    }
+
+    const order = await api.createOrder(item.id);
+    const orderNo = order.orderNo || order.orderId;
+    const paid = await api.paySandboxOrder(orderNo);
+    setOnlineUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            coins: paid.gold ?? prev.coins + (item.coins || 0),
+            roomCards: paid.roomCards ?? prev.roomCards + (item.roomCards || 0),
+          }
+        : prev,
+    );
+    return `订单 ${orderNo.slice(0, 12)} 支付成功，资产已到账！`;
+  };
+
+  const handleClaimSignIn = async (): Promise<string> => {
+    if (appMode === 'offline') {
+      const res = claimOfflineCheckIn(offlineUser);
+      setOfflineUser(res.profile);
+      setOfflineSignIn(getOfflineCheckInState());
+      return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 房卡` : ''}`;
+    }
+
+    const res = await api.claimCheckIn();
+    setOnlineUser((u) =>
+      u
+        ? {
+            ...u,
+            coins: res.gold ?? u.coins + res.rewardGold,
+            roomCards: res.roomCards ?? u.roomCards + res.rewardRoomCards,
+          }
+        : u,
+    );
+    try {
+      const latest = await api.getCheckInStatus();
+      setOnlineSignInDays(checkInToVM(latest));
+      setOnlineSignInStreak(latest.streakDays);
+      setOnlineCanSignInToday(!latest.checkedInToday);
+    } catch {
+      setOnlineCanSignInToday(false);
+      setOnlineSignInStreak(res.streakDays);
+    }
+    return `签到成功！获得 +${res.rewardGold} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 房卡` : ''}`;
+  };
+
+  const handleClaimRelief = async (): Promise<string> => {
+    if (appMode === 'offline') {
+      const res = claimOfflineSubsidy(offlineUser);
+      setOfflineUser(res.profile);
+      setOfflineRelief(getOfflineSubsidyState());
+      return `单机破产补助已到账！+${res.grantedCoins} 金币`;
+    }
+
+    const res = await api.claimSubsidy();
+    const granted = res.grantGold ?? res.grantedGold ?? onlineReliefState.grantCoins;
+    setOnlineUser((u) => (u ? { ...u, coins: res.gold ?? u.coins + granted } : u));
+    try {
+      const latest = await api.getSubsidyStatus();
+      setOnlineReliefState({
+        remainingToday: Math.max(0, latest.dailyLimit - latest.claimedToday),
+        threshold: latest.thresholdGold,
+        grantCoins: latest.grantGold,
+      });
+    } catch {
+      setOnlineReliefState((r) => ({ ...r, remainingToday: Math.max(0, r.remainingToday - 1) }));
+    }
+    return `补助发放成功！+${granted} 金币`;
+  };
+
+  const handleCreateClub = async (name: string) => {
+    const created = await api.createClub(name);
+    setClubs((prev) => [clubToVM(created, []), ...prev]);
+  };
+
+  const handleJoinClub = async (code: string) => {
+    const joined = await api.joinClubByCode(code);
+    setClubs((prev) => [clubToVM(joined, []), ...prev.filter((c) => c.id !== joined.id)]);
+  };
+
+  const handleRealName = async (realName: string, idNumber: string) => {
+    if (appMode === 'online') {
+      const updated = await api.verifyRealName(realName, idNumber);
+      setOnlineUser(userProfileToVM(updated));
+    }
+    showToast('实名认证已完成！');
+  };
+
+  const handleRequireOnline = (featureName: string) => {
+    setOnlineRequiredFeature(featureName);
+    setModal('onlineRequired');
+  };
+
+  return (
+    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+      {/* Global Toast */}
+      {globalToast && (
+        <div
+          className="animate-pop"
+          style={{
+            position: 'fixed',
+            top: 14,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 180,
+            background: 'rgba(28, 12, 7, 0.94)',
+            border: '1.5px solid #f5cb5c',
+            borderRadius: 999,
+            padding: '6px 18px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: '#fff6d6',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+            pointerEvents: 'none',
+          }}
+        >
+          {globalToast}
+        </div>
+      )}
+
+      {/* Main Screen Router: Launch/Login -> Dual-Mode Lobby -> Table */}
+      {!appMode || !activeUser ? (
+        <LoginScreen
+          loading={authLoading}
+          error={authError}
+          audio={audio}
+          onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+          initialMode={loginInitialMode}
+          defaultOfflineNickname={offlineUser.nickname}
+          hasSavedOfflineMatch={Boolean(savedOfflineMatch)}
+          onGuestLogin={handleGuestLogin}
+          onAccountLogin={handleAccountLogin}
+          onRegister={handleRegister}
+          onEnterOfflineLobby={handleEnterOfflineLobby}
+          onResumeOfflineMatch={handleResumeOfflineMatch}
+        />
+      ) : activeTable ? (
+        <>
+          <GameTableScreen
+            state={activeTable}
+            audio={audio}
+            actionFx={actionFx}
+            chatBubbles={chatBubbles}
+            chatHistory={chatHistory}
+            flyingProps={flyingProps}
+            muteOthersChat={muteOthersChat}
+            onToggleMuteOthersChat={() => setMuteOthersChat((m) => !m)}
+            onDiscard={handleDiscard}
+            onActionHu={handleActionHu}
+            onActionPeng={handleActionPeng}
+            onActionChi={handleActionChi}
+            onActionPass={handleActionPass}
+            onToggleReady={() => {
+              const myP = onlineRoom?.players[activeTable.mySeat];
+              gameWs.send({ type: 'READY', ready: !(myP?.isReady ?? false) });
+            }}
+            onFillAiAndStart={() => {
+              if (activeTable.mode === 'online') {
+                gameWs.send({ type: 'START_GAME', fillAi: true });
+              }
+            }}
+            onToggleHosting={() => {
+              if (appMode === 'offline' && offlineRef.current) {
+                offlineRef.current.toggleHosting();
+              } else {
+                const cur = onlineRoom?.players[activeTable.mySeat]?.isAutoPlay ?? false;
+                gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled: !cur });
+              }
+            }}
+            onSendQuickChat={handleSendQuickChat}
+            onSendEmojiChat={handleSendEmojiChat}
+            onSendTextChat={handleSendTextChat}
+            onSendVoiceChat={handleSendVoiceChat}
+            onSendPropChat={handleSendPropChat}
+            onVoiceError={showToast}
+            onRequestDismiss={() => gameWs.send({ type: 'REQUEST_DISSOLVE' })}
+            onVoteDismiss={(agree) => gameWs.send({ type: 'VOTE_DISSOLVE', agree })}
+            onLeaveTable={handleLeaveTable}
+            onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+            onOpenQuickScoring={() => setModal('scoringQuick')}
+            onOpenRules={() => setModal('rules')}
+            onOpenSettings={() => setModal('settings')}
+          />
+
+          {activeTable.roundResult && shouldShowHuCelebration && (
+            <WinCelebration3D
+              result={activeTable.roundResult}
+              mySeat={activeTable.mySeat}
+              onComplete={() => {
+                if (currentRoundKey) setCelebratedRoundKey(currentRoundKey);
+              }}
+            />
+          )}
+
+          {activeTable.roundResult && !shouldShowHuCelebration && (
+            <RoundResultModal
+              result={activeTable.roundResult}
+              mySeat={activeTable.mySeat}
+              onNextRound={() => {
+                if (appMode === 'offline' && offlineRef.current) {
+                  offlineRef.current.nextRound();
+                } else {
+                  setOnlineRoundRes(null);
+                  gameWs.send({ type: 'NEXT_ROUND' });
+                }
+              }}
+              onLeave={handleLeaveTable}
+            />
+          )}
+
+          {activeTable.finalResult && (
+            <FinalResultModal
+              summary={activeTable.finalResult}
+              onPlayAgain={() => {
+                if (appMode === 'offline' && offlineRef.current) {
+                  const meta = offlineRef.current.getLaunchMeta();
+                  launchOfflineMatch({
+                    difficulty: meta.difficulty,
+                    subMode: meta.subMode,
+                    tier: meta.config.tierId ? tierIdToGoldTier(meta.config.tierId) : 'BEGINNER',
+                    config: meta.config,
+                  });
+                } else {
+                  const cfg = activeTable.config;
+                  handleLeaveTable();
+                  handleCreateRoom(cfg);
+                }
+              }}
+              onBackLobby={handleLeaveTable}
+            />
+          )}
+        </>
+      ) : (
+        <LobbyScreen
+          appMode={appMode}
+          user={activeUser}
+          audio={audio}
+          onlineConnected={wsStatus === 'connected'}
+          announcementText={announcementText}
+          savedOfflineMatch={savedOfflineMatch}
+          onSwitchMode={handleSwitchMode}
+          onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+          onMaxTestAssets={() => {
+            handleMaxTestAssets().catch((e) =>
+              showToast(e instanceof Error ? e.message : '当前环境暂不支持一键拉满'),
+            );
+          }}
+          onQuickMatch={handleQuickMatch}
+          onOpenCreateRoom={() => setModal('createRoom')}
+          onOpenJoinRoom={() => {
+            setJoinError(null);
+            setModal('joinRoom');
+          }}
+          onOpenTeahouse={() => setModal('teahouse')}
+          onStartOfflineQuickGold={handleStartOfflineQuickGold}
+          onOpenOfflineSetup={(subMode = 'custom') => {
+            setOfflineSetupSubMode(subMode);
+            setModal('offlineSetup');
+          }}
+          onResumeOfflineMatch={handleResumeOfflineMatch}
+          onDiscardSavedOfflineMatch={handleDiscardSavedOfflineMatch}
+          onRequireOnline={handleRequireOnline}
+          onOpenShop={() => setModal('shop')}
+          onOpenSignIn={() => {
+            if (appMode === 'offline') setOfflineSignIn(getOfflineCheckInState());
+            setModal('signIn');
+          }}
+          onOpenRelief={() => {
+            if (appMode === 'offline') setOfflineRelief(getOfflineSubsidyState());
+            setModal('relief');
+          }}
+          onOpenHistory={() => {
+            if (appMode === 'offline') setOfflineHistory(loadOfflineHistory());
+            setModal('history');
+          }}
+          onOpenLeaderboard={() => setModal('leaderboard')}
+          onOpenRules={() => setModal('rules')}
+          onOpenSettings={() => setModal('settings')}
+          onOpenRealName={() => setModal('realName')}
+          onOpenProfile={() => setModal('profile')}
+          hasAppUpdate={Boolean(updateInfo?.hasUpdate)}
+        />
+      )}
+
+      {/* ===== Global Modals ===== */}
+      {modal === 'offlineSetup' && (
+        <OfflineSetupModal
+          initialSubMode={offlineSetupSubMode}
+          localCoins={offlineUser.coins}
+          onClose={() => setModal(null)}
+          onStart={launchOfflineMatch}
+        />
+      )}
+
+      {modal === 'onlineRequired' && (
+        <OnlineRequiredModal
+          featureName={onlineRequiredFeature}
+          onCancel={() => setModal(null)}
+          onConfirmSwitch={() => handleSwitchMode('online')}
+        />
+      )}
+
+      {modal === 'createRoom' && (
+        <CreateRoomModal
+          initial={DEFAULT_ROOM_CONFIG}
+          onClose={() => setModal(null)}
+          onCreate={handleCreateRoom}
+        />
+      )}
+
+      {modal === 'joinRoom' && (
+        <JoinRoomModal
+          onClose={() => setModal(null)}
+          onJoin={handleJoinRoom}
+          error={joinError}
+        />
+      )}
+
+      {modal === 'teahouse' && appMode === 'online' && (
+        <TeahouseModal
+          clubs={clubs}
+          onCreateClub={handleCreateClub}
+          onJoinClub={handleJoinClub}
+          onQuickStartTable={(club) => {
+            gameWs.send({
+              type: 'CREATE_ROOM',
+              clubId: club.id,
+              config: { roomMode: 'CLUB', allowAiFill: true },
+            });
+          }}
+          onJoinTable={(roomCode) => handleJoinRoom(roomCode)}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'shop' && activeUser && (
+        <ShopModal
+          items={appMode === 'offline' ? FALLBACK_SHOP_ITEMS : onlineShopItems}
+          coins={activeUser.coins}
+          roomCards={activeUser.roomCards}
+          onBuy={handleBuyItem}
+          onMaxTestAssets={handleMaxTestAssets}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'signIn' && (
+        <SignInModal
+          days={appMode === 'offline' ? offlineSignIn.days : onlineSignInDays}
+          streak={appMode === 'offline' ? offlineSignIn.streak : onlineSignInStreak}
+          canClaimToday={appMode === 'offline' ? offlineSignIn.canClaimToday : onlineCanSignInToday}
+          onClaim={handleClaimSignIn}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'relief' && activeUser && (
+        <ReliefModal
+          coins={activeUser.coins}
+          remainingToday={
+            appMode === 'offline' ? offlineRelief.remainingToday : onlineReliefState.remainingToday
+          }
+          threshold={appMode === 'offline' ? offlineRelief.threshold : onlineReliefState.threshold}
+          grantCoins={appMode === 'offline' ? offlineRelief.grantCoins : onlineReliefState.grantCoins}
+          onClaim={handleClaimRelief}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'history' && (
+        <ReplayViewerModal
+          records={appMode === 'offline' ? offlineHistory : onlineHistory}
+          onLoadReplay={
+            appMode === 'online'
+              ? async (recordId) => {
+                  try {
+                    const rec = await api.getReplay(recordId);
+                    return replayRecordToMatchRecordVM(rec);
+                  } catch {
+                    return null;
+                  }
+                }
+              : undefined
+          }
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'leaderboard' && appMode === 'online' && (
+        <LeaderboardModal entries={leaderboard} onClose={() => setModal(null)} />
+      )}
+
+      {modal === 'rules' && <RulesModal onClose={() => setModal(null)} />}
+
+      {modal === 'scoringQuick' && <ScoringQuickModal onClose={() => setModal(null)} />}
+
+      {modal === 'profile' && appMode && activeUser && (
+        <ProfileModal
+          appMode={appMode}
+          user={activeUser}
+          onUpdateProfile={handleUpdateProfile}
+          onMaxTestAssets={handleMaxTestAssets}
+          onOpenRealName={appMode === 'online' ? () => setModal('realName') : undefined}
+          onLogout={handleLogout}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal === 'settings' && (
+        <SettingsModal
+          audio={audio}
+          onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+          onClose={() => setModal(null)}
+          onCheckUpdate={handleManualCheckUpdate}
+          hasAppUpdate={Boolean(updateInfo?.hasUpdate)}
+          realNameVerified={activeUser?.realNameVerified}
+          onOpenRealName={appMode === 'online' ? () => setModal('realName') : undefined}
+          onLogout={activeUser ? handleLogout : undefined}
+        />
+      )}
+
+      {modal === 'realName' && appMode === 'online' && (
+        <RealNameModal onClose={() => setModal(null)} onSubmit={handleRealName} />
+      )}
+
+      {showUpdateModal && updateInfo && (
+        <UpdateModal info={updateInfo} onClose={() => setShowUpdateModal(false)} />
+      )}
+    </div>
+  );
+};

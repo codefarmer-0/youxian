@@ -1,0 +1,815 @@
+import React, { useState } from 'react';
+import { TileSVG } from './TileSVG';
+import { GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
+import {
+  CloudPedestalHaloSVG,
+  FullscreenIcon,
+  MusicIcon,
+  OfflinePadIcon,
+  OnlineGlobeIcon,
+  SettingsIcon,
+} from './GuofengIcons';
+import { ServerConfigControl } from './ServerConfigControl';
+import { ModalShell } from './Modals';
+import { AmbientDust3D } from './AmbientDust3D';
+import { APP_VERSION } from '../services/updater';
+import { AudioSettings, soundEngine } from '../utils/audio';
+import { useFullscreen, useViewport } from '../utils/fullscreen';
+
+interface LoginScreenProps {
+  loading: boolean;
+  error: string | null;
+  audio: AudioSettings;
+  onUpdateAudio: (patch: Partial<AudioSettings>) => void;
+  initialMode?: 'online' | 'offline';
+  defaultOfflineNickname?: string;
+  hasSavedOfflineMatch?: boolean;
+  onGuestLogin: () => Promise<void>;
+  onAccountLogin: (username: string, password: string) => Promise<void>;
+  onRegister: (username: string, password: string, nickname: string) => Promise<void>;
+  onEnterOfflineLobby: (nickname?: string) => void;
+  onResumeOfflineMatch?: () => void;
+}
+
+export const LoginScreen: React.FC<LoginScreenProps> = ({
+  loading,
+  error,
+  audio,
+  onUpdateAudio,
+  initialMode = 'online',
+  defaultOfflineNickname = '攸县单机客',
+  hasSavedOfflineMatch = false,
+  onGuestLogin,
+  onAccountLogin,
+  onRegister,
+  onEnterOfflineLobby,
+  onResumeOfflineMatch,
+}) => {
+  const [entryMode, setEntryMode] = useState<'online' | 'offline'>(initialMode);
+  const [authDialog, setAuthDialog] = useState<'login' | 'register' | 'server' | 'offlineNick' | null>(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [offlineNickname, setOfflineNickname] = useState(defaultOfflineNickname);
+  const [agreed, setAgreed] = useState(true);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const vp = useViewport();
+  const fs = useFullscreen();
+  const bgmOn = audio.bgmEnabled && !audio.muted;
+
+  const ensureAgreed = (): boolean => {
+    if (!agreed) {
+      setLocalError('请先勾选同意《用户协议与隐私政策》');
+      return false;
+    }
+    return true;
+  };
+
+  const handleGuestStart = async () => {
+    setLocalError(null);
+    if (!ensureAgreed()) return;
+    soundEngine.playClick();
+    await onGuestLogin();
+  };
+
+  const handleAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (!ensureAgreed()) return;
+    if (!username.trim() || !password.trim()) {
+      setLocalError('请输入账号与密码');
+      return;
+    }
+    soundEngine.playClick();
+    if (authDialog === 'login') {
+      await onAccountLogin(username.trim(), password);
+    } else if (authDialog === 'register') {
+      await onRegister(username.trim(), password, nickname.trim() || username.trim());
+    }
+  };
+
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        padding:
+          'max(8px, var(--safe-top)) max(16px, var(--safe-right)) max(6px, var(--safe-bottom)) max(16px, var(--safe-left))',
+        overflow: 'hidden',
+        position: 'relative',
+        backgroundColor: '#160906',
+        backgroundImage: `radial-gradient(ellipse at 50% 45%, rgba(20, 10, 6, 0.14) 0%, rgba(12, 5, 3, 0.56) 72%, rgba(8, 3, 2, 0.84) 100%), url(./art/login_bg.webp)`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center center',
+      }}
+    >
+      <AmbientDust3D />
+      {/* Floating Top Minimal Game HUD (no web bar!) */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 4,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          flexShrink: 0,
+        }}
+      >
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            background: 'rgba(18, 8, 5, 0.62)',
+            backdropFilter: 'blur(4px)',
+            border: '1px solid rgba(242, 196, 86, 0.42)',
+            borderRadius: 999,
+            padding: '3px 10px 3px 5px',
+            fontSize: 10.5,
+            color: '#f5deb3',
+          }}
+        >
+          <span
+            style={{
+              background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
+              border: '1px solid #fde047',
+              borderRadius: 999,
+              padding: '0 6px',
+              color: '#fff7d6',
+              fontWeight: 900,
+              fontSize: 10,
+            }}
+          >
+            18+
+          </span>
+          <span className="compact-hide-sm">湖南株洲 · 攸县正宗四人碰胡子</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 800,
+              color: '#fef08a',
+              background: 'rgba(18, 8, 5, 0.62)',
+              border: '1px solid rgba(242, 196, 86, 0.42)',
+              borderRadius: 999,
+              padding: '3px 10px',
+            }}
+          >
+            测试尊享版 v{APP_VERSION}
+          </span>
+          <button
+            type="button"
+            title={bgmOn ? '关闭音乐' : '开启国风音乐'}
+            onClick={() => {
+              soundEngine.playClick();
+              onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+            }}
+            className="game-orb-btn"
+            style={{ width: 28, height: 28, opacity: bgmOn ? 1 : 0.55 }}
+          >
+            <MusicIcon size={14} muted={!bgmOn} />
+          </button>
+          {fs.supported && (
+            <button
+              type="button"
+              title={fs.isFullscreen ? '退出全屏' : '一键全屏横屏'}
+              onClick={() => {
+                soundEngine.playClick();
+                fs.toggleFullscreen();
+              }}
+              className="game-orb-btn"
+              style={{ width: 28, height: 28 }}
+            >
+              <FullscreenIcon size={13} active={fs.isFullscreen} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Scenic Split: Floating Brand Crest (Left) + Floating Tactile Game Buttons (Right) */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 4,
+          flex: 1,
+          display: 'flex',
+          flexDirection: vp.isNarrowPortrait ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: vp.isNarrowPortrait ? 'center' : 'space-around',
+          gap: vp.isUltraShort ? 12 : 'clamp(16px, 4vw, 48px)',
+          padding: '4px 0',
+        }}
+      >
+        {/* Left Floating Brand Emblem over Scenic Background */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            maxWidth: vp.isUltraShort ? 270 : 350,
+          }}
+        >
+          {/* Floating Fan of Jade Zipai Tiles + Glowing Auspicious Cloud Pedestal */}
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              marginBottom: vp.isUltraShort ? 2 : 4,
+            }}
+          >
+            <div
+              className="login-fan-breathe-3d"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+                height: vp.isUltraShort ? 74 : 96,
+                position: 'relative',
+                zIndex: 2,
+                filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.68))',
+              }}
+            >
+              <div style={{ transform: 'rotate(-16deg) translateY(8px)', marginRight: -9 }}>
+                <TileSVG value={2} isBig={true} width={vp.isUltraShort ? 22 : 27} />
+              </div>
+              <div style={{ transform: 'rotate(-6deg) translateY(2px)', marginRight: -7, zIndex: 2 }}>
+                <TileSVG value={7} isBig={true} width={vp.isUltraShort ? 27 : 33} highlighted />
+              </div>
+              <div style={{ transform: 'rotate(6deg) translateY(2px)', marginRight: -7, zIndex: 3 }}>
+                <TileSVG value={10} isBig={true} width={vp.isUltraShort ? 27 : 33} highlighted />
+              </div>
+              <div style={{ transform: 'rotate(16deg) translateY(8px)', zIndex: 1 }}>
+                <TileSVG value={1} isBig={false} width={vp.isUltraShort ? 22 : 27} />
+              </div>
+            </div>
+            <div style={{ marginTop: -12, position: 'relative', zIndex: 1 }}>
+              <CloudPedestalHaloSVG width={vp.isUltraShort ? 165 : 210} />
+            </div>
+          </div>
+
+          {/* Embossed Imperial Calligraphy Title */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 6,
+                background: 'linear-gradient(180deg, #dc2626, #7f1010)',
+                border: '1.5px solid #fef08a',
+                color: '#fff6d6',
+                fontFamily: 'var(--font-serif)',
+                fontSize: 15,
+                fontWeight: 900,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+                transform: 'rotate(-6deg)',
+              }}
+            >
+              湘
+            </span>
+            <h1
+              className="gold-text"
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-serif)',
+                fontSize: vp.isUltraShort ? 28 : 'clamp(30px, 4.8vw, 46px)',
+                fontWeight: 900,
+                letterSpacing: 3.5,
+                lineHeight: 1.08,
+                filter: 'drop-shadow(0 3px 0 rgba(58, 18, 5, 0.92)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.92))',
+              }}
+            >
+              湘韵·攸县碰胡
+            </h1>
+          </div>
+
+          {/* Test-Edition Full Assets Ribbon Pill */}
+          <div
+            style={{
+              marginTop: 7,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '4px 12px',
+              borderRadius: 999,
+              background: 'linear-gradient(90deg, rgba(28,11,6,0.78), rgba(62,24,10,0.86), rgba(28,11,6,0.78))',
+              border: '1px solid rgba(250, 212, 108, 0.58)',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.52)',
+              fontSize: 11,
+              color: '#fff3c4',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>立赠</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047', fontWeight: 900 }}>
+              <GoldCoinSVG size={13} /> 9.99亿金币
+            </span>
+            <span style={{ opacity: 0.7 }}>+</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047', fontWeight: 900 }}>
+              <YuanbaoSVG size={14} /> 999.9万元宝
+            </span>
+          </div>
+        </div>
+
+        {/* Right Floating Native Game Action Stack (NO heavy black web card!) */}
+        <div
+          style={{
+            width: 'min(330px, 90vw)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            gap: vp.isUltraShort ? 8 : 11,
+          }}
+        >
+          {/* Floating Translucent Jade/Crimson Dual-Mode Switcher Pills */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 8,
+              padding: 4,
+              borderRadius: 16,
+              background: 'rgba(18, 8, 5, 0.64)',
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(242, 196, 86, 0.44)',
+              boxShadow: '0 8px 22px rgba(0,0,0,0.5)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setEntryMode('online');
+                setLocalError(null);
+              }}
+              style={{
+                padding: vp.isUltraShort ? '6px 6px' : '8px 8px',
+                borderRadius: 12,
+                border: entryMode === 'online' ? '1.5px solid #fde047' : '1px solid transparent',
+                background:
+                  entryMode === 'online'
+                    ? 'linear-gradient(180deg, rgba(168,26,28,0.95), rgba(92,12,14,0.98))'
+                    : 'transparent',
+                boxShadow:
+                  entryMode === 'online'
+                    ? '0 3px 0 rgba(56,6,6,0.9), inset 0 1px 0 rgba(255,235,175,0.35)'
+                    : 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 1,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 900,
+                  color: entryMode === 'online' ? '#fff7d6' : '#d7c094',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <OnlineGlobeIcon size={15} /> 联机模式
+              </span>
+              <span style={{ fontSize: 9.5, color: entryMode === 'online' ? '#fde68a' : '#b8a27a' }}>
+                好友约局 · 实时茶楼
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setEntryMode('offline');
+                setLocalError(null);
+              }}
+              style={{
+                padding: vp.isUltraShort ? '6px 6px' : '8px 8px',
+                borderRadius: 12,
+                border: entryMode === 'offline' ? '1.5px solid #6ee7b7' : '1px solid transparent',
+                background:
+                  entryMode === 'offline'
+                    ? 'linear-gradient(180deg, rgba(16,104,68,0.95), rgba(8,52,34,0.98))'
+                    : 'transparent',
+                boxShadow:
+                  entryMode === 'offline'
+                    ? '0 3px 0 rgba(4,32,20,0.9), inset 0 1px 0 rgba(209,250,229,0.35)'
+                    : 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 1,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 900,
+                  color: entryMode === 'offline' ? '#ecfdf5' : '#d7c094',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <OfflinePadIcon size={15} /> 单机模式
+              </span>
+              <span style={{ fontSize: 9.5, color: entryMode === 'offline' ? '#a7f3d0' : '#b8a27a' }}>
+                免联网 · 断点续玩
+              </span>
+            </button>
+          </div>
+
+          {/* Primary Chunky 3D Embossed Hero Game Button */}
+          {entryMode === 'online' ? (
+            <>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGuestStart}
+                className="game-plaque-btn animate-pulse-gold"
+                style={{
+                  height: vp.isUltraShort ? 46 : 54,
+                  background: 'linear-gradient(180deg, #fae89e 0%, #e5ae32 52%, #ab6a0a 100%)',
+                  border: '1.5px solid #f7dc88',
+                  boxShadow:
+                    '0 5px 0 #5e3505, 0 12px 28px rgba(0,0,0,0.68), inset 0 1.5px 0 rgba(255,250,224,0.8)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: 'var(--font-serif)',
+                    fontSize: vp.isUltraShort ? 18 : 21,
+                    fontWeight: 900,
+                    letterSpacing: 3,
+                    color: '#2e1004',
+                  }}
+                >
+                  {loading ? '正在进入茶楼...' : '游客一键进入'}
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 800, color: '#5c260a', marginTop: -1 }}>
+                  免注册秒进 · 满资产畅玩联机大厅
+                </span>
+              </button>
+
+              {/* Sleek Translucent Secondary Action Pills (open compact scroll popover on demand) */}
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setLocalError(null);
+                    setAuthDialog('login');
+                  }}
+                  className="game-hud-plaque"
+                  style={{
+                    padding: '6px 13px',
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    color: '#fef08a',
+                    borderRadius: 999,
+                  }}
+                >
+                  账号密码登录
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setLocalError(null);
+                    setAuthDialog('register');
+                  }}
+                  className="game-hud-plaque"
+                  style={{
+                    padding: '6px 13px',
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    color: '#f5deb3',
+                    borderRadius: 999,
+                  }}
+                >
+                  注册账号
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setAuthDialog('server');
+                  }}
+                  className="game-hud-plaque"
+                  style={{
+                    padding: '6px 11px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: '#d7c094',
+                    borderRadius: 999,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <SettingsIcon size={12} /> 服务器
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onEnterOfflineLobby(offlineNickname);
+                }}
+                className="game-plaque-btn animate-pulse-gold"
+                style={{
+                  height: vp.isUltraShort ? 46 : 54,
+                  background: 'linear-gradient(180deg, #22a86e 0%, #116c44 54%, #063d28 100%)',
+                  border: '1.5px solid #d4b86a',
+                  boxShadow:
+                    '0 5px 0 #032216, 0 12px 28px rgba(0,0,0,0.68), inset 0 1.5px 0 rgba(209,250,229,0.45)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: 'var(--font-serif)',
+                    fontSize: vp.isUltraShort ? 18 : 21,
+                    fontWeight: 900,
+                    letterSpacing: 3,
+                    color: '#fffef5',
+                    textShadow: '0 2px 4px rgba(0,0,0,0.5)',
+                  }}
+                >
+                  进入单机大厅
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: '#d1fae5', marginTop: -1 }}>
+                  100% 离线语音民乐 · 三档 AI 随心畅玩
+                </span>
+              </button>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {hasSavedOfflineMatch && onResumeOfflineMatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onResumeOfflineMatch();
+                    }}
+                    className="btn-gold"
+                    style={{ padding: '6px 16px', fontSize: 12 }}
+                  >
+                    继续上次单机对局
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setAuthDialog('offlineNick');
+                  }}
+                  className="game-hud-plaque"
+                  style={{
+                    padding: '6px 14px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: '#d1fae5',
+                    borderRadius: 999,
+                  }}
+                >
+                  单机昵称：{offlineNickname}
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Error Toast + 1-Tap Offline Fallback */}
+          {(localError || error) && (
+            <div
+              style={{
+                fontSize: 11.5,
+                color: '#fecaca',
+                background: 'rgba(127, 20, 20, 0.88)',
+                border: '1px solid rgba(248, 113, 113, 0.72)',
+                borderRadius: 10,
+                padding: '6px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                boxShadow: '0 6px 16px rgba(0,0,0,0.55)',
+              }}
+            >
+              <span>{localError || error}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onEnterOfflineLobby(offlineNickname);
+                }}
+                className="btn-jade"
+                style={{ padding: '3px 10px', fontSize: 11, flexShrink: 0 }}
+              >
+                一键转单机
+              </button>
+            </div>
+          )}
+
+          {/* Bespoke Gilded Guofeng Agreement Check (replaces native browser checkbox!) */}
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={agreed}
+            onClick={() => {
+              soundEngine.playClick();
+              setAgreed((v) => !v);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              fontSize: 10.5,
+              color: '#f0dec0',
+              textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+              cursor: 'pointer',
+              padding: '2px 4px',
+            }}
+          >
+            <span
+              style={{
+                width: 15,
+                height: 15,
+                borderRadius: 4,
+                border: agreed ? '1.5px solid #fde047' : '1.5px solid rgba(236,190,82,0.55)',
+                background: agreed
+                  ? 'linear-gradient(180deg, #eab308, #a16207)'
+                  : 'rgba(20, 8, 5, 0.72)',
+                color: '#2b1004',
+                fontSize: 10.5,
+                fontWeight: 900,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: agreed ? '0 0 8px rgba(250,204,21,0.45)' : 'inset 0 1px 3px rgba(0,0,0,0.7)',
+                flexShrink: 0,
+              }}
+            >
+              {agreed ? '✓' : ''}
+            </span>
+            <span>已同意《用户服务协议》《隐私政策》及实名规范</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Healthy Gaming Compliance Footer */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 4,
+          textAlign: 'center',
+          fontSize: 10,
+          color: 'rgba(240, 224, 190, 0.82)',
+          textShadow: '0 1px 4px rgba(0,0,0,0.95)',
+          lineHeight: 1.35,
+          flexShrink: 0,
+        }}
+      >
+        抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。本游戏严禁任何形式赌博，虚拟金币与元宝不可兑换现金。
+      </div>
+
+      {/* Unified Native Chinese Scroll Plaque ModalShell for Account Login / Register / Server / Nickname */}
+      {authDialog && (
+        <ModalShell
+          title={
+            authDialog === 'login'
+              ? '账号密码登录'
+              : authDialog === 'register'
+                ? '注册新牌友账号'
+                : authDialog === 'server'
+                  ? '联机服务器地址'
+                  : '修改单机昵称'
+          }
+          onClose={() => setAuthDialog(null)}
+          width={390}
+        >
+          {authDialog === 'server' ? (
+            <ServerConfigControl />
+          ) : authDialog === 'offlineNick' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input
+                type="text"
+                value={offlineNickname}
+                maxLength={14}
+                onChange={(e) => setOfflineNickname(e.target.value)}
+                placeholder="输入您的本地昵称"
+                style={{
+                  height: 36,
+                  borderRadius: 9,
+                  border: '1px solid rgba(236,190,82,0.52)',
+                  background: 'rgba(0,0,0,0.45)',
+                  color: '#fff8ea',
+                  padding: '0 12px',
+                  fontSize: 13,
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setAuthDialog(null);
+                }}
+                className="btn-jade"
+                style={{ height: 38, fontSize: 13.5 }}
+              >
+                保存昵称
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleAccountSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <input
+                type="text"
+                placeholder="请输入账号 (4~20位字母或数字)"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                style={{
+                  height: 36,
+                  borderRadius: 9,
+                  border: '1px solid rgba(230,182,71,0.48)',
+                  background: 'rgba(0,0,0,0.45)',
+                  color: '#fff8ea',
+                  padding: '0 12px',
+                  fontSize: 13,
+                }}
+              />
+              {authDialog === 'register' && (
+                <input
+                  type="text"
+                  placeholder="游戏昵称 (如：攸县牌圣)"
+                  value={nickname}
+                  onChange={(e) => setNickname(e.target.value)}
+                  style={{
+                    height: 36,
+                    borderRadius: 9,
+                    border: '1px solid rgba(230,182,71,0.48)',
+                    background: 'rgba(0,0,0,0.45)',
+                    color: '#fff8ea',
+                    padding: '0 12px',
+                    fontSize: 13,
+                  }}
+                />
+              )}
+              <input
+                type="password"
+                placeholder="请输入密码 (至少6位)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={authDialog === 'login' ? 'current-password' : 'new-password'}
+                style={{
+                  height: 36,
+                  borderRadius: 9,
+                  border: '1px solid rgba(230,182,71,0.48)',
+                  background: 'rgba(0,0,0,0.45)',
+                  color: '#fff8ea',
+                  padding: '0 12px',
+                  fontSize: 13,
+                }}
+              />
+              {(localError || error) && (
+                <div style={{ fontSize: 11.5, color: '#fca5a5' }}>{localError || error}</div>
+              )}
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-gold"
+                style={{ height: 40, fontSize: 14, marginTop: 2 }}
+              >
+                {loading ? '请稍候...' : authDialog === 'login' ? '立即登录' : '注册并进入'}
+              </button>
+            </form>
+          )}
+        </ModalShell>
+      )}
+    </div>
+  );
+};

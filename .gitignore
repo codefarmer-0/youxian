@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+packages/*/dist/
+*.tsbuildinfo
+
+# Local SQLite databases & runtime data
+data/
+packages/server/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Environment secrets (keep .env.example templates)
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/.env.*
+!deploy/.env.example
+.git-credentials
+
+# Android signing keystores & private keys (NEVER commit)
+deploy/keystore/
+keystore.properties
+**/keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Android Gradle build artifacts & local SDK config
+packages/client/android/.gradle/
+packages/client/android/build/
+packages/client/android/app/build/
+packages/client/android/capacitor-cordova-android-plugins/build/
+packages/client/android/local.properties
+packages/client/android/.idea/
+packages/client/android/*.iml
+
+# Large release binaries (hosted via /download and /apk/)
+releases/*.apk
+releases/*.aab
+releases/*.idsig
+
+# Logs, OS & temporary files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.tmp/
+tmp/

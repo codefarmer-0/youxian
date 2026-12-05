@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>湘韵·攸县碰胡 - Android APK 官方下载</title>
+  <style>
+    :root {
+      --bg-deep: #140b09;
+      --wood: #3a1813;
+      --jade: #0e3d2c;
+      --gold: #f1c76b;
+      --ivory: #fdf7e9;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at 20% 0%, rgba(22, 91, 66, 0.55), transparent 55%),
+        radial-gradient(circle at 80% 100%, rgba(185, 36, 28, 0.25), transparent 50%),
+        linear-gradient(160deg, #1b0d0a 0%, #0d2a20 55%, #120907 100%);
+      color: var(--ivory);
+      min-height: 100vh;
+      padding: 20px 14px 40px;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    .card {
+      background: linear-gradient(180deg, rgba(58, 24, 19, 0.92), rgba(22, 12, 10, 0.95));
+      border: 2px solid rgba(241, 199, 107, 0.55);
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 236, 180, 0.25);
+      overflow: hidden;
+    }
+    .hero {
+      padding: 26px 22px 22px;
+      text-align: center;
+      background: radial-gradient(ellipse at top, rgba(22, 91, 66, 0.72), rgba(14, 61, 44, 0.35) 65%, transparent 100%);
+      border-bottom: 1px solid rgba(241, 199, 107, 0.28);
+    }
+    .seal {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 66px;
+      height: 66px;
+      border-radius: 16px;
+      background: linear-gradient(145deg, #d83126, #8f1610);
+      border: 2px solid var(--gold);
+      color: #fff6dc;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 26px;
+      color: var(--gold);
+      letter-spacing: 1.5px;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    }
+    .subtitle { margin-top: 6px; font-size: 14px; color: rgba(253, 247, 233, 0.85); }
+    .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(14, 61, 44, 0.85);
+      border: 1px solid rgba(241, 199, 107, 0.45);
+      color: #f9e3ad;
+    }
+    .cta-box {
+      padding: 22px;
+      text-align: center;
+      border-bottom: 1px solid rgba(241, 199, 107, 0.18);
+    }
+    .btn-download {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      max-width: 420px;
+      padding: 15px 22px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-size: 17px;
+      font-weight: 700;
+      color: #2b1306;
+      background: linear-gradient(180deg, #fbe29b 0%, #eab64d 55%, #c78b21 100%);
+      border: 1px solid #fff0be;
+      box-shadow: 0 8px 22px rgba(234, 182, 77, 0.35);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn-download:hover { transform: translateY(-1px); filter: brightness(1.05); }
+    .btn-download:active { transform: translateY(1px); }
+    .btn-pending {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 420px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px dashed rgba(241, 199, 107, 0.5);
+      color: #f3d58d;
+      font-size: 15px;
+    }
+    .btn-refresh {
+      padding: 6px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(241, 199, 107, 0.6);
+      background: rgba(14, 61, 44, 0.8);
+      color: #ffe8a8;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .hidden { display: none !important; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 18px;
+      text-align: left;
+    }
+    .meta-item {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(241, 199, 107, 0.2);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .meta-item.full { grid-column: 1 / -1; }
+    .meta-label { font-size: 11px; color: rgba(241, 199, 107, 0.75); }
+    .meta-val {
+      margin-top: 3px;
+      font-size: 13px;
+      color: var(--ivory);
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .section {
+      padding: 20px 22px;
+      border-bottom: 1px solid rgba(241, 199, 107, 0.15);
+    }
+    .section:last-child { border-bottom: none; }
+    h2 { font-size: 16px; color: var(--gold); margin-bottom: 12px; }
+    .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .mode-box {
+      background: rgba(14, 61, 44, 0.36);
+      border: 1px solid rgba(241, 199, 107, 0.25);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .mode-title { font-size: 15px; font-weight: 700; color: #ffe39b; margin-bottom: 6px; }
+    .mode-desc { font-size: 13px; color: rgba(253, 247, 233, 0.86); }
+    ol.steps { padding-left: 20px; font-size: 13.5px; color: rgba(253, 247, 233, 0.9); }
+    ol.steps li { margin-bottom: 8px; }
+    ul.notes-list { padding-left: 20px; font-size: 13.5px; color: rgba(253, 247, 233, 0.92); }
+    ul.notes-list li { margin-bottom: 6px; }
+    .footer-links { margin-top: 14px; text-align: center; font-size: 12px; color: rgba(253, 247, 233, 0.6); }
+    .footer-links a { color: var(--gold); text-decoration: none; margin: 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="hero">
+        <div class="seal">碰胡</div>
+        <h1>湘韵·攸县碰胡</h1>
+        <p class="subtitle">正宗湖南株洲攸县字牌 · 单机免联网 / 权威联机双模式手游</p>
+        <div class="badges">
+          <span class="badge">80张地道字牌</span>
+          <span class="badge">碰胡/扫胡/五福/连中/翻醒</span>
+          <span class="badge">横屏沉浸牌桌</span>
+        </div>
+      </div>
+
+      <div class="cta-box">
+        <a id="downloadBtn" class="btn-download hidden" href="./youxian-penghu.apk?v=c39744fcb7f0" download="youxian-penghu.apk">
+          <span>⬇</span>
+          <span id="downloadBtnLabel">立即下载 Android APK</span>
+        </a>
+        <div id="pendingBox" class="btn-pending">
+          <span id="pendingText">正在读取最新版本信息...</span>
+          <button class="btn-refresh" type="button" onclick="loadRelease()">刷新检测</button>
+        </div>
+        <noscript>
+          <p style="margin-top:12px;">
+            <a class="btn-download" href="./youxian-penghu.apk?v=c39744fcb7f0" download="youxian-penghu.apk">立即下载 Android APK</a>
+          </p>
+        </noscript>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <div class="meta-label">当前版本</div>
+            <div class="meta-val" id="metaVersion">检测中...</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">安装包大小</div>
+            <div class="meta-val" id="metaSize">--</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">应用包名</div>
+            <div class="meta-val" id="metaPkg">com.youxian.penghu</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">系统要求</div>
+            <div class="meta-val" id="metaSdk">Android 7.0+</div>
+          </div>
+          <div class="meta-item full">
+            <div class="meta-label">构建时间</div>
+            <div class="meta-val" id="metaBuiltAt">--</div>
+          </div>
+          <div class="meta-item full">
+            <div class="meta-label">SHA-256 校验值</div>
+            <div class="meta-val" id="metaSha">待发布后生成</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="releaseNotesSection" class="section">
+        <h2 id="releaseNotesTitle">版本更新日志（v1.0.5 · Build 5）</h2>
+        <ul id="releaseNotesList" class="notes-list">
+          <li>全新3D牌桌景深、弧形透视手牌与3.5px古骨立体字牌</li>
+          <li>新增整理牌3D波浪翻转、开局3D扇形发牌与拖拽惯性3D倾角回弹</li>
+          <li>新增牌墩真双面3D翻牌亮牌、3D抛牌落地波纹与印章重砸微震</li>
+          <li>新增胡牌史诗级3D鎏金玉玺庆典、3D翻滚金币花瓣与结算波浪展牌</li>
+          <li>设置新增「精简3D动效」低配省电模式</li>
+        </ul>
+      </div>
+
+      <div class="section">
+        <h2>双模式核心玩法</h2>
+        <div class="modes">
+          <div class="mode-box">
+            <div class="mode-title">单机离线模式（零配置即玩）</div>
+            <div class="mode-desc">无需联网与注册，打开 App 即刻开局！支持简单 / 标准 / 大师三档智能 AI、自定义攸县碰胡房规、自动断点续玩与离线战绩回放。</div>
+          </div>
+          <div class="mode-box">
+            <div class="mode-title">联机对战模式（权威防作弊）</div>
+            <div class="mode-desc">支持 6 位房号好友约局、金币初中高级场快速匹配、亲友茶楼、断线重连与战绩回放；App 内可随时配置自定义联机服务器地址。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Android 安装说明</h2>
+        <ol class="steps">
+          <li>点击上方「立即下载 Android APK」按钮保存 <code>youxian-penghu.apk</code> 到手机。</li>
+          <li>在手机通知栏或文件管理器中点击已下载的 APK 文件开始安装。</li>
+          <li>如系统提示安全拦截，请开启「允许来自此来源安装未知应用」后继续安装。</li>
+          <li>启动《湘韵·攸县碰胡》，可直接进入【单机模式】零配置畅玩，或在【联机模式】中填写服务器地址联机对战。</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="footer-links">
+      <a href="./latest.json">查看 latest.json 元数据</a> ·
+      <a id="directApkLink" href="./youxian-penghu.apk?v=c39744fcb7f0" download="youxian-penghu.apk">直链下载 APK</a>
+    </div>
+  </div>
+
+  <script>
+    function fmtBytes(n) {
+      if (!n || n <= 0) return '--';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+    async function loadRelease() {
+      var btn = document.getElementById('downloadBtn');
+      var directLink = document.getElementById('directApkLink');
+      var btnLabel = document.getElementById('downloadBtnLabel');
+      var pending = document.getElementById('pendingBox');
+      var pendingText = document.getElementById('pendingText');
+      try {
+        var res = await fetch('./latest.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var meta = await res.json();
+        var sizeStr = fmtBytes(meta.sizeBytes);
+        var fileName = meta.fileName || 'youxian-penghu.apk';
+        var verKey = (meta.sha256 ? String(meta.sha256).slice(0, 12) : '') || meta.version || String(Date.now());
+        var versionedUrl = './' + fileName + '?v=' + encodeURIComponent(verKey);
+        btn.href = versionedUrl;
+        btn.setAttribute('download', fileName);
+        if (directLink) {
+          directLink.href = versionedUrl;
+          directLink.setAttribute('download', fileName);
+        }
+        btnLabel.textContent = '立即下载 Android APK (' + sizeStr + ')';
+        var verText = 'v' + (meta.version || '1.0.0') + (meta.versionCode ? ' (Build ' + meta.versionCode + ')' : '');
+        document.getElementById('metaVersion').textContent = verText;
+        document.getElementById('metaSize').textContent = sizeStr;
+        document.getElementById('metaPkg').textContent = meta.packageId || 'com.xiangyun.youxianpenghu';
+        document.getElementById('metaSdk').textContent = meta.minSdk
+          ? 'Android API ' + meta.minSdk + '+ (targetSdk ' + (meta.targetSdk || 34) + ')'
+          : 'Android 7.0+';
+        document.getElementById('metaBuiltAt').textContent = meta.builtAt || '--';
+        document.getElementById('metaSha').textContent = meta.sha256 || '--';
+        var notesSec = document.getElementById('releaseNotesSection');
+        var notesTitle = document.getElementById('releaseNotesTitle');
+        var notesList = document.getElementById('releaseNotesList');
+        if (notesSec && notesList && Array.isArray(meta.releaseNotes) && meta.releaseNotes.length > 0) {
+          notesList.innerHTML = '';
+          meta.releaseNotes.forEach(function (note) {
+            var li = document.createElement('li');
+            li.textContent = String(note);
+            notesList.appendChild(li);
+          });
+          if (notesTitle) {
+            notesTitle.textContent = '版本更新日志（' + verText + '）';
+          }
+          notesSec.classList.remove('hidden');
+        }
+        btn.classList.remove('hidden');
+        pending.classList.add('hidden');
+      } catch (e) {
+        btn.classList.add('hidden');
+        pending.classList.remove('hidden');
+        pendingText.textContent = 'Android APK 正在打包构建中，请稍后刷新页面';
+        document.getElementById('metaVersion').textContent = '构建准备中';
+      }
+    }
+    loadRelease();
+  </script>
+</body>
+</html>

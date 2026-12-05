@@ -1,0 +1,364 @@
+import type {
+  AiDifficultyVM,
+  MatchRecordVM,
+  OfflineSavedSummaryVM,
+  ReplayFrameVM,
+  RoomConfigVM,
+  SignInDayVM,
+  UserProfileVM,
+} from '../types/viewModel';
+
+import { TEST_MAX_GOLD, TEST_MAX_YUANBAO } from '../components/CurrencyUI';
+
+const OFFLINE_PROFILE_KEY = 'yxph_offline_profile_v1';
+const OFFLINE_MAX_MIGRATION_KEY = 'yxph_offline_max_assets_v4_migrated';
+const OFFLINE_CHECKIN_KEY = 'yxph_offline_checkin_v1';
+const OFFLINE_SUBSIDY_KEY = 'yxph_offline_subsidy_v1';
+const OFFLINE_HISTORY_KEY = 'yxph_offline_history_v1';
+const OFFLINE_SAVED_MATCH_KEY = 'yxph_offline_saved_match_v1';
+
+const CHECKIN_SCHEDULE: readonly { day: number; gold: number; roomCards: number }[] = [
+  { day: 1, gold: 1000, roomCards: 0 },
+  { day: 2, gold: 1500, roomCards: 0 },
+  { day: 3, gold: 2000, roomCards: 1 },
+  { day: 4, gold: 2500, roomCards: 0 },
+  { day: 5, gold: 3000, roomCards: 0 },
+  { day: 6, gold: 4000, roomCards: 2 },
+  { day: 7, gold: 8888, roomCards: 5 },
+];
+
+export const OFFLINE_SUBSIDY_THRESHOLD = 1000;
+export const OFFLINE_SUBSIDY_GRANT = 2000;
+export const OFFLINE_SUBSIDY_DAILY_LIMIT = 3;
+
+function todayKey(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function yesterdayKey(): string {
+  const d = new Date(Date.now() - 86400_000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+// ---- Offline Player Profile ----
+
+export function loadOfflineProfile(overrideNickname?: string): UserProfileVM {
+  let base: UserProfileVM = {
+    id: 'offline-local',
+    nickname: '攸县单机客',
+    avatar: 'portrait-player',
+    coins: TEST_MAX_GOLD,
+    roomCards: TEST_MAX_YUANBAO,
+    realNameVerified: true,
+    isGuest: false,
+    wins: 0,
+    gamesPlayed: 0,
+  };
+  let needsSave = false;
+  try {
+    const raw = localStorage.getItem(OFFLINE_PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<UserProfileVM>;
+      base = { ...base, ...parsed, id: 'offline-local' };
+    }
+    // One-time test-edition migration: boost legacy offline test profiles to max gold & yuanbao
+    if (!localStorage.getItem(OFFLINE_MAX_MIGRATION_KEY)) {
+      if (base.coins < TEST_MAX_GOLD) base.coins = TEST_MAX_GOLD;
+      if (base.roomCards < TEST_MAX_YUANBAO) base.roomCards = TEST_MAX_YUANBAO;
+      localStorage.setItem(OFFLINE_MAX_MIGRATION_KEY, '1');
+      needsSave = true;
+    }
+    // One-time portrait migration: upgrade legacy default 'preset-xiang' to hand-painted 'portrait-player'
+    const portraitMigratedKey = 'yxph_offline_portrait_v5_migrated';
+    if (!localStorage.getItem(portraitMigratedKey)) {
+      if (!base.avatar || base.avatar === 'preset-xiang') {
+        base.avatar = 'portrait-player';
+      }
+      localStorage.setItem(portraitMigratedKey, '1');
+      needsSave = true;
+    }
+  } catch {
+    // ignore corrupted storage
+  }
+  if (overrideNickname && overrideNickname.trim()) {
+    base.nickname = overrideNickname.trim().slice(0, 14);
+    needsSave = true;
+  }
+  if (needsSave) {
+    saveOfflineProfile(base);
+  }
+  return base;
+}
+
+export function maxOutOfflineAssets(profile: UserProfileVM): UserProfileVM {
+  const updated: UserProfileVM = {
+    ...profile,
+    coins: Math.max(profile.coins, TEST_MAX_GOLD),
+    roomCards: Math.max(profile.roomCards, TEST_MAX_YUANBAO),
+  };
+  saveOfflineProfile(updated);
+  return updated;
+}
+
+export function saveOfflineProfile(profile: UserProfileVM) {
+  try {
+    localStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+// ---- Offline 7-Day Check-In ----
+
+interface OfflineCheckInStore {
+  lastDate: string | null;
+  streakDays: number;
+}
+
+function readCheckInStore(): OfflineCheckInStore {
+  try {
+    const raw = localStorage.getItem(OFFLINE_CHECKIN_KEY);
+    if (raw) return JSON.parse(raw) as OfflineCheckInStore;
+  } catch {
+    // ignore
+  }
+  return { lastDate: null, streakDays: 0 };
+}
+
+export function getOfflineCheckInState(): {
+  days: SignInDayVM[];
+  streak: number;
+  canClaimToday: boolean;
+} {
+  const store = readCheckInStore();
+  const today = todayKey();
+  const yest = yesterdayKey();
+  const checkedInToday = store.lastDate === today;
+  const effectiveStreak =
+    checkedInToday || store.lastDate === yest ? store.streakDays : 0;
+  const nextDay = (effectiveStreak % 7) + 1;
+
+  const days: SignInDayVM[] = CHECKIN_SCHEDULE.map((r) => ({
+    day: r.day,
+    rewardCoins: r.gold,
+    rewardRoomCards: r.roomCards || undefined,
+    claimed: checkedInToday ? r.day <= ((effectiveStreak - 1) % 7) + 1 : r.day < nextDay,
+    isToday: !checkedInToday && r.day === nextDay,
+  }));
+
+  return {
+    days,
+    streak: effectiveStreak,
+    canClaimToday: !checkedInToday,
+  };
+}
+
+export function claimOfflineCheckIn(profile: UserProfileVM): {
+  profile: UserProfileVM;
+  rewardCoins: number;
+  rewardRoomCards: number;
+  streak: number;
+} {
+  const state = getOfflineCheckInState();
+  if (!state.canClaimToday) {
+    throw new Error('今日单机签到奖励已领取，明天再来吧！');
+  }
+  const todaySlot = state.days.find((d) => d.isToday) || state.days[0];
+  const nextStreak = state.streak + 1;
+  try {
+    localStorage.setItem(
+      OFFLINE_CHECKIN_KEY,
+      JSON.stringify({ lastDate: todayKey(), streakDays: nextStreak }),
+    );
+  } catch {
+    // ignore
+  }
+  const updated: UserProfileVM = {
+    ...profile,
+    coins: profile.coins + todaySlot.rewardCoins,
+    roomCards: profile.roomCards + (todaySlot.rewardRoomCards || 0),
+  };
+  saveOfflineProfile(updated);
+  return {
+    profile: updated,
+    rewardCoins: todaySlot.rewardCoins,
+    rewardRoomCards: todaySlot.rewardRoomCards || 0,
+    streak: nextStreak,
+  };
+}
+
+// ---- Offline Bankruptcy Relief ----
+
+interface OfflineSubsidyStore {
+  date: string;
+  claimedCount: number;
+}
+
+export function getOfflineSubsidyState(): {
+  remainingToday: number;
+  threshold: number;
+  grantCoins: number;
+} {
+  const today = todayKey();
+  let claimed = 0;
+  try {
+    const raw = localStorage.getItem(OFFLINE_SUBSIDY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as OfflineSubsidyStore;
+      if (parsed.date === today) claimed = parsed.claimedCount;
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    remainingToday: Math.max(0, OFFLINE_SUBSIDY_DAILY_LIMIT - claimed),
+    threshold: OFFLINE_SUBSIDY_THRESHOLD,
+    grantCoins: OFFLINE_SUBSIDY_GRANT,
+  };
+}
+
+export function claimOfflineSubsidy(profile: UserProfileVM): {
+  profile: UserProfileVM;
+  grantedCoins: number;
+  remainingToday: number;
+} {
+  const st = getOfflineSubsidyState();
+  if (profile.coins >= st.threshold) {
+    throw new Error(`单机金币低于 ${st.threshold} 时才可领取补助`);
+  }
+  if (st.remainingToday <= 0) {
+    throw new Error('今日单机破产补助次数已用完');
+  }
+  const claimedCount = OFFLINE_SUBSIDY_DAILY_LIMIT - st.remainingToday + 1;
+  try {
+    localStorage.setItem(
+      OFFLINE_SUBSIDY_KEY,
+      JSON.stringify({ date: todayKey(), claimedCount }),
+    );
+  } catch {
+    // ignore
+  }
+  const updated: UserProfileVM = {
+    ...profile,
+    coins: profile.coins + st.grantCoins,
+  };
+  saveOfflineProfile(updated);
+  return {
+    profile: updated,
+    grantedCoins: st.grantCoins,
+    remainingToday: Math.max(0, OFFLINE_SUBSIDY_DAILY_LIMIT - claimedCount),
+  };
+}
+
+// ---- Offline History & Replays ----
+
+export function loadOfflineHistory(): MatchRecordVM[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_HISTORY_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr as MatchRecordVM[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function saveOfflineHistoryRecord(rec: MatchRecordVM): MatchRecordVM[] {
+  const existing = loadOfflineHistory();
+  const updated = [rec, ...existing.filter((x) => x.id !== rec.id)].slice(0, 25);
+  try {
+    localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(updated));
+  } catch {
+    // If quota exceeded due to replay frames, keep frames only for newest 8 records
+    const trimmed = updated.map((r, idx) => (idx < 8 ? r : { ...r, replayFrames: undefined }));
+    try {
+      localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(trimmed));
+    } catch {
+      // ignore
+    }
+  }
+  return updated;
+}
+
+// ---- Offline Saved Match (Auto-Save & Resume) ----
+
+export interface PersistedOfflineMatch {
+  version: 1;
+  savedAt: string;
+  roomId: string;
+  roomCode: string;
+  playerName: string;
+  playerAvatar: string;
+  difficulty: AiDifficultyVM;
+  subMode: 'gold' | 'custom';
+  tierLabel?: string;
+  config: RoomConfigVM;
+  serializedState: string;
+  replayFrames: ReplayFrameVM[];
+  roundRecorded: boolean;
+  roundNumber: number;
+  totalRounds: number;
+  myScore: number;
+}
+
+export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch) {
+  try {
+    localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify(snap));
+  } catch {
+    // Fallback without replayFrames if localStorage is tight
+    try {
+      localStorage.setItem(
+        OFFLINE_SAVED_MATCH_KEY,
+        JSON.stringify({ ...snap, replayFrames: snap.replayFrames.slice(-25) }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_SAVED_MATCH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedOfflineMatch;
+    if (!parsed || parsed.version !== 1 || typeof parsed.serializedState !== 'string') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOfflineMatchSnapshot() {
+  try {
+    localStorage.removeItem(OFFLINE_SAVED_MATCH_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getOfflineSavedSummary(): OfflineSavedSummaryVM | null {
+  const snap = loadOfflineMatchSnapshot();
+  if (!snap) return null;
+  return {
+    roomCode: snap.roomCode,
+    savedAt: snap.savedAt,
+    difficulty: snap.difficulty,
+    subMode: snap.subMode,
+    tierLabel: snap.tierLabel,
+    roundNumber: snap.roundNumber,
+    totalRounds: snap.totalRounds,
+    myScore: snap.myScore,
+  };
+}

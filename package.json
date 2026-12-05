@@ -1,0 +1,30 @@
+{
+  "name": "youxian-penghu-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "正宗湖南攸县碰胡商用手游全栈工程",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=@youxian/shared run build",
+    "build:server": "npm --workspace=@youxian/server run build",
+    "build:client": "npm --workspace=@youxian/client run build",
+    "build": "npm run build:shared && npm run build:server && npm run build:client",
+    "test:shared": "npm --workspace=@youxian/shared run test",
+    "test:server": "npm --workspace=@youxian/server run test",
+    "test": "npm run test:shared && npm run test:server",
+    "typecheck:shared": "npm --workspace=@youxian/shared run typecheck",
+    "typecheck:server": "npm --workspace=@youxian/server run typecheck",
+    "typecheck:client": "npm --workspace=@youxian/client run typecheck",
+    "typecheck": "npm run typecheck:shared && npm run typecheck:server && npm run typecheck:client",
+    "dev:server": "npm --workspace=@youxian/server run dev",
+    "dev:client": "npm --workspace=@youxian/client run dev"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

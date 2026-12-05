@@ -1,0 +1,220 @@
+import type {
+  Announcement,
+  ApiResponse,
+  AuthResponse,
+  BankruptcySubsidyStatus,
+  ClubInfo,
+  ClubTableSummary,
+  DailyCheckInStatus,
+  LeaderboardEntry,
+  MatchHistoryItem,
+  OrderRecord,
+  ReplayRecord,
+  ShopItem,
+  UserProfile,
+} from '@youxian/shared';
+
+import { getApiBaseUrl } from './serverConfig';
+
+const TOKEN_KEY = 'yxph_access_token_v1';
+const REFRESH_KEY = 'yxph_refresh_token_v1';
+
+export function getSavedToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getSavedRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveTokens(accessToken: string, refreshToken?: string) {
+  try {
+    localStorage.setItem(TOKEN_KEY, accessToken);
+    if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+  } catch {
+    // ignore
+  }
+}
+
+export function clearTokens() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getSavedToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...init,
+    headers,
+  });
+
+  const text = await res.text();
+  let json: ApiResponse<T> | Record<string, unknown>;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`服务响应异常 (${res.status})`);
+  }
+
+  if ('ok' in json) {
+    if (!json.ok) {
+      throw new Error((json as { message?: string }).message || '请求失败');
+    }
+    return (json as { data: T }).data;
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      String(
+        (json as { message?: string; error?: string }).message ||
+          (json as { error?: string }).error ||
+          `HTTP ${res.status}`,
+      ),
+    );
+  }
+
+  return json as unknown as T;
+}
+
+export const api = {
+  // ---- Auth & Compliance ----
+  guestLogin: (nickname?: string) =>
+    request<AuthResponse>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify(nickname ? { nickname } : {}),
+    }),
+
+  login: (username: string, password: string) =>
+    request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+
+  register: (username: string, password: string, nickname: string) =>
+    request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, nickname }),
+    }),
+
+  logout: () => {
+    const refreshToken = getSavedRefreshToken();
+    return request<{ loggedOut: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }).catch(() => ({ loggedOut: true }));
+  },
+
+  getProfile: async (): Promise<UserProfile> => {
+    const res = await request<{ user: UserProfile; compliance?: unknown }>('/api/me');
+    return res.user;
+  },
+
+  verifyRealName: async (realName: string, idCard: string): Promise<UserProfile> => {
+    await request('/api/compliance/real-name', {
+      method: 'POST',
+      body: JSON.stringify({ realName, idCard }),
+    });
+    return api.getProfile();
+  },
+
+  // ---- Shop & Economy ----
+  maxTestAssets: async (): Promise<UserProfile> => {
+    const res = await request<UserProfile | { user: UserProfile }>('/api/dev/max-assets', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return 'user' in res && res.user ? res.user : (res as UserProfile);
+  },
+
+  getShopItems: () => request<ShopItem[]>('/api/shop/products'),
+
+  createOrder: (itemId: string) =>
+    request<OrderRecord & { orderNo?: string }>('/api/shop/orders', {
+      method: 'POST',
+      body: JSON.stringify({ itemId, channel: 'sandbox' }),
+    }),
+
+  paySandboxOrder: (orderNo: string) =>
+    request<{ order: OrderRecord; deduplicated: boolean; gold: number; roomCards: number }>(
+      `/api/shop/orders/${encodeURIComponent(orderNo)}/sandbox-pay`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
+
+  // ---- Daily Check-in & Bankruptcy Subsidy ----
+  getCheckInStatus: () => request<DailyCheckInStatus>('/api/rewards/checkin'),
+
+  claimCheckIn: () =>
+    request<{
+      streakDays: number;
+      rewardGold: number;
+      rewardRoomCards: number;
+      gold: number;
+      roomCards: number;
+    }>('/api/rewards/checkin', { method: 'POST', body: JSON.stringify({}) }),
+
+  getSubsidyStatus: () => request<BankruptcySubsidyStatus>('/api/rewards/bankruptcy'),
+
+  claimSubsidy: () =>
+    request<{
+      grantGold?: number;
+      grantedGold?: number;
+      gold: number;
+      claimedToday?: number;
+      dailyLimit?: number;
+    }>('/api/rewards/bankruptcy/claim', { method: 'POST', body: JSON.stringify({}) }),
+
+  getAnnouncements: () => request<Announcement[]>('/api/announcements'),
+
+  getLeaderboard: (type: 'gold' | 'wins' | 'score' = 'gold') =>
+    request<LeaderboardEntry[]>(`/api/leaderboard?type=${type}`),
+
+  // ---- Clubs / Teahouse ----
+  getMyClubs: () => request<ClubInfo[]>('/api/clubs'),
+
+  createClub: (name: string) =>
+    request<ClubInfo>('/api/clubs', {
+      method: 'POST',
+      body: JSON.stringify({ name, notice: '欢迎各位亲友常来喝茶打牌！' }),
+    }),
+
+  joinClubByCode: async (clubCode: string): Promise<ClubInfo> => {
+    const found = await request<ClubInfo>(`/api/clubs/by-code/${encodeURIComponent(clubCode)}`);
+    await request(`/api/clubs/${encodeURIComponent(found.id)}/join`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return found;
+  },
+
+  getClubTables: (clubId: string) =>
+    request<ClubTableSummary[]>(`/api/clubs/${encodeURIComponent(clubId)}/tables`),
+
+  // ---- Match History & Replays ----
+  getMatchHistory: () => request<MatchHistoryItem[]>('/api/records'),
+
+  getReplay: (replayId: string) =>
+    request<ReplayRecord>(`/api/replays/${encodeURIComponent(replayId)}`),
+};

@@ -1,0 +1,1027 @@
+import React, { useState } from 'react';
+import { GOLD_TIER_CONFIGS, type GoldTier } from '@youxian/shared';
+import {
+  AI_DIFFICULTY_META,
+  type AiDifficultyVM,
+  type AppMode,
+  type OfflineSavedSummaryVM,
+  type UserProfileVM,
+} from '../types/viewModel';
+import { PlayerAvatar } from './Avatars';
+import { CurrencyPill } from './CurrencyUI';
+import { LobbyCardEmblem } from './GuofengArtwork';
+import { AmbientDust3D } from './AmbientDust3D';
+import {
+  FullscreenIcon,
+  HornIcon,
+  LobbyCardWatermark,
+  MusicIcon,
+  OnlineGlobeIcon,
+  RankIcon,
+  ReliefIcon,
+  ReplayIcon,
+  RulesIcon,
+  SettingsIcon,
+  ShopIcon,
+  SignInIcon,
+  SoundIcon,
+  SparkBoltIcon,
+  VoiceIcon,
+} from './GuofengIcons';
+import { AudioSettings, soundEngine } from '../utils/audio';
+import { useFullscreen, useViewport } from '../utils/fullscreen';
+
+interface LobbyScreenProps {
+  appMode: AppMode;
+  user: UserProfileVM;
+  audio: AudioSettings;
+  onlineConnected: boolean;
+  announcementText?: string;
+  savedOfflineMatch: OfflineSavedSummaryVM | null;
+  onSwitchMode: (target: AppMode) => void;
+  onUpdateAudio: (patch: Partial<AudioSettings>) => void;
+  onMaxTestAssets: () => void;
+  onQuickMatch: (tierId: GoldTier) => void;
+  onOpenCreateRoom: () => void;
+  onOpenJoinRoom: () => void;
+  onOpenTeahouse: () => void;
+  onStartOfflineQuickGold: (tier: GoldTier, difficulty: AiDifficultyVM) => void;
+  onOpenOfflineSetup: (subMode?: 'gold' | 'custom') => void;
+  onResumeOfflineMatch: () => void;
+  onDiscardSavedOfflineMatch: () => void;
+  onRequireOnline: (featureName: string) => void;
+  onOpenShop: () => void;
+  onOpenSignIn: () => void;
+  onOpenRelief: () => void;
+  onOpenHistory: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenRules: () => void;
+  onOpenSettings: () => void;
+  onOpenRealName: () => void;
+  onOpenProfile?: () => void;
+  hasAppUpdate?: boolean;
+}
+
+const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string }[] = (
+  ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const
+).map((key) => {
+  const cfg = GOLD_TIER_CONFIGS[key];
+  const minText = cfg.minGold >= 10000 ? `${cfg.minGold / 10000}万起` : `${cfg.minGold}起`;
+  return {
+    id: cfg.tier,
+    label: cfg.name,
+    base: `底分 ${cfg.baseScore}`,
+    req: minText,
+  };
+});
+
+/** Sculpted 3D Carved Wooden / Lacquer Game Plaque Button for Right Stack */
+const GamePlaqueEntry: React.FC<{
+  palette: 'jade' | 'bronze' | 'teal' | 'crimson';
+  emblem: 'lantern' | 'key' | 'teahouse' | 'fan';
+  watermark: 'lantern' | 'key' | 'teahouse' | 'fan';
+  title: string;
+  subtitle: string;
+  tag: React.ReactNode;
+  offsetPx?: number;
+  compact?: boolean;
+  narrow?: boolean;
+  onClick: () => void;
+}> = ({ palette, emblem, watermark, title, subtitle, tag, offsetPx = 0, compact = false, narrow = false, onClick }) => {
+  const styles = {
+    jade: {
+      bg: 'linear-gradient(150deg, rgba(18, 92, 66, 0.94) 0%, rgba(7, 42, 30, 0.97) 100%)',
+      border: 'rgba(110, 231, 183, 0.56)',
+      edge: '#042419',
+      subColor: '#b7ebd4',
+      tagColor: '#a7f3d0',
+    },
+    bronze: {
+      bg: 'linear-gradient(150deg, rgba(124, 78, 22, 0.94) 0%, rgba(56, 31, 9, 0.97) 100%)',
+      border: 'rgba(250, 210, 102, 0.6)',
+      edge: '#301905',
+      subColor: '#f3d7a3',
+      tagColor: '#fef08a',
+    },
+    teal: {
+      bg: 'linear-gradient(150deg, rgba(22, 70, 88, 0.94) 0%, rgba(10, 32, 46, 0.97) 100%)',
+      border: 'rgba(148, 214, 232, 0.54)',
+      edge: '#061a26',
+      subColor: '#bae6fd',
+      tagColor: '#e0f2fe',
+    },
+    crimson: {
+      bg: 'linear-gradient(150deg, rgba(132, 28, 34, 0.94) 0%, rgba(62, 12, 16, 0.97) 100%)',
+      border: 'rgba(248, 206, 98, 0.56)',
+      edge: '#33080b',
+      subColor: '#f5cfa8',
+      tagColor: '#fde68a',
+    },
+  }[palette];
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        soundEngine.playClick();
+        onClick();
+      }}
+      className="game-plaque-btn"
+      style={{
+        width: '100%',
+        transform: offsetPx ? `translateX(${offsetPx}px)` : undefined,
+        padding: narrow ? '7px 9px' : compact ? '7px 11px' : '10px 13px',
+        textAlign: 'left',
+        background: styles.bg,
+        border: `1.5px solid ${styles.border}`,
+        boxShadow: `0 4px 0 ${styles.edge}, 0 10px 22px rgba(0,0,0,0.54), inset 0 1px 0 rgba(255, 246, 208, 0.34)`,
+        display: 'flex',
+        alignItems: 'center',
+        gap: narrow ? 7 : compact ? 8 : 10,
+      }}
+    >
+      <LobbyCardWatermark kind={watermark} />
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          width: narrow ? 30 : compact ? 32 : 38,
+          height: narrow ? 30 : compact ? 32 : 38,
+          borderRadius: 10,
+          background: 'rgba(12, 6, 4, 0.42)',
+          border: '1px solid rgba(250, 212, 108, 0.36)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <LobbyCardEmblem kind={emblem} size={narrow ? 20 : compact ? 22 : 26} />
+      </div>
+      <div style={{ position: 'relative', zIndex: 1, flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 0 }}>
+          <span
+            style={{
+              fontFamily: 'var(--font-serif)',
+              fontSize: narrow ? 13.5 : compact ? 15 : 18,
+              fontWeight: 900,
+              color: '#fff8e1',
+              letterSpacing: narrow ? 0.2 : compact ? 0.6 : 1,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              minWidth: 0,
+            }}
+          >
+            {title}
+          </span>
+          <span
+            style={{
+              fontSize: compact ? 9 : 9.5,
+              fontWeight: 800,
+              color: styles.tagColor,
+              background: 'rgba(14, 6, 4, 0.52)',
+              border: '1px solid rgba(245, 203, 92, 0.34)',
+              padding: compact ? '1px 5px' : '1px 6px',
+              borderRadius: 999,
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              flexShrink: 0,
+            }}
+          >
+            {tag}
+          </span>
+        </div>
+        <div
+          style={{
+            fontSize: compact ? 9.5 : 10.5,
+            color: styles.subColor,
+            marginTop: 1,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {subtitle}
+        </div>
+      </div>
+    </button>
+  );
+};
+
+export const LobbyScreen: React.FC<LobbyScreenProps> = ({
+  appMode,
+  user,
+  audio,
+  onlineConnected,
+  announcementText,
+  savedOfflineMatch,
+  onSwitchMode,
+  onUpdateAudio,
+  onMaxTestAssets,
+  onQuickMatch,
+  onOpenCreateRoom,
+  onOpenJoinRoom,
+  onOpenTeahouse,
+  onStartOfflineQuickGold,
+  onOpenOfflineSetup,
+  onResumeOfflineMatch,
+  onDiscardSavedOfflineMatch,
+  onRequireOnline,
+  onOpenShop,
+  onOpenSignIn,
+  onOpenRelief,
+  onOpenHistory,
+  onOpenLeaderboard,
+  onOpenRules,
+  onOpenSettings,
+  onOpenRealName,
+  onOpenProfile,
+  hasAppUpdate = false,
+}) => {
+  const [tierIdx, setTierIdx] = useState(0);
+  const [offlineDiff, setOfflineDiff] = useState<AiDifficultyVM>('NORMAL');
+  const isOffline = appMode === 'offline';
+
+  const vp = useViewport();
+  const fs = useFullscreen();
+
+  const bgmActive = audio.bgmEnabled && !audio.muted;
+  const sfxActive = audio.sfxEnabled && !audio.muted;
+  const voiceActive = audio.voiceEnabled && !audio.muted;
+  const compact = vp.isUltraShort || vp.isShortLandscape;
+  const narrowLandscape = !vp.isNarrowPortrait && vp.width <= 720;
+
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        padding:
+          'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(6px, var(--safe-bottom)) max(12px, var(--safe-left))',
+        overflow: 'hidden',
+        position: 'relative',
+        backgroundColor: '#160906',
+        /* Full-bleed luxury mahogany teahouse artwork — keep center moon-gate & mountains luminous! */
+        backgroundImage: `linear-gradient(180deg, rgba(16, 7, 4, 0.5) 0%, rgba(16, 7, 4, 0.06) 24%, rgba(16, 7, 4, 0.08) 76%, rgba(12, 5, 3, 0.62) 100%), url(./art/lobby_bg.webp)`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center center',
+      }}
+    >
+      <AmbientDust3D />
+      {/* ===== Floating Native Game Top HUD (NO full-width web navbar!) ===== */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 6,
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexShrink: 0,
+          flexWrap: vp.isNarrowPortrait ? 'wrap' : 'nowrap',
+        }}
+      >
+        {/* Top-Left Floating Sculpted Player Nameplate + Hand-Painted Portrait */}
+        <div
+          className="game-hud-plaque"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: compact ? '3px 10px 3px 4px' : '4px 12px 4px 5px',
+            borderRadius: 999,
+            minWidth: 0,
+          }}
+        >
+          <button
+            type="button"
+            title="打开玩家档案与立绘皮肤中心"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenProfile?.();
+            }}
+            style={{ padding: 0, borderRadius: '50%', flexShrink: 0 }}
+          >
+            <PlayerAvatar seed={user.avatar || user.id} name={user.nickname} size={compact ? 34 : 40} />
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span
+                style={{
+                  fontSize: compact ? 12.5 : 13.5,
+                  fontWeight: 900,
+                  color: '#fff8e1',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: vp.isNarrowPortrait ? 90 : 122,
+                }}
+              >
+                {user.nickname}
+              </span>
+              {!isOffline &&
+                (user.realNameVerified ? (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      background: 'rgba(21,128,61,0.52)',
+                      border: '1px solid #4ade80',
+                      color: '#bbf7d0',
+                      padding: '0 5px',
+                      borderRadius: 999,
+                    }}
+                  >
+                    已实名
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenRealName();
+                    }}
+                    style={{
+                      fontSize: 9,
+                      background: 'rgba(185,28,28,0.68)',
+                      border: '1px solid #fca5a5',
+                      color: '#fee2e2',
+                      padding: '1px 5px',
+                      borderRadius: 999,
+                    }}
+                  >
+                    未实名
+                  </button>
+                ))}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, marginTop: 1 }}>
+              <span
+                style={{
+                  color: isOffline ? '#6ee7b7' : onlineConnected ? '#4ade80' : '#fbbf24',
+                  fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isOffline ? '● 单机' : onlineConnected ? '● 联机' : '● 重连'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onSwitchMode(isOffline ? 'online' : 'offline');
+                }}
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: 800,
+                  padding: '1px 7px',
+                  borderRadius: 999,
+                  border: isOffline ? '1px solid #fde047' : '1px solid #6ee7b7',
+                  background: isOffline ? 'rgba(180,115,22,0.5)' : 'rgba(16,104,68,0.56)',
+                  color: isOffline ? '#fef08a' : '#d1fae5',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isOffline ? '⇄ 切联机' : '⇄ 切单机'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Top-Right Floating Currency Pills + Game Action Orbs */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: vp.isNarrowPortrait ? 4 : 6, flexShrink: 0 }}>
+          <CurrencyPill
+            kind="gold"
+            amount={user.coins}
+            compact={compact || vp.isNarrowPortrait}
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenShop();
+            }}
+          />
+          <CurrencyPill
+            kind="yuanbao"
+            amount={user.roomCards}
+            compact={compact || vp.isNarrowPortrait}
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenShop();
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onMaxTestAssets();
+            }}
+            title="测试尊享版：一键补满 9.99亿金币 + 999.9万元宝"
+            className="btn-gold"
+            style={{
+              height: 28,
+              padding: compact || vp.isNarrowPortrait ? '0 7px' : '0 10px',
+              fontSize: 10.5,
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+            }}
+          >
+            <SparkBoltIcon size={12} />
+            拉满
+          </button>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+              }}
+              aria-label="音乐开关"
+              title={bgmActive ? '关闭背景音乐' : '开启国风背景音乐'}
+              className="game-orb-btn"
+              style={{ width: 29, height: 29, opacity: bgmActive ? 1 : 0.48 }}
+            >
+              <MusicIcon size={14} muted={!bgmActive} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
+                if (!audio.sfxEnabled) soundEngine.playClick();
+              }}
+              aria-label="音效开关"
+              title={sfxActive ? '关闭牌桌音效' : '开启牌桌音效'}
+              className="game-orb-btn"
+              style={{ width: 29, height: 29, opacity: sfxActive ? 1 : 0.48 }}
+            >
+              <SoundIcon size={14} muted={!sfxActive} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
+              }}
+              aria-label="语音开关"
+              title={voiceActive ? '关闭出牌语音' : '开启出牌语音'}
+              className="game-orb-btn"
+              style={{ width: 29, height: 29, opacity: voiceActive ? 1 : 0.48 }}
+            >
+              <VoiceIcon size={14} muted={!voiceActive} />
+            </button>
+            {fs.supported && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  fs.toggleFullscreen();
+                }}
+                aria-label="全屏开关"
+                title={fs.isFullscreen ? '退出全屏' : '进入横屏全屏'}
+                className="game-orb-btn"
+                style={{ width: 29, height: 29 }}
+              >
+                <FullscreenIcon size={13} active={fs.isFullscreen} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSettings();
+              }}
+              aria-label="设置"
+              className="game-orb-btn"
+              style={{ position: 'relative', width: 29, height: 29 }}
+            >
+              <SettingsIcon size={14} />
+              {hasAppUpdate && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: -1,
+                    right: -1,
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: '#ef4444',
+                    border: '1px solid #fef08a',
+                  }}
+                />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ===== Ultra-Slim Translucent Floating Announcement Ticker (smooth horizontal fade mask!) ===== */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 5,
+          alignSelf: 'center',
+          width: 'min(540px, 88vw)',
+          marginTop: 2,
+          height: 20,
+          background: 'rgba(14, 7, 4, 0.54)',
+          backdropFilter: 'blur(3px)',
+          border: '1px solid rgba(242, 196, 86, 0.3)',
+          borderRadius: 999,
+          display: 'flex',
+          alignItems: 'center',
+          padding: '0 10px',
+          gap: 6,
+          overflow: 'hidden',
+          flexShrink: 0,
+        }}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+          <HornIcon size={13} />
+        </span>
+        <div
+          style={{
+            flex: 1,
+            overflow: 'hidden',
+            fontSize: 10.5,
+            color: '#f8e6be',
+            maskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
+          }}
+        >
+          <div className="marquee-track">
+            {isOffline
+              ? '【单机茶楼】100% 离线畅玩正宗攸县碰胡 · 真人报牌语音 · 国风古筝民乐 · 三档智能 AI · 每步自动存档续玩！'
+              : announcementText ||
+                '欢迎来到《湘韵·攸县碰胡》！正宗湖南攸县四人碰胡子，扫穿提跑五福连中翻醒计分，文明娱乐，严禁赌博！'}
+          </div>
+        </div>
+      </div>
+
+      {/* ===== Scenic Open-Center Game Lobby Arena (Left Hero Plaque · Open Moon-Gate · Right 3D Plaques) ===== */}
+      <main
+        style={{
+          position: 'relative',
+          zIndex: 5,
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: vp.isNarrowPortrait ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: vp.isNarrowPortrait ? 'flex-start' : 'space-between',
+          gap: vp.isNarrowPortrait ? 10 : 12,
+          padding: vp.isNarrowPortrait ? '6px 0' : '4px 4px',
+          overflowY: vp.isNarrowPortrait ? 'auto' : 'visible',
+        }}
+      >
+        {/* LEFT: Floating Sculpted 3D Quick-Start Main Plaque */}
+        <div
+          className="game-plaque-btn"
+          style={{
+            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(218px, 33vw, 250px)' : 'clamp(236px, 31.5vw, 310px)',
+            padding: compact ? '9px 11px' : '12px 14px',
+            background: isOffline
+              ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.94) 0%, rgba(8, 52, 35, 0.97) 62%, rgba(4, 28, 19, 0.99) 100%)'
+              : 'linear-gradient(155deg, rgba(154, 24, 28, 0.94) 0%, rgba(88, 13, 16, 0.97) 62%, rgba(46, 6, 8, 0.99) 100%)',
+            border: isOffline
+              ? '1.5px solid rgba(110, 231, 183, 0.72)'
+              : '1.5px solid rgba(250, 212, 108, 0.76)',
+            boxShadow: isOffline
+              ? '0 5px 0 #032116, 0 14px 30px rgba(0,0,0,0.6), inset 0 1px 0 rgba(209,250,229,0.4)'
+              : '0 5px 0 #2d0506, 0 14px 30px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,240,185,0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: compact ? 6 : 8,
+            flexShrink: 0,
+          }}
+        >
+          <LobbyCardWatermark kind="ingot" />
+          <div style={{ position: 'relative', zIndex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span
+                style={{
+                  background: isOffline
+                    ? 'linear-gradient(180deg, rgba(247, 217, 126, 0.22), rgba(180, 122, 24, 0.34))'
+                    : 'linear-gradient(180deg, #fae298, #c88e22)',
+                  color: isOffline ? '#fef08a' : '#3b1106',
+                  border: isOffline ? '1px solid rgba(245, 203, 92, 0.62)' : '1px solid rgba(255, 244, 196, 0.6)',
+                  fontSize: 9.5,
+                  fontWeight: 900,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  boxShadow: 'inset 0 1px 0 rgba(255, 248, 214, 0.25)',
+                }}
+              >
+                {isOffline ? '零流量离线 · 自动存档' : '极速匹配 · AI智能补位'}
+              </span>
+              <LobbyCardEmblem kind="ingot" size={compact ? 22 : 26} />
+            </div>
+            <h2
+              className="gold-text"
+              style={{
+                margin: '4px 0 1px',
+                fontFamily: 'var(--font-serif)',
+                fontSize: compact ? 20 : 'clamp(22px, 2.6vw, 27px)',
+                fontWeight: 900,
+                letterSpacing: 1.8,
+              }}
+            >
+              {isOffline ? '单机金币场' : '金币场快速开局'}
+            </h2>
+            <div style={{ fontSize: 10, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
+              {isOffline ? '独立本地结算 · 三档AI随心开打' : '正宗翻醒连中 · 3秒入座爽快碰胡'}
+            </div>
+          </div>
+
+          {isOffline && (
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 1,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 4,
+                padding: 3,
+                borderRadius: 10,
+                background: 'rgba(4, 16, 11, 0.56)',
+                boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.14)',
+              }}
+            >
+              {(['EASY', 'NORMAL', 'HARD'] as const).map((d) => {
+                const m = AI_DIFFICULTY_META[d];
+                const active = offlineDiff === d;
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setOfflineDiff(d);
+                    }}
+                    style={{
+                      padding: '3px 2px',
+                      borderRadius: 7,
+                      fontSize: 10,
+                      fontWeight: 800,
+                      border: active ? '1px solid #fde047' : '1px solid transparent',
+                      background: active
+                        ? 'linear-gradient(180deg, rgba(245, 203, 92, 0.36), rgba(154, 96, 12, 0.48))'
+                        : 'transparent',
+                      boxShadow: active
+                        ? '0 2px 0 rgba(48, 22, 4, 0.85), inset 0 1px 0 rgba(255, 248, 210, 0.45)'
+                        : 'none',
+                      color: active ? '#fff8d6' : '#b7d4c6',
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: 4,
+              padding: 3,
+              borderRadius: 10,
+              background: isOffline ? 'rgba(4, 16, 11, 0.56)' : 'rgba(26, 5, 6, 0.56)',
+              boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.14)',
+            }}
+          >
+            {GOLD_TIERS.map((t, idx) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setTierIdx(idx);
+                }}
+                style={{
+                  padding: compact ? '3px 2px' : '4px 3px',
+                  borderRadius: 7,
+                  textAlign: 'center',
+                  border: tierIdx === idx ? '1px solid #fde047' : '1px solid transparent',
+                  background:
+                    tierIdx === idx
+                      ? 'linear-gradient(180deg, rgba(248, 212, 104, 0.36), rgba(164, 102, 14, 0.48))'
+                      : 'transparent',
+                  boxShadow:
+                    tierIdx === idx
+                      ? '0 2px 0 rgba(48, 22, 4, 0.85), inset 0 1px 0 rgba(255, 248, 210, 0.48)'
+                      : 'none',
+                }}
+              >
+                <div style={{ fontSize: 10.5, fontWeight: 800, color: tierIdx === idx ? '#fffbe6' : '#e5d4b0' }}>
+                  {t.label}
+                </div>
+                <div style={{ fontSize: 9.5, color: tierIdx === idx ? '#fde047' : '#c9aa66' }}>{t.base}</div>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              if (isOffline) {
+                onStartOfflineQuickGold(GOLD_TIERS[tierIdx].id, offlineDiff);
+              } else {
+                onQuickMatch(GOLD_TIERS[tierIdx].id);
+              }
+            }}
+            className="btn-gold animate-pulse-gold"
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              width: '100%',
+              height: compact ? 36 : 42,
+              fontFamily: 'var(--font-serif)',
+              fontSize: compact ? 15 : 17,
+              fontWeight: 900,
+              letterSpacing: 2.5,
+              boxShadow: '0 4px 0 #784708, 0 8px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.8)',
+            }}
+          >
+            {isOffline ? '立即开始单机局' : '立即开局'}
+          </button>
+        </div>
+
+        {/* CENTER: Deliberately Open Scenic Moon-Gate View (optional floating resume scroll at bottom!) */}
+        {!vp.isNarrowPortrait && (
+          <div
+            style={{
+              flex: 1,
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              paddingBottom: 4,
+              pointerEvents: 'none',
+            }}
+          >
+            {isOffline && savedOfflineMatch && (
+              <div
+                className="game-hud-plaque animate-pop"
+                style={{
+                  pointerEvents: 'auto',
+                  padding: '6px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  borderRadius: 999,
+                  borderColor: '#fde047',
+                }}
+              >
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fef08a', whiteSpace: 'nowrap' }}>
+                  存档第{savedOfflineMatch.roundNumber}/{savedOfflineMatch.totalRounds}局
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onResumeOfflineMatch();
+                  }}
+                  className="btn-gold"
+                  style={{ padding: '3px 11px', fontSize: 11 }}
+                >
+                  继续对局
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onDiscardSavedOfflineMatch();
+                  }}
+                  style={{ fontSize: 10.5, color: '#fca5a5', fontWeight: 700 }}
+                >
+                  放弃
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Narrow Portrait Resume Strip */}
+        {vp.isNarrowPortrait && isOffline && savedOfflineMatch && (
+          <div
+            className="game-hud-plaque"
+            style={{
+              width: '100%',
+              padding: '7px 11px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 11, color: '#fef08a', fontWeight: 800 }}>
+              单机存档 · 第{savedOfflineMatch.roundNumber}/{savedOfflineMatch.totalRounds}局
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onResumeOfflineMatch();
+                }}
+                className="btn-gold"
+                style={{ padding: '4px 12px', fontSize: 11 }}
+              >
+                继续对局
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onDiscardSavedOfflineMatch();
+                }}
+                className="btn-wood"
+                style={{ padding: '4px 8px', fontSize: 10.5, color: '#fca5a5' }}
+              >
+                放弃
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* RIGHT: 3 Staggered Floating 3D Carved Game Plaques */}
+        <div
+          style={{
+            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(234px, 36vw, 260px)' : 'clamp(228px, 30vw, 278px)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: compact ? 8 : 11,
+            flexShrink: 0,
+          }}
+        >
+          {isOffline ? (
+            <>
+              <GamePlaqueEntry
+                palette="bronze"
+                emblem="fan"
+                watermark="fan"
+                title="单机自定义约局"
+                subtitle="任选难度·中庄连中·翻醒封顶"
+                tag={compact ? '4-16局' : '4/8/16局'}
+                offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -8}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={() => onOpenOfflineSetup('custom')}
+              />
+              <GamePlaqueEntry
+                palette="crimson"
+                emblem="key"
+                watermark="key"
+                title="加入好友房间"
+                subtitle="切入联机输入 6 位房号秒入座"
+                tag={
+                  <>
+                    <OnlineGlobeIcon size={10} /> 需联机
+                  </>
+                }
+                offsetPx={0}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={() => onRequireOnline('好友房号加入')}
+              />
+              <GamePlaqueEntry
+                palette="teal"
+                emblem="teahouse"
+                watermark="teahouse"
+                title="亲友圈 · 茶楼"
+                subtitle="切入联机进入熟人茶社战绩馆"
+                tag={
+                  <>
+                    <OnlineGlobeIcon size={10} /> 需联机
+                  </>
+                }
+                offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -6}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={() => onRequireOnline('亲友圈·茶楼')}
+              />
+            </>
+          ) : (
+            <>
+              <GamePlaqueEntry
+                palette="jade"
+                emblem="lantern"
+                watermark="lantern"
+                title="好友创建房间"
+                subtitle="自定义连中·翻醒·封顶约局"
+                tag={compact ? '4-16局' : '4/8/16局'}
+                offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -8}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={onOpenCreateRoom}
+              />
+              <GamePlaqueEntry
+                palette="bronze"
+                emblem="key"
+                watermark="key"
+                title="加入房间"
+                subtitle="输入亲友 6 位房号秒速入座"
+                tag="6位房号"
+                offsetPx={0}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={onOpenJoinRoom}
+              />
+              <GamePlaqueEntry
+                palette="teal"
+                emblem="teahouse"
+                watermark="teahouse"
+                title="亲友圈 · 茶楼"
+                subtitle="建馆约战·自动记分回放"
+                tag="熟人茶社"
+                offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -6}
+                compact={compact}
+                narrow={narrowLandscape}
+                onClick={onOpenTeahouse}
+              />
+            </>
+          )}
+        </div>
+      </main>
+
+      {/* ===== Centered Floating Carved Mahogany Bottom Dock (Teahouse Floor Peeks on Both Sides!) ===== */}
+      <footer
+        style={{
+          position: 'relative',
+          zIndex: 6,
+          alignSelf: 'center',
+          width: vp.isNarrowPortrait ? '100%' : 'fit-content',
+          maxWidth: '100%',
+          marginTop: 4,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          gap: vp.isNarrowPortrait ? 2 : compact ? 6 : 12,
+          background: 'linear-gradient(180deg, rgba(64, 27, 13, 0.94) 0%, rgba(24, 10, 5, 0.97) 100%)',
+          border: '1.5px solid rgba(242, 196, 86, 0.56)',
+          borderRadius: 18,
+          padding: compact ? '3px 10px' : '5px 16px',
+          boxShadow: '0 4px 0 #160703, 0 8px 24px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,240,185,0.28)',
+          flexShrink: 0,
+        }}
+      >
+        {[
+          { key: 'shop', icon: <ShopIcon size={compact ? 18 : 21} />, label: isOffline ? '商行' : '商城', action: onOpenShop },
+          { key: 'signin', icon: <SignInIcon size={compact ? 18 : 21} />, label: '签到', action: onOpenSignIn },
+          { key: 'relief', icon: <ReliefIcon size={compact ? 18 : 21} />, label: '补助', action: onOpenRelief },
+          { key: 'replay', icon: <ReplayIcon size={compact ? 18 : 21} />, label: '回放', action: onOpenHistory },
+          {
+            key: 'rank',
+            icon: <RankIcon size={compact ? 18 : 21} />,
+            label: isOffline ? '榜单' : '排行',
+            onlineTag: isOffline,
+            action: () => (isOffline ? onRequireOnline('全服排行榜') : onOpenLeaderboard()),
+          },
+          { key: 'rules', icon: <RulesIcon size={compact ? 18 : 21} />, label: '规则', action: onOpenRules },
+          { key: 'settings', icon: <SettingsIcon size={compact ? 17 : 20} />, label: '设置', action: onOpenSettings },
+        ].map((nav) => (
+          <button
+            key={nav.key}
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              nav.action();
+            }}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 1,
+              minWidth: vp.isNarrowPortrait ? 40 : compact ? 48 : 56,
+              padding: compact ? '2px 4px' : '3px 6px',
+              borderRadius: 10,
+              color: '#fff1cc',
+              fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
+              fontWeight: 800,
+              textShadow: '0 1px 2px rgba(0,0,0,0.85)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: compact ? 19 : 22 }}>
+              {nav.icon}
+            </span>
+            <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              {nav.label}
+              {'onlineTag' in nav && nav.onlineTag && <OnlineGlobeIcon size={9} />}
+            </span>
+          </button>
+        ))}
+      </footer>
+    </div>
+  );
+};

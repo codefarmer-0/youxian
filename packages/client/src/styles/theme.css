@@ -1,0 +1,1086 @@
+/* 湘韵·攸县碰胡 — 商用精品国风红木翡翠主题样式表 (v2 视觉升级版) */
+
+:root {
+  --wood-dark: #180905;
+  --wood-mid: #3a170c;
+  --wood-light: #622b16;
+  --wood-border: #874021;
+  --felt-center: #196d49;
+  --felt-mid: #0c482f;
+  --felt-edge: #052216;
+  --gold-bright: #fff4c4;
+  --gold-main: #e9b949;
+  --gold-deep: #9c6a15;
+  --red-cinnabar: #c91f1f;
+  --red-lacquer: #8c1111;
+  --jade-bright: #34d399;
+  --ivory: #fdf7ea;
+  --ink: #1a1614;
+  --glass-dark: rgba(16, 9, 6, 0.8);
+  --glass-panel: rgba(30, 13, 8, 0.94);
+  --font-serif: "STKaiti", "KaiTi", "Kaiti SC", "FangSong", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--wood-dark);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  background: none;
+  color: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+input,
+select {
+  font-family: inherit;
+  outline: none;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(233, 185, 73, 0.5);
+  border-radius: 4px;
+}
+
+/* ===== Luxury Xiang Tabletop & Lobby Backdrops ===== */
+
+.xiang-felt-bg {
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(34, 140, 94, 0.94) 0%, rgba(13, 76, 50, 0.97) 52%, rgba(4, 26, 17, 1) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.03) 0px,
+      rgba(0, 0, 0, 0.03) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  position: relative;
+}
+
+/* Carved Rosewood Outer Rail + Gilded Brass Trim + Deep Inner Frame Shadow */
+.xiang-felt-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 5px #3d180c,
+    inset 0 0 0 7px rgba(242, 198, 94, 0.56),
+    inset 0 0 0 10px rgba(34, 12, 6, 0.92),
+    inset 0 0 90px rgba(0, 0, 0, 0.72);
+  z-index: 1;
+}
+
+/* Theme Variant 2: 紫檀暖玉棕 (Mahogany Amber Velvet) */
+[data-table-theme="mahogany"] .xiang-felt-bg {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(128, 60, 28, 0.96) 0%, rgba(74, 31, 14, 0.98) 54%, rgba(30, 11, 5, 1) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 224, 140, 0.018) 0px,
+      rgba(255, 224, 140, 0.018) 2px,
+      transparent 2px,
+      transparent 6px
+    );
+}
+
+/* Theme Variant 3: 青花墨韵蓝 (Ming Indigo Porcelain Velvet) */
+[data-table-theme="porcelain"] .xiang-felt-bg {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(28, 86, 146, 0.96) 0%, rgba(14, 48, 92, 0.98) 54%, rgba(6, 20, 44, 1) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(191, 219, 254, 0.018) 0px,
+      rgba(191, 219, 254, 0.018) 2px,
+      transparent 2px,
+      transparent 6px
+    );
+}
+[data-table-theme="porcelain"] .xiang-felt-bg::before {
+  box-shadow:
+    inset 0 0 0 6px #172554,
+    inset 0 0 0 8px rgba(219, 234, 254, 0.48),
+    inset 0 0 0 11px rgba(15, 23, 42, 0.85),
+    inset 0 0 75px rgba(0, 0, 0, 0.7);
+}
+
+/* Same-Tile Highlight Ring when selecting a hand tile */
+.same-tile-match {
+  outline: 2px solid #fde047;
+  outline-offset: 1px;
+  border-radius: 5px;
+  box-shadow: 0 0 10px rgba(253, 224, 71, 0.95);
+}
+
+/* Golden Hu Confetti Micro-Particles */
+@keyframes confettiFall {
+  0% {
+    opacity: 1;
+    transform: translateY(-10px) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(110px) rotate(420deg) scale(0.5);
+  }
+}
+
+.hu-confetti-piece {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: confettiFall 1.35s ease-out forwards;
+}
+
+/* Bouncy Emoji Sticker Pop */
+@keyframes emojiBounce {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.35) translateY(12px);
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.24) translateY(-6px);
+  }
+  45% {
+    transform: translateX(-50%) scale(0.95) translateY(0);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.04) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.85) translateY(-18px);
+  }
+}
+
+.emoji-sticker-pop {
+  animation: emojiBounce 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Voice Recording Soundwave Bars */
+@keyframes wavePulse {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-wave-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #fde047;
+  animation: wavePulse 0.65s ease-in-out infinite;
+}
+
+/* Parabolic Flying Prop Animation */
+@keyframes propFly {
+  0% {
+    opacity: 0.95;
+    transform: translate(var(--prop-from-x), var(--prop-from-y)) scale(0.7) rotate(-25deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(var(--prop-mid-x), var(--prop-mid-y)) scale(1.25) rotate(12deg);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(var(--prop-to-x), var(--prop-to-y)) scale(1.5) rotate(360deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--prop-to-x), var(--prop-to-y)) scale(2.1) rotate(390deg);
+  }
+}
+
+.flying-prop-item {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 95;
+  pointer-events: none;
+  font-size: 32px;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.65));
+  animation: propFly 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.xiang-lobby-bg {
+  background:
+    radial-gradient(circle at 20% 18%, rgba(202, 126, 36, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 84% 80%, rgba(16, 118, 78, 0.3) 0%, transparent 52%),
+    linear-gradient(148deg, #190906 0%, #2e110a 44%, #102a1f 100%);
+  position: relative;
+}
+
+.gold-text {
+  background: linear-gradient(180deg, #fffbe0 0%, #f8d468 48%, #c78818 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+}
+
+/* ===== Commercial Metallic & Lacquer Buttons ===== */
+
+.btn-gold {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffefa8 0%, #ebb43a 52%, #b2720f 100%);
+  color: #2b1004;
+  font-weight: 800;
+  border: 1.5px solid #fff5cb;
+  border-radius: 999px;
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 3px rgba(133, 77, 14, 0.45);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.btn-gold:active:not(:disabled) {
+  transform: scale(0.95);
+  filter: brightness(0.95);
+}
+
+.btn-red {
+  background: linear-gradient(180deg, #f44336 0%, #c61818 54%, #7b0c0c 100%);
+  color: #fff9ea;
+  font-weight: 800;
+  border: 1.5px solid #fae08c;
+  border-radius: 999px;
+  box-shadow:
+    0 5px 16px rgba(155, 16, 16, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 4px rgba(69, 10, 10, 0.6);
+  transition: transform 0.12s ease;
+}
+.btn-red:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.btn-jade {
+  background: linear-gradient(180deg, #34d399 0%, #15803d 55%, #094a24 100%);
+  color: #fffef5;
+  font-weight: 800;
+  border: 1.5px solid #bbf7d0;
+  border-radius: 999px;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transition: transform 0.12s ease;
+}
+.btn-jade:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.btn-wood {
+  background: linear-gradient(180deg, #5e2c19 0%, #3b180d 55%, #230c05 100%);
+  color: #fae8be;
+  font-weight: 700;
+  border: 1px solid rgba(236, 190, 82, 0.58);
+  border-radius: 10px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 232, 170, 0.18);
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+.btn-wood:hover:not(:disabled) {
+  border-color: rgba(255, 236, 170, 0.92);
+}
+.btn-wood:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+/* Luxury Lacquer & Mahogany Panel */
+.wood-panel {
+  background:
+    radial-gradient(ellipse at top, rgba(114, 46, 22, 0.34), transparent 55%),
+    linear-gradient(180deg, rgba(58, 24, 13, 0.97) 0%, rgba(26, 10, 6, 0.98) 100%);
+  border: 1.5px solid rgba(238, 192, 82, 0.66);
+  border-radius: 16px;
+  box-shadow:
+    0 20px 52px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 238, 182, 0.34),
+    inset 0 0 0 3px rgba(24, 9, 5, 0.45);
+}
+
+.lobby-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, filter 0.15s ease;
+}
+.lobby-card:hover {
+  filter: brightness(1.06);
+}
+.lobby-card:active {
+  transform: translateY(3px) scale(0.988);
+}
+
+/* ===== Native Mobile Game 3D Tactile Plaques, Orbs & Seals ===== */
+
+@keyframes sheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  35%,
+  100% {
+    transform: translateX(260%) skewX(-24deg);
+  }
+}
+
+.game-plaque-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 15px;
+  transform: perspective(800px) translateZ(0);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+}
+.game-plaque-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 210, 0.18), transparent);
+  transform: translateX(-140%) skewX(-24deg);
+  animation: sheenSweep 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.game-plaque-btn:hover {
+  filter: brightness(1.07);
+  transform: perspective(800px) rotateX(2.5deg) translateY(-1px);
+}
+.game-plaque-btn:active {
+  transform: perspective(800px) rotateX(-2.5deg) translateY(3px) scale(0.985);
+}
+
+.game-orb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 24%, #6e351e 0%, #3d180c 58%, #1e0a04 100%);
+  border: 1.5px solid rgba(245, 203, 92, 0.72);
+  color: #fef08a;
+  box-shadow:
+    0 3px 0 rgba(20, 7, 3, 0.92),
+    0 6px 14px rgba(0, 0, 0, 0.52),
+    inset 0 1px 1px rgba(255, 244, 196, 0.38);
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+.game-orb-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: #fef08a;
+}
+.game-orb-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.94);
+  box-shadow:
+    0 1px 0 rgba(20, 7, 3, 0.92),
+    0 3px 8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 1px rgba(255, 244, 196, 0.3);
+}
+
+.game-hud-plaque {
+  background: linear-gradient(180deg, rgba(64, 26, 13, 0.92) 0%, rgba(28, 11, 6, 0.94) 100%);
+  border: 1.5px solid rgba(242, 196, 86, 0.62);
+  border-radius: 14px;
+  box-shadow:
+    0 4px 0 rgba(18, 6, 3, 0.75),
+    0 8px 20px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 240, 185, 0.32);
+}
+
+.game-seal-3d {
+  position: relative;
+  border-radius: 50%;
+  font-family: var(--font-serif);
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.1s ease;
+}
+.game-seal-3d::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 248, 212, 0.48);
+  pointer-events: none;
+}
+.game-seal-3d:active:not(:disabled) {
+  transform: translateY(3px) scale(0.94);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(6, 4, 3, 0.76);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  animation: fadeIn 0.18s ease-out;
+}
+
+/* ===== Keyframe Animations ===== */
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes stampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.6) rotate(-18deg);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(0.9) rotate(4deg);
+  }
+  66% {
+    transform: scale(1.07) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes stampWave {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.95);
+  }
+}
+
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(8%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes pulseGold {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(248, 212, 104, 0.62), 0 5px 16px rgba(0, 0, 0, 0.52);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(248, 212, 104, 0), 0 6px 22px rgba(248, 212, 104, 0.5);
+  }
+}
+
+@keyframes spotlightDeal {
+  0% {
+    opacity: 0;
+    transform: scale(1.38) translateY(-14px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes haloSpin {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.94);
+    opacity: 0.65;
+  }
+}
+
+.animate-pop {
+  animation: popIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-stamp {
+  animation: stampSlam 0.44s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.stamp-shockwave {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.65);
+  animation: stampWave 0.65s ease-out forwards;
+  pointer-events: none;
+}
+
+.animate-spotlight {
+  animation: spotlightDeal 0.22s ease-out;
+}
+
+.animate-pulse-gold {
+  animation: pulseGold 1.6s infinite;
+}
+
+.spotlight-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 10px;
+  background: radial-gradient(circle, rgba(253, 224, 71, 0.34) 0%, rgba(52, 211, 153, 0.14) 55%, transparent 75%);
+  animation: haloSpin 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.marquee-track {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marqueeScroll 24s linear infinite;
+}
+
+/* ===== Zipai Tile Interactions ===== */
+
+.zipai-tile-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+  will-change: transform;
+}
+
+.zipai-tile-wrap.interactive {
+  cursor: pointer;
+}
+
+.zipai-tile-wrap.interactive:hover {
+  transform: translate3d(0, -3px, 6px);
+}
+
+.zipai-tile-wrap.selected {
+  transform: translate3d(0, -6px, 16px) rotateX(-6deg) scale3d(1.03, 1.03, 1) !important;
+  filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.62)) drop-shadow(0 0 8px rgba(254, 240, 138, 0.96));
+  z-index: 30 !important;
+}
+
+.zipai-tile-wrap.highlighted {
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 9px rgba(255, 216, 82, 0.92));
+}
+
+.zipai-tile-wrap.dimmed {
+  filter: brightness(0.76) saturate(0.8);
+}
+
+/* =========================================================================
+ * 3D Depth & Core GPU-Composited 3D Game Animations (60fps Android WebView)
+ * ========================================================================= */
+
+/* Diagonal Jade-Gold Specular Gloss Sweep on Selected / Highlighted / Hu Tiles */
+@keyframes tileGlossMove {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  45%,
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.tile-gloss-sweep {
+  position: absolute;
+  inset: 1px;
+  border-radius: 5px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 6;
+}
+.tile-gloss-sweep::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  left: 0;
+  width: 48%;
+  height: 120%;
+  background: linear-gradient(90deg, transparent, rgba(255, 253, 232, 0.52), transparent);
+  animation: tileGlossMove 2.8s ease-in-out infinite;
+}
+
+/* Deck Stack Top Tile Gentle 3D Levitation */
+@keyframes deckFloat3d {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 6px);
+  }
+}
+
+.deck-top-float-3d {
+  animation: deckFloat3d 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 1. One-Click Sort 3D Wave Flip (rotateY 360deg with staggered wave lift & bounce) */
+@keyframes tileSortWave3d {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+  }
+  35% {
+    transform: translate3d(0, -14px, 28px) rotateY(168deg) rotateX(10deg) scale3d(1.05, 1.05, 1);
+  }
+  75% {
+    transform: translate3d(0, 3px, 4px) rotateY(368deg) rotateX(-3deg) scale3d(0.99, 0.99, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(360deg);
+  }
+}
+
+.tile-sort-wave-3d {
+  animation: tileSortWave3d 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* 2. Opening Deal 3D Fanned Drop-In Wave */
+@keyframes tileDealWave3d {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -32px, 40px) rotateX(36deg) rotateY(-65deg) scale3d(0.86, 0.86, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, 3px, 4px) rotateX(-4deg) rotateY(6deg) scale3d(1.02, 1.02, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1);
+  }
+}
+
+.tile-deal-wave-3d {
+  animation: tileDealWave3d 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* 3. Manual Drag / Quick-Sort 3D Spring Snap-Down */
+@keyframes tileDropSpring3d {
+  0% {
+    transform: translate3d(0, -18px, 32px) rotateX(18deg) scale3d(1.08, 1.08, 1);
+  }
+  65% {
+    transform: translate3d(0, 3px, 0) rotateX(-4deg) scale3d(0.97, 0.97, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale3d(1, 1, 1);
+  }
+}
+
+.tile-drop-spring-3d {
+  animation: tileDropSpring3d 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+/* 4. Directional 3D Parabola Discard Throw + Ground Impact Ripple */
+@keyframes tileThrow3d {
+  0% {
+    opacity: 0.45;
+    transform: perspective(800px) translate3d(var(--throw-from-x, 0px), var(--throw-from-y, 56px), 80px)
+      rotateX(34deg) rotateZ(var(--throw-rot-z, 10deg)) scale3d(1.22, 1.22, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: perspective(800px) translate3d(0, 2px, 0) rotateX(-5deg) rotateZ(-2deg) scale3d(0.96, 0.96, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(800px) translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg) scale3d(1, 1, 1);
+  }
+}
+
+.animate-throw-3d {
+  animation: tileThrow3d 340ms cubic-bezier(0.2, 0.88, 0.3, 1.08) both;
+  will-change: transform, opacity;
+}
+
+@keyframes tileImpactRing {
+  0% {
+    opacity: 0.88;
+    transform: translate(-50%, -50%) scale3d(0.55, 0.35, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale3d(2.1, 1.35, 1);
+  }
+}
+
+.tile-impact-ring {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 14px rgba(253, 224, 71, 0.65);
+  pointer-events: none;
+  z-index: 0;
+  animation: tileImpactRing 420ms ease-out forwards;
+}
+
+/* 5. True Double-Sided preserve-3d 180° Deck Flip Reveal */
+@keyframes flipReveal3d {
+  0% {
+    transform: translate3d(-24px, -10px, 24px) rotateY(0deg) rotateX(12deg) scale3d(0.86, 0.86, 1);
+  }
+  48% {
+    transform: translate3d(-4px, -16px, 44px) rotateY(108deg) rotateX(6deg) scale3d(1.12, 1.12, 1);
+  }
+  82% {
+    transform: translate3d(0, 2px, 6px) rotateY(186deg) rotateX(-2deg) scale3d(0.98, 0.98, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(180deg) rotateX(0deg) scale3d(1, 1, 1);
+  }
+}
+
+.flip-card-3d {
+  perspective: 800px;
+}
+
+.flip-card-inner-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  animation: flipReveal3d 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.flip-card-face-3d {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-card-front-3d {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+/* 6. 3D Action Seal Depth Slam (Chi / Peng / Sao / Pao / Ti / Hu) + Light Tabletop Shake */
+@keyframes fxSealSlam3d {
+  0% {
+    opacity: 0;
+    transform: perspective(700px) translate3d(0, -14px, 160px) scale3d(2.05, 2.05, 1) rotateX(22deg) rotateZ(-12deg);
+  }
+  44% {
+    opacity: 1;
+    transform: perspective(700px) translate3d(0, 2px, 0) scale3d(0.92, 0.92, 1) rotateX(-4deg) rotateZ(3deg);
+  }
+  70% {
+    transform: perspective(700px) translate3d(0, -1px, 6px) scale3d(1.05, 1.05, 1) rotateX(0deg) rotateZ(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(700px) translate3d(0, 0, 0) scale3d(1, 1, 1) rotateX(0deg) rotateZ(0deg);
+  }
+}
+
+.fx-seal-slam-3d {
+  animation: fxSealSlam3d 460ms cubic-bezier(0.18, 0.89, 0.32, 1.24) both;
+  will-change: transform, opacity;
+}
+
+@keyframes tableShakeLight {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-2.5px, 2px, 0);
+  }
+  45% {
+    transform: translate3d(2.5px, -2px, 0);
+  }
+  70% {
+    transform: translate3d(-1.5px, 1.5px, 0);
+  }
+}
+
+.table-shake-light {
+  animation: tableShakeLight 220ms ease-out;
+  will-change: transform;
+}
+
+/* 7. Epic Hu 3D Celebration Seal Slam + Rotating Imperial Rays + Settlement Tile Wave Flip */
+@keyframes huSealSlam3d {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, -24px, 260px) rotateX(32deg) rotateY(-25deg) scale3d(2.4, 2.4, 1);
+  }
+  46% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 4px, 0) rotateX(-6deg) rotateY(8deg) scale3d(0.92, 0.92, 1);
+  }
+  72% {
+    transform: perspective(900px) translate3d(0, -2px, 16px) rotateX(2deg) rotateY(-3deg) scale3d(1.06, 1.06, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1);
+  }
+}
+
+.hu-seal-slam-3d {
+  animation: huSealSlam3d 540ms cubic-bezier(0.18, 0.89, 0.32, 1.22) both;
+  will-change: transform, opacity;
+}
+
+@keyframes raySpinSlow {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.hu-rays-spin {
+  animation: raySpinSlow 14s linear infinite;
+  will-change: transform;
+}
+
+@keyframes huBannerSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.84, 0.84, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.hu-banner-sweep {
+  animation: huBannerSweep 360ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+@keyframes settlementTileFlip3d {
+  0% {
+    opacity: 0;
+    transform: perspective(600px) rotateY(90deg) translate3d(0, 10px, 0) scale3d(0.9, 0.9, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(600px) rotateY(0deg) translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.settlement-tile-flip-3d {
+  animation: settlementTileFlip3d 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* 8. Login Brand Fan 3D Gentle Breath + Ambient Teahouse Gold Dust Motes */
+@keyframes loginFanBreathe3d {
+  0%,
+  100% {
+    transform: perspective(750px) rotateY(-4deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: perspective(750px) rotateY(4deg) translate3d(0, -4px, 8px);
+  }
+}
+
+.login-fan-breathe-3d {
+  animation: loginFanBreathe3d 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes dustFloat3d {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.7, 0.7, 1);
+  }
+  25% {
+    opacity: var(--dust-opacity, 0.55);
+  }
+  75% {
+    opacity: var(--dust-opacity, 0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dust-drift-x, 22px), -54px, 0) scale3d(1.15, 1.15, 1);
+  }
+}
+
+.ambient-dust-mote {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 0%, #fde047 45%, rgba(217, 119, 6, 0) 100%);
+  pointer-events: none;
+  animation: dustFloat3d var(--dust-dur, 7s) ease-in-out var(--dust-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+/* Reduced 3D Motion (Low-Power Mode) — crisp 120ms fades, zero dust/shake/gloss */
+[data-reduced-motion="true"] .ambient-dust-mote,
+[data-reduced-motion="true"] .tile-gloss-sweep,
+[data-reduced-motion="true"] .tile-impact-ring {
+  display: none !important;
+}
+
+[data-reduced-motion="true"] .tile-sort-wave-3d,
+[data-reduced-motion="true"] .tile-deal-wave-3d,
+[data-reduced-motion="true"] .tile-drop-spring-3d,
+[data-reduced-motion="true"] .animate-throw-3d,
+[data-reduced-motion="true"] .fx-seal-slam-3d,
+[data-reduced-motion="true"] .settlement-tile-flip-3d {
+  animation: fadeIn 120ms ease-out both !important;
+}
+
+[data-reduced-motion="true"] .flip-card-inner-3d {
+  animation: none !important;
+  transform: rotateY(180deg) !important;
+}
+
+[data-reduced-motion="true"] .deck-top-float-3d,
+[data-reduced-motion="true"] .login-fan-breathe-3d,
+[data-reduced-motion="true"] .table-shake-light,
+[data-reduced-motion="true"] .game-plaque-btn::after {
+  animation: none !important;
+}
+
+/* Flowing Golden Ring Glow for Active-Turn Seat Plate */
+@keyframes seatGlowBreath {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1.5px rgba(254, 240, 138, 0.9), 0 0 16px rgba(250, 204, 21, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 2.5px rgba(254, 240, 138, 1), 0 0 24px rgba(250, 204, 21, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  }
+}
+
+.seat-active-ring {
+  animation: seatGlowBreath 1.8s ease-in-out infinite;
+}
+
+.portrait-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: radial-gradient(circle at center, #251009 0%, #0d0604 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+@media (max-height: 450px) {
+  .compact-hide-sm {
+    display: none !important;
+  }
+}

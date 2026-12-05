@@ -1,0 +1,43 @@
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: server
+    container_name: youxian-penghu-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3100
+      DB_PATH: /app/data/youxian-penghu.sqlite
+      RELEASES_DIR: /app/releases
+    ports:
+      - "${SERVER_PORT:-3100}:3100"
+    volumes:
+      - youxian_data:/app/data
+      - ../releases:/app/releases:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: client
+    container_name: youxian-penghu-web
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  youxian_data:

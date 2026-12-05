@@ -1,0 +1,550 @@
+import {
+  applyAction,
+  buildMatchSummary,
+  chooseAiAction,
+  createMatchState,
+  DEFAULT_ROOM_CONFIG,
+  GOLD_TIER_CONFIGS,
+  isMatchOver,
+  isRoundOver,
+  sanitizeStateForSeat,
+  serializeGameState,
+  startNextRound,
+  tryDeserializeGameState,
+  type AiDifficulty,
+  type ChiOption,
+  type GameState,
+  type GoldTier,
+  type PlayerActionInput,
+  type RoomConfig,
+  type RoomSnapshot,
+  type SeatIndex,
+} from '@youxian/shared';
+import type {
+  ActionFxVM,
+  AiDifficultyVM,
+  ChiOptionVM,
+  FinalSettlementVM,
+  MatchRecordVM,
+  ReplayFrameVM,
+  RoomConfigVM,
+  RoundSettlementVM,
+  TableStateVM,
+} from '../types/viewModel';
+import {
+  buildTableStateVM,
+  matchSummaryToVM,
+  meldToVM,
+  roomConfigFromShared,
+  roomConfigToShared,
+  roundResultToVM,
+  tileIdToVM,
+} from './adapters';
+import {
+  clearOfflineMatchSnapshot,
+  loadOfflineMatchSnapshot,
+  saveOfflineHistoryRecord,
+  saveOfflineMatchSnapshot,
+  type PersistedOfflineMatch,
+} from './offlineStorage';
+import { soundEngine } from '../utils/audio';
+
+export interface OfflineCallbacks {
+  onState: (state: TableStateVM) => void;
+  onFx: (fx: ActionFxVM) => void;
+  onRecordSaved: (rec: MatchRecordVM) => void;
+  onRoundGoldDelta?: (delta: number, isWin: boolean) => void;
+  onSaveChanged?: () => void;
+}
+
+export interface OfflineSessionOptions {
+  playerName: string;
+  playerAvatar: string;
+  config: RoomConfigVM;
+  difficulty: AiDifficultyVM;
+  subMode: 'gold' | 'custom';
+  tierLabel?: string;
+}
+
+export const UNIFIED_AI_NAMES: readonly [string, string, string] = [
+  '攸县老汤',
+  '洣水阿娇',
+  '大同桥琴仔',
+];
+
+/**
+ * 100% Authentic Offline Game Session powered by @youxian/shared deterministic engine,
+ * 3-tier AI difficulty (EASY/NORMAL/HARD), and invariant-checked auto-save / resume.
+ */
+export class OfflinePracticeSession {
+  private cb: OfflineCallbacks;
+  private roomCode: string;
+  private roomId: string;
+  private playerName: string;
+  private playerAvatar: string;
+  private difficulty: AiDifficulty;
+  private subMode: 'gold' | 'custom';
+  private tierLabel?: string;
+  private configVM: RoomConfigVM;
+  private state: GameState;
+  private hosted = false;
+  private aiTimer: number | null = null;
+  private disposed = false;
+  private fxSeq = 1;
+  private replayFrames: ReplayFrameVM[] = [];
+  private roundRecorded = false;
+
+  private constructor(params: {
+    cb: OfflineCallbacks;
+    roomCode: string;
+    roomId: string;
+    playerName: string;
+    playerAvatar: string;
+    difficulty: AiDifficulty;
+    subMode: 'gold' | 'custom';
+    tierLabel?: string;
+    configVM: RoomConfigVM;
+    state: GameState;
+    replayFrames: ReplayFrameVM[];
+    roundRecorded: boolean;
+  }) {
+    this.cb = params.cb;
+    this.roomCode = params.roomCode;
+    this.roomId = params.roomId;
+    this.playerName = params.playerName;
+    this.playerAvatar = params.playerAvatar;
+    this.difficulty = params.difficulty;
+    this.subMode = params.subMode;
+    this.tierLabel = params.tierLabel;
+    this.configVM = params.configVM;
+    this.state = params.state;
+    this.replayFrames = params.replayFrames;
+    this.roundRecorded = params.roundRecorded;
+  }
+
+  static startNew(opts: OfflineSessionOptions, cb: OfflineCallbacks): OfflinePracticeSession {
+    const roomCode = String(Math.floor(100000 + Math.random() * 900000));
+    const roomId = `offline-${roomCode}`;
+    const sharedCfg: Partial<RoomConfig> = {
+      ...DEFAULT_ROOM_CONFIG,
+      ...roomConfigToShared(opts.config),
+      roomMode: opts.subMode === 'gold' ? 'GOLD' : 'PRACTICE',
+    };
+
+    const state = createMatchState({
+      seed: Date.now() & 0x7fffffff,
+      config: sharedCfg,
+      dealerSeat: 0,
+    });
+
+    const session = new OfflinePracticeSession({
+      cb,
+      roomCode,
+      roomId,
+      playerName: opts.playerName,
+      playerAvatar: opts.playerAvatar,
+      difficulty: opts.difficulty,
+      subMode: opts.subMode,
+      tierLabel: opts.tierLabel,
+      configVM: roomConfigFromShared(state.config),
+      state,
+      replayFrames: [],
+      roundRecorded: false,
+    });
+
+    session.recordFrame('发牌完毕，单机牌局开始');
+    session.persistSnapshot();
+    session.emit();
+    session.scheduleLoop();
+    return session;
+  }
+
+  static resumeFromStorage(cb: OfflineCallbacks): OfflinePracticeSession | null {
+    const saved = loadOfflineMatchSnapshot();
+    if (!saved) return null;
+
+    const restored = tryDeserializeGameState(saved.serializedState);
+    if (!restored.ok) {
+      clearOfflineMatchSnapshot();
+      return null;
+    }
+
+    const session = new OfflinePracticeSession({
+      cb,
+      roomCode: saved.roomCode,
+      roomId: saved.roomId,
+      playerName: saved.playerName,
+      playerAvatar: saved.playerAvatar,
+      difficulty: saved.difficulty,
+      subMode: saved.subMode,
+      tierLabel: saved.tierLabel,
+      configVM: saved.config,
+      state: restored.data.state,
+      replayFrames: Array.isArray(saved.replayFrames) ? saved.replayFrames : [],
+      roundRecorded: Boolean(saved.roundRecorded),
+    });
+
+    session.emit();
+    session.scheduleLoop();
+    return session;
+  }
+
+  dispose(preserveSave = true) {
+    this.disposed = true;
+    if (this.aiTimer !== null) {
+      window.clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+    if (preserveSave && !isMatchOver(this.state)) {
+      this.persistSnapshot();
+    }
+  }
+
+  getLaunchMeta(): OfflineSessionOptions {
+    return {
+      playerName: this.playerName,
+      playerAvatar: this.playerAvatar,
+      config: this.configVM,
+      difficulty: this.difficulty,
+      subMode: this.subMode,
+      tierLabel: this.tierLabel,
+    };
+  }
+
+  private persistSnapshot() {
+    if (isMatchOver(this.state) || this.state.phase === 'MATCH_END') {
+      clearOfflineMatchSnapshot();
+      this.cb.onSaveChanged?.();
+      return;
+    }
+    try {
+      const serializedState = serializeGameState(this.state, {
+        difficulty: this.difficulty,
+        subMode: this.subMode,
+        roomCode: this.roomCode,
+      });
+      const snap: PersistedOfflineMatch = {
+        version: 1,
+        savedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+        roomId: this.roomId,
+        roomCode: this.roomCode,
+        playerName: this.playerName,
+        playerAvatar: this.playerAvatar,
+        difficulty: this.difficulty,
+        subMode: this.subMode,
+        tierLabel: this.tierLabel,
+        config: this.configVM,
+        serializedState,
+        replayFrames: this.replayFrames,
+        roundRecorded: this.roundRecorded,
+        roundNumber: Math.max(1, this.state.roundIndex),
+        totalRounds: this.state.totalRounds,
+        myScore: this.state.players[0].totalScore,
+      };
+      saveOfflineMatchSnapshot(snap);
+      this.cb.onSaveChanged?.();
+    } catch {
+      // ignore invariant/storage failures
+    }
+  }
+
+  private seatName(seat: SeatIndex): string {
+    if (seat === 0) return this.playerName;
+    return UNIFIED_AI_NAMES[(seat - 1) % UNIFIED_AI_NAMES.length] || `牌友${seat}`;
+  }
+
+  private buildVirtualRoom(): RoomSnapshot {
+    return {
+      roomId: this.roomId,
+      roomCode: this.roomCode,
+      ownerUserId: 'offline-local',
+      status: isMatchOver(this.state) ? 'FINISHED' : 'PLAYING',
+      config: this.state.config,
+      players: ([0, 1, 2, 3] as SeatIndex[]).map((seat) => ({
+        seat,
+        userId: seat === 0 ? 'offline-local' : `ai-${this.difficulty}-${seat}`,
+        nickname: this.seatName(seat),
+        avatar: seat === 0 ? this.playerAvatar : `ai-${this.difficulty}-${seat}`,
+        isAi: seat !== 0,
+        isReady: true,
+        isOnline: true,
+        isAutoPlay: seat === 0 ? this.hosted : false,
+        gold: 10000,
+        score: this.state.players[seat].totalScore,
+      })),
+      turnDeadlineAt: null,
+      dissolveVote: null,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  private recordFrame(fallbackText?: string) {
+    const la = this.state.lastAction;
+    const actorSeat = la?.seat ?? this.state.currentTurnSeat;
+    const actionText = la?.label || fallbackText || '行牌';
+    const tile =
+      la?.tileId !== undefined && la.tileId >= 0 ? tileIdToVM(la.tileId) : undefined;
+
+    this.replayFrames.push({
+      step: this.replayFrames.length + 1,
+      actorSeat,
+      actorName: this.seatName(actorSeat),
+      actionText,
+      tile,
+      deckRemaining: this.state.deck.length,
+      hands: this.state.players.map((p) => p.hand.map((id) => tileIdToVM(id))),
+      melds: this.state.players.map((p) => p.melds.map((m) => meldToVM(m))),
+      discards: this.state.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
+      scores: this.state.players.map((p) => p.totalScore),
+    });
+  }
+
+  private triggerFxFromLastAction(prevSeq: number) {
+    const la = this.state.lastAction;
+    if (!la || la.seq === prevSeq) return;
+    const map: Record<
+      string,
+      { type: ActionFxVM['type']; text: string; sfx: Parameters<typeof soundEngine.playAction>[0] }
+    > = {
+      CHI: { type: 'chi', text: '吃', sfx: 'chi' },
+      PENG: { type: 'peng', text: '碰', sfx: 'peng' },
+      SAO: { type: 'sao', text: '扫', sfx: 'sao' },
+      PAO: { type: 'pao', text: '跑', sfx: 'pao' },
+      TI: { type: 'ti', text: '提', sfx: 'ti' },
+      OPENING_TI: { type: 'ti', text: '起手提', sfx: 'opening_ti' },
+      HU: { type: 'hu', text: '胡', sfx: 'hu' },
+    };
+    const info = map[la.type];
+    if (info) {
+      const lastScoreEv = this.state.actionScoreLog[this.state.actionScoreLog.length - 1];
+      const delta =
+        lastScoreEv && lastScoreEv.seat === la.seat ? lastScoreEv.deltas[la.seat] : undefined;
+      this.cb.onFx({
+        id: this.fxSeq++,
+        seatIndex: la.seat,
+        type: info.type,
+        text: info.text,
+        scoreDelta: delta,
+      });
+      if (la.type === 'HU' && this.state.roundResult) {
+        soundEngine.playSettlementVoice(
+          this.state.roundResult.huTypes,
+          this.state.roundResult.isHuangZhuang,
+        );
+      } else {
+        soundEngine.playAction(info.sfx);
+      }
+    } else if (la.type === 'DISCARD') {
+      soundEngine.playTileClack();
+      if (la.tileId !== undefined && la.tileId >= 0) {
+        const vm = tileIdToVM(la.tileId);
+        soundEngine.playTileVoice(vm.value, vm.isBig);
+      }
+    } else if (la.type === 'DRAW') {
+      soundEngine.playDeal();
+      if (la.tileId !== undefined && la.tileId >= 0) {
+        const vm = tileIdToVM(la.tileId);
+        soundEngine.playTileVoice(vm.value, vm.isBig);
+      }
+    }
+    if (isRoundOver(this.state) && this.state.roundResult?.isHuangZhuang) {
+      soundEngine.playAction('draw');
+    }
+  }
+
+  private execute(action: PlayerActionInput) {
+    if (this.disposed) return;
+    const prevSeq = this.state.lastAction?.seq ?? -1;
+    try {
+      this.state = applyAction(this.state, action);
+    } catch {
+      return;
+    }
+    this.triggerFxFromLastAction(prevSeq);
+    this.recordFrame();
+
+    if (isRoundOver(this.state) && !this.roundRecorded && this.state.roundResult) {
+      this.roundRecorded = true;
+      const res = this.state.roundResult;
+      const modeTag =
+        this.subMode === 'gold'
+          ? `单机金币·${this.tierLabel || '初级场'}`
+          : '单机自由约局';
+      const rec: MatchRecordVM = {
+        id: `offline-${this.roomCode}-${res.roundIndex}-${Date.now()}`,
+        roomCode: this.roomCode,
+        playedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+        rounds: Math.max(1, res.roundIndex),
+        myDelta: res.roundDeltas[0],
+        winnerName: res.winnerSeat !== null ? this.seatName(res.winnerSeat) : '黄庄',
+        modeLabel: modeTag,
+        players: ([0, 1, 2, 3] as SeatIndex[]).map((s) => ({
+          nickname: this.seatName(s),
+          score: res.totalScores[s],
+        })),
+        replayFrames: [...this.replayFrames],
+      };
+      saveOfflineHistoryRecord(rec);
+      this.cb.onRecordSaved(rec);
+      if (this.subMode === 'gold') {
+        this.cb.onRoundGoldDelta?.(res.roundDeltas[0], res.winnerSeat === 0);
+      } else {
+        this.cb.onRoundGoldDelta?.(0, res.winnerSeat === 0);
+      }
+    }
+
+    this.persistSnapshot();
+    this.emit();
+    this.scheduleLoop();
+  }
+
+  private scheduleLoop() {
+    if (this.disposed || isRoundOver(this.state) || isMatchOver(this.state)) return;
+    if (this.aiTimer !== null) {
+      window.clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+
+    const san0 = sanitizeStateForSeat(this.state, 0);
+    const humanNeedsAction = san0.availableActions.length > 0 && !this.hosted;
+
+    let nextAiAction: PlayerActionInput | null = null;
+    const seatsToCheck: SeatIndex[] = this.hosted ? [0, 1, 2, 3] : [1, 2, 3];
+    for (const seat of seatsToCheck) {
+      const act = chooseAiAction(this.state, seat, this.difficulty);
+      if (act) {
+        nextAiAction = act;
+        break;
+      }
+    }
+
+    if (nextAiAction) {
+      this.aiTimer = window.setTimeout(() => {
+        this.aiTimer = null;
+        if (!this.disposed && nextAiAction) {
+          this.execute(nextAiAction);
+        }
+      }, humanNeedsAction ? 260 : 480);
+    }
+  }
+
+  toggleHosting() {
+    this.hosted = !this.hosted;
+    this.emit();
+    if (this.hosted) {
+      this.scheduleLoop();
+    }
+  }
+
+  discard(tileId: number) {
+    this.execute({ seat: 0, type: 'DISCARD', tileId });
+  }
+
+  actionHu() {
+    this.execute({
+      seat: 0,
+      type: 'HU',
+      tileId: this.state.activeTile?.tileId,
+    });
+  }
+
+  actionPeng() {
+    this.execute({
+      seat: 0,
+      type: 'PENG',
+      tileId: this.state.activeTile?.tileId,
+    });
+  }
+
+  actionChi(opt: ChiOptionVM) {
+    const chiOption: ChiOption =
+      (opt.rawPayload as ChiOption) || {
+        tiles: [opt.chiTiles[0]?.id ?? 0, opt.chiTiles[1]?.id ?? 0],
+        biGroups: opt.biGroups.map((g) => g.map((t) => t.id)),
+      };
+    this.execute({
+      seat: 0,
+      type: 'CHI',
+      tileId: this.state.activeTile?.tileId,
+      chiOption,
+    });
+  }
+
+  actionPass() {
+    this.execute({ seat: 0, type: 'PASS' });
+  }
+
+  nextRound() {
+    if (this.state.roundHistory.length >= this.state.totalRounds || isMatchOver(this.state)) {
+      this.state = { ...this.state, phase: 'MATCH_END' };
+      clearOfflineMatchSnapshot();
+      this.cb.onSaveChanged?.();
+      this.emit();
+      return;
+    }
+    this.state = startNextRound(this.state);
+    this.replayFrames = [];
+    this.roundRecorded = false;
+    this.recordFrame(`第 ${Math.max(1, this.state.roundIndex)} 局发牌完毕`);
+    this.persistSnapshot();
+    this.emit();
+    this.scheduleLoop();
+  }
+
+  private emit() {
+    const room = this.buildVirtualRoom();
+    const sanitized = sanitizeStateForSeat(this.state, 0);
+
+    let roundRes: RoundSettlementVM | null = null;
+    let finalRes: FinalSettlementVM | null = null;
+
+    if (this.state.phase === 'MATCH_END') {
+      const summary = buildMatchSummary({
+        roomId: this.roomId,
+        roomCode: this.roomCode,
+        state: this.state,
+        playerMeta: {
+          0: { userId: 'offline-local', nickname: this.seatName(0) },
+          1: { userId: 'ai-1', nickname: this.seatName(1) },
+          2: { userId: 'ai-2', nickname: this.seatName(2) },
+          3: { userId: 'ai-3', nickname: this.seatName(3) },
+        },
+      });
+      finalRes = matchSummaryToVM(summary, room);
+    } else if (this.state.phase === 'ROUND_END' && this.state.roundResult) {
+      roundRes = roundResultToVM(this.state.roundResult, room, this.state.totalRounds);
+    }
+
+    const vm = buildTableStateVM({
+      room,
+      game: sanitized,
+      myUserId: 'offline-local',
+      mode: 'offline',
+      connectionStatus: 'offline',
+      turnCountdownSec: 15,
+      roundResult: roundRes,
+      finalResult: finalRes,
+    });
+
+    this.cb.onState({
+      ...vm,
+      aiDifficulty: this.difficulty,
+      offlineSubMode: this.subMode,
+      tierLabel: this.tierLabel,
+    });
+  }
+}
+
+export function getDefaultOfflineGoldConfig(tier: GoldTier): { config: RoomConfigVM; tierLabel: string } {
+  const t = GOLD_TIER_CONFIGS[tier];
+  return {
+    tierLabel: t.name,
+    config: roomConfigFromShared({
+      ...DEFAULT_ROOM_CONFIG,
+      totalRounds: 4,
+      baseScore: t.baseScore,
+      roomMode: 'GOLD',
+      goldTier: tier,
+    } as RoomConfig),
+  };
+}

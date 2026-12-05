@@ -1,0 +1,2739 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  codeToRank,
+  codeToSize,
+  getCurrentTingHints,
+  getDiscardTingHints,
+  HU_TYPE_LABELS,
+  INTERACTIVE_PROPS,
+  type SeatIndex,
+  type TingTileHint,
+} from '@youxian/shared';
+import {
+  AI_DIFFICULTY_META,
+  type ActionFxVM,
+  type ChatBubbleVM,
+  type ChatHistoryItemVM,
+  type ChiOptionVM,
+  type FlyingPropVM,
+  type MeldVM,
+  type SeatVM,
+  type TableStateVM,
+  type TileVM,
+} from '../types/viewModel';
+import { TileSVG } from './TileSVG';
+import { PlayerAvatar } from './Avatars';
+import {
+  ChatIcon,
+  EmojiMaskIcon,
+  FlameIcon,
+  FullscreenIcon,
+  MicIcon,
+  MusicIcon,
+  OfflinePadIcon,
+  OnlineGlobeIcon,
+  PhoneLandscapeIcon,
+  SettingsIcon,
+  SoundIcon,
+  SparkBoltIcon,
+  TingSparkIcon,
+  VoiceIcon,
+} from './GuofengIcons';
+import {
+  getProtectedKanKinds,
+  moveHandColumn,
+  moveTileToColumn,
+  sortZipaiByFace,
+  sortZipaiIntoColumns,
+  splitTileToNewColumn,
+  syncManualColumns,
+} from '../utils/handSorter';
+import { AudioSettings, soundEngine } from '../utils/audio';
+import { useThemePrefs } from '../utils/themePrefs';
+import { useFullscreen, useViewport } from '../utils/fullscreen';
+import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
+import { DismissVoteModal, QuickChatDrawer } from './ChatAndVoteOverlays';
+
+interface GameTableScreenProps {
+  state: TableStateVM;
+  audio: AudioSettings;
+  actionFx: ActionFxVM[];
+  chatBubbles: ChatBubbleVM[];
+  chatHistory: ChatHistoryItemVM[];
+  flyingProps: FlyingPropVM[];
+  muteOthersChat: boolean;
+  onToggleMuteOthersChat: () => void;
+  onDiscard: (tileId: number) => void;
+  onActionHu: () => void;
+  onActionPeng: () => void;
+  onActionChi: (option: ChiOptionVM) => void;
+  onActionPass: () => void;
+  onToggleReady: () => void;
+  onFillAiAndStart: () => void;
+  onToggleHosting: () => void;
+  onSendQuickChat: (quickId: string, text: string) => void;
+  onSendEmojiChat: (emojiId: string, symbol: string) => void;
+  onSendTextChat: (text: string) => void;
+  onSendVoiceChat: (clip: RecordedVoiceClip) => void;
+  onSendPropChat: (propId: string, targetSeat: SeatIndex) => void;
+  onVoiceError: (message: string) => void;
+  onRequestDismiss: () => void;
+  onVoteDismiss: (agree: boolean) => void;
+  onLeaveTable: () => void;
+  onUpdateAudio: (patch: Partial<AudioSettings>) => void;
+  onOpenQuickScoring: () => void;
+  onOpenRules: () => void;
+  onOpenSettings: () => void;
+}
+
+const MELD_TAG: Record<string, string> = {
+  chi: '吃',
+  peng: '碰',
+  sao: '扫',
+  wei: '扫',
+  pao: '跑',
+  ti: '提',
+  kan: '坎',
+};
+
+const CONFETTI_COLORS = ['#fde047', '#f59e0b', '#ef4444', '#34d399', '#fff3c4'];
+
+const MeldCluster: React.FC<{
+  melds: MeldVM[];
+  isOpponent?: boolean;
+  compact?: boolean;
+  matchTile?: { value: number; isBig: boolean } | null;
+  cardBack?: 'brocade' | 'celadon';
+}> = ({ melds, isOpponent = false, compact = false, matchTile = null, cardBack }) => {
+  if (!melds || melds.length === 0) return null;
+  const tileW = compact ? 18 : 22;
+  const stepY = compact ? 13 : 16;
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'flex-end',
+        gap: compact ? 3 : 4,
+        flexWrap: 'nowrap',
+        filter: 'drop-shadow(0 5px 6px rgba(0, 0, 0, 0.52))',
+      }}
+    >
+      {melds.map((m, idx) => {
+        const count = m.tiles.length;
+        const tileH = Math.round(tileW * (124 / 46));
+        const stackH = tileH + (count - 1) * stepY;
+        const hideAll = isOpponent && m.faceDown;
+        return (
+          <div
+            key={idx}
+            style={{
+              position: 'relative',
+              width: tileW + 2,
+              height: stackH,
+              flexShrink: 0,
+            }}
+            title={m.label || MELD_TAG[m.type] || m.type}
+          >
+            {m.tiles.map((t, ti) => {
+              const hidden = Boolean(hideAll || (m.faceDown && ti < count - 1));
+              const isMatch =
+                !hidden &&
+                matchTile !== null &&
+                t.value === matchTile.value &&
+                t.isBig === matchTile.isBig;
+              return (
+                <div
+                  key={`${t.id}-${ti}`}
+                  className={isMatch ? 'same-tile-match' : undefined}
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: ti * stepY,
+                    zIndex: ti + 1,
+                  }}
+                >
+                  <TileSVG
+                    value={t.value}
+                    isBig={t.isBig}
+                    faceDown={hidden}
+                    cardBack={cardBack}
+                    width={tileW}
+                  />
+                </div>
+              );
+            })}
+            <span
+              style={{
+                position: 'absolute',
+                bottom: -2,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 10,
+                background: 'rgba(130, 20, 20, 0.94)',
+                border: '1px solid #f5cb5c',
+                color: '#fff6d6',
+                fontSize: 8.5,
+                fontWeight: 800,
+                padding: '0 3px',
+                borderRadius: 4,
+                lineHeight: '12px',
+                pointerEvents: 'none',
+              }}
+            >
+              {m.label || MELD_TAG[m.type] || m.type}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const DiscardStrip: React.FC<{
+  tiles: TileVM[];
+  maxShow?: number;
+  matchTile?: { value: number; isBig: boolean } | null;
+}> = ({ tiles, maxShow = 10, matchTile = null }) => {
+  if (!tiles || tiles.length === 0) return null;
+  const visible = tiles.slice(-maxShow);
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 2,
+        maxWidth: 165,
+        background: 'rgba(0,0,0,0.22)',
+        borderRadius: 6,
+        padding: '2px 3px',
+        filter: 'drop-shadow(0 4px 5px rgba(0, 0, 0, 0.48))',
+      }}
+    >
+      {visible.map((t, i) => {
+        const isMatch =
+          matchTile !== null && t.value === matchTile.value && t.isBig === matchTile.isBig;
+        return (
+          <div key={`${t.id}-${i}`} className={isMatch ? 'same-tile-match' : undefined}>
+            <TileSVG value={t.value} isBig={t.isBig} width={16} />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const TingHintStrip: React.FC<{
+  title: string;
+  hints: TingTileHint[];
+  onClose?: () => void;
+}> = ({ title, hints, onClose }) => {
+  if (hints.length === 0) return null;
+  const totalRemain = hints.reduce((acc, h) => acc + h.remaining, 0);
+  return (
+    <div
+      className="wood-panel animate-pop"
+      style={{
+        padding: '5px 9px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        maxWidth: '92vw',
+        overflowX: 'auto',
+      }}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+        <span style={{ fontSize: 10.5, fontWeight: 900, color: '#fde047' }}>{title}</span>
+        <span style={{ fontSize: 9.5, color: '#a7f3d0' }}>共剩 {totalRemain} 张</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+        {hints.slice(0, 8).map((h) => {
+          const rank = codeToRank(h.code);
+          const isBig = codeToSize(h.code) === 'big';
+          const topHu = h.huTypes[0] ? HU_TYPE_LABELS[h.huTypes[0]] || h.huTypes[0] : '胡';
+          return (
+            <div
+              key={h.code}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'rgba(0,0,0,0.34)',
+                border: '1px solid rgba(253,224,71,0.35)',
+                borderRadius: 7,
+                padding: '2px 5px',
+                flexShrink: 0,
+              }}
+            >
+              <TileSVG value={rank} isBig={isBig} width={18} />
+              <div style={{ fontSize: 9.5, lineHeight: 1.3 }}>
+                <div style={{ color: '#fef08a', fontWeight: 800 }}>剩 {h.remaining} 张</div>
+                <div style={{ color: '#d1fae5' }}>
+                  {topHu} {h.maxPoints}分+
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {onClose && (
+        <button type="button" onClick={onClose} style={{ fontSize: 12, color: '#e6d3ad', padding: '0 4px' }}>
+          ✕
+        </button>
+      )}
+    </div>
+  );
+};
+
+const SeatPlate: React.FC<{
+  seat: SeatVM;
+  isActive: boolean;
+  isWaiting?: boolean;
+  countdownSec: number;
+  fx?: ActionFxVM;
+  fxDirection?: 'down' | 'right' | 'left' | 'up';
+  bubble?: ChatBubbleVM;
+  compact?: boolean;
+  portraitSide?: boolean;
+  onClickAvatar?: () => void;
+}> = ({
+  seat,
+  isActive,
+  isWaiting = false,
+  countdownSec,
+  fx,
+  fxDirection = 'up',
+  bubble,
+  compact = false,
+  portraitSide = false,
+  onClickAvatar,
+}) => {
+  const isBigFx = fx && (fx.type === 'hu' || fx.type === 'tianhu' || fx.type === 'wufu');
+  const fxPosStyle: React.CSSProperties =
+    fxDirection === 'down'
+      ? { top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)' }
+      : fxDirection === 'right'
+        ? { left: 'calc(100% + 8px)', top: '50%', transform: 'translateY(-50%)' }
+        : fxDirection === 'left'
+          ? { right: 'calc(100% + 8px)', top: '50%', transform: 'translateY(-50%)' }
+          : { bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)' };
+  return (
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+      {/* Calligraphic Brush Stamp Effect + 3D Depth Slam + Shockwave Ring + Hu Confetti (offset toward table center, never covering nameplate!) */}
+      {fx && (
+        <div
+          className="fx-seal-slam-3d"
+          style={{
+            position: 'absolute',
+            ...fxPosStyle,
+            zIndex: 45,
+            pointerEvents: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 2,
+          }}
+        >
+          <div style={{ position: 'relative' }}>
+            <span className="stamp-shockwave" />
+            {isBigFx &&
+              Array.from({ length: 10 }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className="hu-confetti-piece"
+                  style={{
+                    left: `${(idx - 4.5) * 14 + 28}px`,
+                    top: -6,
+                    background: CONFETTI_COLORS[idx % CONFETTI_COLORS.length],
+                    animationDelay: `${(idx % 4) * 0.08}s`,
+                  }}
+                />
+              ))}
+            <div
+              style={{
+                background: isBigFx
+                  ? 'radial-gradient(circle, #ef4444 0%, #8c0d0d 72%)'
+                  : 'radial-gradient(circle, #ffe484 0%, #b4730c 82%)',
+                border: '2.5px solid #fff7d6',
+                borderRadius: '50%',
+                width: fx.text.length > 1 ? 68 : 54,
+                height: fx.text.length > 1 ? 68 : 54,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--font-serif)',
+                fontSize: fx.text.length > 1 ? 20 : 30,
+                fontWeight: 900,
+                color: isBigFx ? '#fff9d6' : '#2c1005',
+                boxShadow:
+                  '0 10px 24px rgba(0,0,0,0.78), 0 0 22px rgba(255,214,79,0.85), inset 0 1px 4px rgba(255,255,255,0.55)',
+              }}
+            >
+              {fx.text}
+            </div>
+          </div>
+          {fx.scoreDelta !== undefined && fx.scoreDelta !== 0 && (
+            <span
+              style={{
+                background: 'rgba(18, 9, 6, 0.92)',
+                border: '1px solid #fde047',
+                borderRadius: 999,
+                padding: '0 7px',
+                fontSize: 10.5,
+                fontWeight: 900,
+                color: fx.scoreDelta > 0 ? '#4ade80' : '#f87171',
+              }}
+            >
+              {fx.scoreDelta > 0 ? `+${fx.scoreDelta}` : fx.scoreDelta}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Chat Bubble (Large Bouncy Emoji / Clickable Voice Wave / Text Bubble) */}
+      {bubble &&
+        (bubble.isEmoji || bubble.kind === 'EMOJI' ? (
+          <div
+            className="emoji-sticker-pop"
+            style={{
+              position: 'absolute',
+              top: -42,
+              left: '50%',
+              zIndex: 46,
+              fontSize: 36,
+              lineHeight: 1,
+              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.65))',
+              pointerEvents: 'none',
+            }}
+          >
+            {bubble.text}
+          </div>
+        ) : bubble.kind === 'VOICE' ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (bubble.audioBase64) {
+                voicePlaybackQueue.replayNow(bubble.audioBase64, bubble.mimeType || 'audio/webm');
+              }
+            }}
+            style={{
+              position: 'absolute',
+              top: -34,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 46,
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              background: 'linear-gradient(180deg, #15803d, #064e3b)',
+              color: '#fef08a',
+              border: '1.5px solid #6ee7b7',
+              borderRadius: 999,
+              padding: '3px 10px',
+              fontSize: 11,
+              fontWeight: 800,
+              boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+            }}
+          >
+            <MicIcon size={12} />
+            <span style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}>
+              <span className="voice-wave-bar" style={{ animationDelay: '0s' }} />
+              <span className="voice-wave-bar" style={{ animationDelay: '0.18s' }} />
+              <span className="voice-wave-bar" style={{ animationDelay: '0.32s' }} />
+            </span>
+            <span>{Math.max(1, Math.round((bubble.durationMs || 1000) / 1000))}″</span>
+          </button>
+        ) : (
+          <div
+            style={{
+              position: 'absolute',
+              top: -32,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 44,
+              whiteSpace: 'nowrap',
+              maxWidth: 195,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              background: 'rgba(255, 251, 235, 0.97)',
+              color: '#291206',
+              border: '1.5px solid #d97706',
+              borderRadius: 10,
+              padding: '3px 9px',
+              fontSize: 11,
+              fontWeight: 700,
+              boxShadow: '0 4px 12px rgba(0,0,0,0.48)',
+              animation: 'floatUpFade 3.8s ease forwards',
+              pointerEvents: 'none',
+            }}
+          >
+            {bubble.text}
+          </div>
+        ))}
+
+      <div
+        className={isActive ? 'seat-active-ring' : undefined}
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: portraitSide ? 'column' : 'row',
+          alignItems: 'center',
+          gap: portraitSide ? 2 : 6,
+          padding: portraitSide ? '5px 4px 4px' : compact ? '4px 8px 4px 6px' : '5px 10px 5px 7px',
+          borderRadius: 11,
+          background: isActive
+            ? 'linear-gradient(180deg, rgba(164,102,18,0.92), rgba(66,33,8,0.96))'
+            : 'linear-gradient(180deg, rgba(32,15,9,0.88), rgba(14,7,5,0.9))',
+          border: isActive ? '1.5px solid #fef08a' : '1px solid rgba(236,190,82,0.44)',
+          boxShadow: isActive
+            ? '0 0 18px rgba(253,224,71,0.52), inset 0 1px 0 rgba(255,255,255,0.28)'
+            : '0 4px 12px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,235,175,0.12)',
+          minWidth: portraitSide ? 0 : compact ? 104 : 118,
+          width: portraitSide ? 80 : undefined,
+          maxWidth: portraitSide ? 82 : undefined,
+          textAlign: portraitSide ? 'center' : 'left',
+        }}
+      >
+        {/* Exterior refined wind corner tag (does NOT overlap avatar ring) */}
+        <span
+          style={{
+            position: 'absolute',
+            top: -6,
+            left: -5,
+            zIndex: 5,
+            background: 'linear-gradient(180deg, #3c170b, #1a0905)',
+            border: '1px solid #eab949',
+            color: '#fef08a',
+            fontFamily: 'var(--font-serif)',
+            fontSize: 8.5,
+            fontWeight: 900,
+            borderRadius: 4,
+            padding: '0 3.5px',
+            lineHeight: '13px',
+            boxShadow: '0 2px 5px rgba(0,0,0,0.6)',
+            pointerEvents: 'none',
+          }}
+        >
+          {seat.wind}
+        </span>
+
+        <div
+          style={{ position: 'relative', cursor: onClickAvatar ? 'pointer' : 'default' }}
+          onClick={onClickAvatar}
+          title={onClickAvatar ? '点击赠送互动道具' : undefined}
+        >
+          <PlayerAvatar
+            seed={seat.avatar || seat.userId}
+            name={seat.nickname}
+            size={portraitSide ? 28 : compact ? 32 : 36}
+            isDealer={seat.isDealer}
+            online={seat.online}
+            isAi={seat.isAi}
+          />
+        </div>
+
+        <div style={{ minWidth: 0, flex: 1, width: portraitSide ? '100%' : undefined }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: portraitSide ? 'center' : 'flex-start',
+              gap: 2,
+            }}
+          >
+            <span
+              style={{
+                fontSize: portraitSide ? 10 : 11,
+                fontWeight: 800,
+                color: '#fff8ea',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: portraitSide ? 54 : 64,
+              }}
+            >
+              {seat.nickname}
+            </span>
+            {seat.isDealer && (
+              <span
+                style={{
+                  background:
+                    seat.dealerStreak > 1
+                      ? 'linear-gradient(180deg, #ef4444, #991b1b)'
+                      : 'linear-gradient(180deg, #f59e0b, #b45309)',
+                  color: '#fffbeb',
+                  border: '1px solid #fde047',
+                  borderRadius: 4,
+                  fontSize: 8,
+                  fontWeight: 900,
+                  padding: '0 3px',
+                  lineHeight: '12px',
+                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 1,
+                }}
+              >
+                {seat.dealerStreak > 1 ? (
+                  <>
+                    <FlameIcon size={9} />
+                    {seat.dealerStreak}
+                  </>
+                ) : (
+                  '庄'
+                )}
+              </span>
+            )}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: portraitSide ? 'center' : 'space-between',
+              fontSize: portraitSide ? 9.5 : 10,
+              color: '#fde68a',
+              gap: portraitSide ? 4 : 4,
+            }}
+          >
+            <span>
+              {portraitSide ? seat.score : `分 ${seat.score}`}
+              {!portraitSide && seat.actionScore ? (
+                <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3 }}>
+                  ({seat.actionScore > 0 ? `+${seat.actionScore}` : seat.actionScore})
+                </span>
+              ) : null}
+            </span>
+            <span style={{ color: '#a7f3d0' }}>牌{seat.handCount}</span>
+          </div>
+        </div>
+
+        {isActive && countdownSec > 0 && (
+          <span
+            style={{
+              width: 21,
+              height: 21,
+              borderRadius: '50%',
+              background: countdownSec <= 5 ? '#b91c1c' : '#14532d',
+              border: '1.5px solid #fde047',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 10,
+              fontWeight: 900,
+              color: '#fff',
+              flexShrink: 0,
+            }}
+          >
+            {countdownSec}
+          </span>
+        )}
+      </div>
+
+      {(seat.hosted || seat.wufuAlarm || (isWaiting && seat.ready)) && (
+        <div style={{ display: 'flex', gap: 4 }}>
+          {seat.wufuAlarm && (
+            <span
+              style={{
+                fontSize: 9,
+                background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
+                color: '#fef08a',
+                border: '1px solid #fde047',
+                borderRadius: 4,
+                padding: '0 5px',
+                fontWeight: 900,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 2,
+              }}
+            >
+              <FlameIcon size={10} /> 五福报警
+            </span>
+          )}
+          {isWaiting && seat.ready && (
+            <span
+              style={{
+                fontSize: 9,
+                background: 'rgba(21, 128, 61, 0.85)',
+                color: '#dcfce7',
+                border: '1px solid #4ade80',
+                borderRadius: 4,
+                padding: '0 5px',
+                fontWeight: 700,
+              }}
+            >
+              ✓ 已准备
+            </span>
+          )}
+          {seat.hosted && (
+            <span
+              style={{
+                fontSize: 9,
+                background: 'rgba(30, 58, 138, 0.88)',
+                color: '#dbeafe',
+                border: '1px solid #93c5fd',
+                borderRadius: 4,
+                padding: '0 5px',
+              }}
+            >
+              托管中
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const GameTableScreen: React.FC<GameTableScreenProps> = ({
+  state,
+  audio,
+  actionFx,
+  chatBubbles,
+  chatHistory,
+  flyingProps,
+  muteOthersChat,
+  onToggleMuteOthersChat,
+  onDiscard,
+  onActionHu,
+  onActionPeng,
+  onActionChi,
+  onActionPass,
+  onToggleReady,
+  onFillAiAndStart,
+  onToggleHosting,
+  onSendQuickChat,
+  onSendEmojiChat,
+  onSendTextChat,
+  onSendVoiceChat,
+  onSendPropChat,
+  onVoiceError,
+  onRequestDismiss,
+  onVoteDismiss,
+  onLeaveTable,
+  onUpdateAudio,
+  onOpenQuickScoring,
+  onOpenRules,
+  onOpenSettings,
+}) => {
+  const [columns, setColumns] = useState<TileVM[][]>([]);
+  const [sortMode, setSortMode] = useState<'smart' | 'face' | 'manual'>('smart');
+  const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const [showChiPicker, setShowChiPicker] = useState(false);
+  const [showChat, setShowChat] = useState(false);
+  const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
+  const [showCurrentTingPopover, setShowCurrentTingPopover] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [dismissPortraitTip, setDismissPortraitTip] = useState(false);
+  const [arrangeToast, setArrangeToast] = useState<string | null>(null);
+
+  // Unified Pointer-Event Manual Dragging State (Touch + Mouse!)
+  type DragDropTarget =
+    | { type: 'none' }
+    | { type: 'discard' }
+    | { type: 'merge'; colIdx: number }
+    | { type: 'insert'; insertIdx: number };
+
+  const [dragState, setDragState] = useState<{
+    tile: TileVM;
+    srcColIdx: number;
+    isKan: boolean;
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    smoothVx: number;
+    dragging: boolean;
+    target: DragDropTarget;
+  } | null>(null);
+
+  // 3D Hand Animations State (Opening Deal Wave, One-Click Sort Wave, Spring Drop, Heavy-Action Shake)
+  const [handAnim, setHandAnim] = useState<{ kind: 'none' | 'deal' | 'sort'; seq: number }>({
+    kind: 'none',
+    seq: 0,
+  });
+  const [dropSpring, setDropSpring] = useState<{ tileIds: number[]; seq: number } | null>(null);
+  const [tableShaking, setTableShaking] = useState<boolean>(false);
+  const lastHeavyFxIdRef = useRef<number>(-1);
+  const handAnimTimerRef = useRef<number | null>(null);
+  const dropSpringTimerRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+
+  const triggerHandAnim = (kind: 'deal' | 'sort') => {
+    if (handAnimTimerRef.current !== null) window.clearTimeout(handAnimTimerRef.current);
+    setHandAnim((prev) => ({ kind, seq: prev.seq + 1 }));
+    handAnimTimerRef.current = window.setTimeout(() => {
+      setHandAnim((prev) => ({ ...prev, kind: 'none' }));
+      handAnimTimerRef.current = null;
+    }, 820);
+  };
+
+  const triggerDropSpring = (tileIds: number[]) => {
+    if (tileIds.length === 0) return;
+    if (dropSpringTimerRef.current !== null) window.clearTimeout(dropSpringTimerRef.current);
+    setDropSpring({ tileIds, seq: Date.now() });
+    dropSpringTimerRef.current = window.setTimeout(() => {
+      setDropSpring(null);
+      dropSpringTimerRef.current = null;
+    }, 360);
+  };
+
+  const handZoneRef = useRef<HTMLDivElement | null>(null);
+  const colRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const lastRoundKeyRef = useRef<string>('');
+  const columnsRef = useRef<TileVM[][]>(columns);
+  columnsRef.current = columns;
+
+  // Hold-to-Talk Voice Recording State
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [recordingCancelHint, setRecordingCancelHint] = useState(false);
+  const recorderRef = useRef<HoldToTalkRecorder | null>(null);
+  const micStartYRef = useRef<number | null>(null);
+  const micTimerRef = useRef<number | null>(null);
+
+  const vp = useViewport();
+  const fs = useFullscreen();
+  const [themePrefs] = useThemePrefs();
+
+  const flashArrangeToast = (msg?: string) => {
+    if (!msg) return;
+    setArrangeToast(msg);
+    window.setTimeout(() => {
+      setArrangeToast((cur) => (cur === msg ? null : cur));
+    }, 2200);
+  };
+
+  const stopRecordingTimer = () => {
+    if (micTimerRef.current !== null) {
+      window.clearInterval(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopRecordingTimer();
+      recorderRef.current?.stop(true);
+      if (handAnimTimerRef.current !== null) window.clearTimeout(handAnimTimerRef.current);
+      if (dropSpringTimerRef.current !== null) window.clearTimeout(dropSpringTimerRef.current);
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
+
+  // Trigger subtle 220ms tabletop shake on heavy 3D actions (扫 / 跑 / 提 / 胡 / 天胡 / 五福)
+  useEffect(() => {
+    if (themePrefs.reducedMotion || actionFx.length === 0) return;
+    const heavy = actionFx.find((f) =>
+      f.type === 'sao' ||
+      f.type === 'pao' ||
+      f.type === 'ti' ||
+      f.type === 'hu' ||
+      f.type === 'tianhu' ||
+      f.type === 'wufu',
+    );
+    if (heavy && heavy.id !== lastHeavyFxIdRef.current) {
+      lastHeavyFxIdRef.current = heavy.id;
+      setTableShaking(false);
+      window.requestAnimationFrame(() => {
+        setTableShaking(true);
+        if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+        shakeTimerRef.current = window.setTimeout(() => {
+          setTableShaking(false);
+          shakeTimerRef.current = null;
+        }, 240);
+      });
+    }
+  }, [actionFx, themePrefs.reducedMotion]);
+
+  const handleMicDown = async (e: React.PointerEvent) => {
+    e.preventDefault();
+    if (state.mode !== 'online') {
+      onVoiceError('实时局内语音为联机专属功能，单机模式可使用快捷语、表情与文字聊天');
+      return;
+    }
+    micStartYRef.current = e.clientY;
+    setRecordingCancelHint(false);
+    const rec = new HoldToTalkRecorder();
+    recorderRef.current = rec;
+    try {
+      await rec.start((autoClip) => {
+        stopRecordingTimer();
+        setIsRecordingVoice(false);
+        if (autoClip) onSendVoiceChat(autoClip);
+      });
+      setIsRecordingVoice(true);
+      setRecordingSec(1);
+      const started = Date.now();
+      micTimerRef.current = window.setInterval(() => {
+        setRecordingSec(Math.min(15, Math.max(1, Math.ceil((Date.now() - started) / 1000))));
+      }, 250);
+    } catch (err) {
+      recorderRef.current = null;
+      onVoiceError(err instanceof Error ? err.message : '无法启动录音');
+    }
+  };
+
+  const handleMicMove = (e: React.PointerEvent) => {
+    if (!isRecordingVoice || micStartYRef.current === null) return;
+    setRecordingCancelHint(micStartYRef.current - e.clientY >= 45);
+  };
+
+  const handleMicUp = async () => {
+    if (!isRecordingVoice && !recorderRef.current) return;
+    stopRecordingTimer();
+    const shouldCancel = recordingCancelHint;
+    setIsRecordingVoice(false);
+    setRecordingCancelHint(false);
+    micStartYRef.current = null;
+    const clip = await recorderRef.current?.stop(shouldCancel);
+    recorderRef.current = null;
+    if (shouldCancel) {
+      onVoiceError('已取消发送语音');
+      return;
+    }
+    if (clip) {
+      onSendVoiceChat(clip);
+    } else {
+      onVoiceError('说话时间太短，请按住说话');
+    }
+  };
+
+  const seatAnchorCoords = (seatIdx: number): { x: number; y: number } => {
+    const rel = (seatIdx - state.mySeat + 4) % 4;
+    if (rel === 0) return { x: Math.round(vp.width * 0.14), y: Math.round(vp.height * 0.84) };
+    if (rel === 1) return { x: Math.round(vp.width * 0.88), y: Math.round(vp.height * 0.45) };
+    if (rel === 2) return { x: Math.round(vp.width * 0.5), y: Math.round(vp.height * 0.14) };
+    return { x: Math.round(vp.width * 0.12), y: Math.round(vp.height * 0.45) };
+  };
+
+  // Reconcile hand columns smoothly — preserves manual arrangement throughout the round, resets cleanly on new round!
+  useEffect(() => {
+    const roundKey = `${state.roomId}-${state.roundNumber}`;
+    const isNewRound = lastRoundKeyRef.current !== roundKey;
+    if (isNewRound) {
+      lastRoundKeyRef.current = roundKey;
+      setSortMode('smart');
+      setColumns(sortZipaiIntoColumns(state.myHand, 10));
+      setSelectedTileId(null);
+      if (state.myHand.length > 0 && state.phase === 'playing') {
+        triggerHandAnim('deal');
+      }
+      return;
+    }
+    setColumns((prev) => {
+      const next = syncManualColumns(prev, state.myHand, 10);
+      if (prev.length === 0 && next.length > 0 && state.phase === 'playing') {
+        triggerHandAnim('deal');
+      }
+      return next;
+    });
+    if (selectedTileId !== null && !state.myHand.some((t) => t.id === selectedTileId)) {
+      setSelectedTileId(null);
+    }
+  }, [state.myHand, state.roomId, state.roundNumber, state.phase]);
+
+  useEffect(() => {
+    if (!state.actionPrompt?.canChi) {
+      setShowChiPicker(false);
+    }
+  }, [state.actionPrompt]);
+
+  // Commercial Ting Helper powered by @youxian/shared (zero dark-tile leakage, <1ms)
+  const currentTingHints = useMemo<TingTileHint[]>(() => {
+    if (!state.rawSanitized || state.phase !== 'playing') return [];
+    try {
+      return getCurrentTingHints(state.rawSanitized);
+    } catch {
+      return [];
+    }
+  }, [state.rawSanitized, state.phase]);
+
+  const discardTingMap = useMemo<Record<number, TingTileHint[]>>(() => {
+    if (!state.rawSanitized || state.phase !== 'playing' || !state.canDiscard) return {};
+    try {
+      return getDiscardTingHints(state.rawSanitized);
+    } catch {
+      return {};
+    }
+  }, [state.rawSanitized, state.phase, state.canDiscard]);
+
+  const selectedTileObj = useMemo(
+    () => (selectedTileId !== null ? state.myHand.find((t) => t.id === selectedTileId) || null : null),
+    [selectedTileId, state.myHand],
+  );
+
+  const selectedTingHints = selectedTileId !== null ? discardTingMap[selectedTileId] || [] : [];
+
+  // Seat mapping relative to mySeat
+  const seatAt = (offset: number): SeatVM => {
+    const idx = (state.mySeat + offset) % 4;
+    return (
+      state.seats.find((s) => s.seatIndex === idx) || {
+        seatIndex: idx,
+        userId: `empty-${idx}`,
+        nickname: '空位等待',
+        avatar: `${idx}`,
+        score: 0,
+        isDealer: false,
+        dealerStreak: 0,
+        handCount: 0,
+        melds: [],
+        discards: [],
+        ready: false,
+        online: true,
+        hosted: false,
+        isAi: false,
+        wind: (['东', '南', '西', '北'] as const)[idx],
+      }
+    );
+  };
+
+  const selfSeat = seatAt(0);
+  const rightSeat = seatAt(1);
+  const topSeat = seatAt(2);
+  const leftSeat = seatAt(3);
+
+  const fxForSeat = (seatIdx: number) => actionFx.find((f) => f.seatIndex === seatIdx);
+  const bubbleForSeat = (seatIdx: number) => chatBubbles.find((b) => b.seatIndex === seatIdx);
+
+  const isMyTurnDiscard = state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  const discardableSet = useMemo(
+    () => (state.mustDiscardTileIds ? new Set(state.mustDiscardTileIds) : null),
+    [state.mustDiscardTileIds],
+  );
+  const canPlayTile = (tileId: number) =>
+    isMyTurnDiscard && (!discardableSet || discardableSet.has(tileId));
+
+  const handleTileTap = (tile: TileVM) => {
+    soundEngine.playClick();
+    if (selectedTileId === tile.id) {
+      if (canPlayTile(tile.id)) {
+        soundEngine.playTileClack();
+        onDiscard(tile.id);
+        setSelectedTileId(null);
+      } else {
+        setSelectedTileId(null);
+      }
+    } else {
+      setSelectedTileId(tile.id);
+    }
+  };
+
+  const applyManualOp = (
+    res: { columns: TileVM[][]; changed: boolean; notice?: string },
+    droppedIds?: number[],
+  ) => {
+    if (res.changed) {
+      setColumns(res.columns);
+      setSortMode('manual');
+      soundEngine.playTileClack(1.12);
+      if (droppedIds && droppedIds.length > 0) {
+        triggerDropSpring(droppedIds);
+      }
+    }
+    if (res.notice) {
+      flashArrangeToast(res.notice);
+    }
+  };
+
+  const computeDropTarget = (
+    curX: number,
+    curY: number,
+    tileId: number,
+    srcColIdx: number,
+  ): DragDropTarget => {
+    const zoneRect = handZoneRef.current?.getBoundingClientRect();
+    if (zoneRect && canPlayTile(tileId) && curY < zoneRect.top - 22) {
+      return { type: 'discard' };
+    }
+
+    const colCount = columnsRef.current.length;
+    const rects = colRefs.current.slice(0, colCount).map((el) => el?.getBoundingClientRect() || null);
+    if (rects.every((r) => !r)) return { type: 'none' };
+
+    const firstValid = rects.find((r) => r !== null)!;
+    const lastValid = [...rects].reverse().find((r) => r !== null)!;
+
+    if (curX < firstValid.left - 4) {
+      return { type: 'insert', insertIdx: 0 };
+    }
+    if (curX > lastValid.right + 4) {
+      return { type: 'insert', insertIdx: colCount };
+    }
+
+    for (let i = 0; i < colCount; i++) {
+      const r = rects[i];
+      if (!r) continue;
+      // Middle 64% of column = merge into column; outer edge / gap = split into new column
+      const margin = Math.max(5, r.width * 0.18);
+      if (curX >= r.left + margin && curX <= r.right - margin) {
+        if (i !== srcColIdx) return { type: 'merge', colIdx: i };
+        return { type: 'none' };
+      }
+      if (curX < r.left + margin) {
+        return { type: 'insert', insertIdx: i };
+      }
+    }
+    return { type: 'insert', insertIdx: colCount };
+  };
+
+  const handleTilePointerDown = (tile: TileVM, srcColIdx: number, e: React.PointerEvent) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const kanKinds = getProtectedKanKinds(columnsRef.current);
+    const tileKind = (tile.isBig ? 10 : 0) + tile.value;
+    setDragState({
+      tile,
+      srcColIdx,
+      isKan: kanKinds.has(tileKind),
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      smoothVx: 0,
+      dragging: false,
+      target: { type: 'none' },
+    });
+  };
+
+  // Global Pointer Move / Up listeners for smooth 60fps cross-touch/mouse manual arranging with 3D velocity tilt
+  useEffect(() => {
+    if (!dragState) return;
+    const onMove = (ev: PointerEvent) => {
+      setDragState((prev) => {
+        if (!prev) return null;
+        const dx = ev.clientX - prev.startX;
+        const dy = ev.clientY - prev.startY;
+        const stepVx = ev.clientX - prev.curX;
+        const smoothVx = Math.max(-24, Math.min(24, prev.smoothVx * 0.6 + stepVx * 0.4));
+        const dragging = prev.dragging || Math.hypot(dx, dy) >= 10;
+        const target = dragging
+          ? computeDropTarget(ev.clientX, ev.clientY, prev.tile.id, prev.srcColIdx)
+          : { type: 'none' as const };
+        return { ...prev, curX: ev.clientX, curY: ev.clientY, smoothVx, dragging, target };
+      });
+    };
+
+    const onUp = () => {
+      setDragState((prev) => {
+        if (!prev) return null;
+        if (!prev.dragging) {
+          handleTileTap(prev.tile);
+          return null;
+        }
+        if (prev.target.type === 'discard') {
+          if (canPlayTile(prev.tile.id)) {
+            soundEngine.playTileClack();
+            onDiscard(prev.tile.id);
+            setSelectedTileId(null);
+          }
+        } else if (prev.target.type === 'merge') {
+          const movedIds = prev.isKan
+            ? (columnsRef.current[prev.srcColIdx] || []).map((t) => t.id)
+            : [prev.tile.id];
+          const res = moveTileToColumn(columnsRef.current, prev.tile.id, prev.target.colIdx, 4);
+          applyManualOp(res, movedIds);
+          setSelectedTileId(prev.tile.id);
+        } else if (prev.target.type === 'insert') {
+          const movedIds = prev.isKan
+            ? (columnsRef.current[prev.srcColIdx] || []).map((t) => t.id)
+            : [prev.tile.id];
+          const res = splitTileToNewColumn(columnsRef.current, prev.tile.id, prev.target.insertIdx, 10);
+          applyManualOp(res, movedIds);
+          setSelectedTileId(prev.tile.id);
+        }
+        return null;
+      });
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [Boolean(dragState)]);
+
+  const handleToggleSort = () => {
+    soundEngine.playShuffleCascade(5);
+    const nextMode: 'smart' | 'face' = sortMode === 'smart' ? 'face' : 'smart';
+    setSortMode(nextMode);
+    setColumns(
+      nextMode === 'smart'
+        ? sortZipaiIntoColumns(state.myHand, 10)
+        : sortZipaiByFace(state.myHand, 10),
+    );
+    setSelectedTileId(null);
+    triggerHandAnim('sort');
+    flashArrangeToast(nextMode === 'smart' ? '已恢复智能理牌' : '已按牌面大小理牌');
+  };
+
+  const selectedColIdx = useMemo(
+    () => (selectedTileId !== null ? columns.findIndex((c) => c.some((t) => t.id === selectedTileId)) : -1),
+    [columns, selectedTileId],
+  );
+
+  const spotlightOriginLabel = useMemo(() => {
+    if (!state.spotlightTile) return '';
+    const rel = (state.spotlightTile.fromSeat - state.mySeat + 4) % 4;
+    const who = rel === 0 ? '我' : rel === 1 ? '下家' : rel === 2 ? '对家' : '上家';
+    return `${who}${state.spotlightTile.source === 'draw' ? '翻牌' : '出牌'}`;
+  }, [state.spotlightTile, state.mySeat]);
+
+  const ruleSummary = `${state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'}${
+    state.config.zhongZhuang ? '·连中' : ''
+  }${state.config.maxCap ? `·${state.config.maxCap}封顶` : ''}`;
+
+  // Adaptive tile sizing across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
+  const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
+  const isShortActionScreen = vp.height <= 420;
+  const handTileWidth = vp.isNarrowPortrait
+    ? columns.length >= 9
+      ? 28
+      : 32
+    : vp.isUltraShort
+      ? columns.length >= 9
+        ? 28
+        : 31
+      : vp.isShortLandscape
+        ? columns.length >= 9
+          ? 31
+          : 34
+        : columns.length >= 9
+          ? 48
+          : 54;
+  const handTileStepY = Math.round(handTileWidth * 1.02);
+
+  // 3D stacked deck layer count
+  const deckLayers = Math.max(1, Math.min(5, Math.ceil(state.deckRemaining / 5)));
+
+  const bgmActive = audio.bgmEnabled && !audio.muted;
+  const sfxActive = audio.sfxEnabled && !audio.muted;
+  const voiceActive = audio.voiceEnabled && !audio.muted;
+
+  const spotlightMatchesSelected =
+    selectedTileObj !== null &&
+    state.spotlightTile !== null &&
+    state.spotlightTile.tile.value === selectedTileObj.value &&
+    state.spotlightTile.tile.isBig === selectedTileObj.isBig;
+
+  const showManualArrangeBar =
+    selectedTileId !== null && selectedColIdx !== -1 && !dragState?.dragging;
+  const hasActionPrompt = Boolean(
+    state.actionPrompt &&
+      (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi),
+  );
+
+  const tableBgUrl =
+    themePrefs.tableTheme === 'mahogany'
+      ? './art/table_bg_rosewood.webp'
+      : themePrefs.tableTheme === 'porcelain'
+        ? './art/table_bg_porcelain.webp'
+        : './art/table_bg_jade.webp';
+
+  return (
+    <div
+      className={tableShaking ? 'table-shake-light' : undefined}
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        padding:
+          'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(5px, var(--safe-bottom)) max(12px, var(--safe-left))',
+        overflow: 'hidden',
+        position: 'relative',
+        backgroundColor: '#072418',
+        backgroundImage: `radial-gradient(ellipse 64% 56% at 50% 44%, rgba(254, 240, 138, 0.06) 0%, rgba(0, 0, 0, 0.04) 68%, rgba(0, 0, 0, 0.28) 100%), url(${tableBgUrl})`,
+        backgroundSize: '100% 100%',
+        backgroundPosition: 'center center',
+      }}
+    >
+
+      {/* Non-Blocking Portrait Suggestion Strip (allows immediate portrait play OR 1-tap landscape fullscreen) */}
+      {vp.isNarrowPortrait && !dismissPortraitTip && (
+        <div
+          className="animate-pop"
+          style={{
+            position: 'absolute',
+            top: 36,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 75,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            background: 'rgba(28, 12, 7, 0.94)',
+            border: '1.5px solid #fde047',
+            borderRadius: 999,
+            padding: '4px 10px',
+            fontSize: 11,
+            color: '#fff6d6',
+            boxShadow: '0 6px 18px rgba(0,0,0,0.6)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <PhoneLandscapeIcon size={13} /> 横屏体验更佳
+          </span>
+          {fs.supported && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                fs.enterLandscape();
+              }}
+              className="btn-gold"
+              style={{ padding: '2px 9px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+            >
+              <FullscreenIcon size={11} /> 一键全屏横屏
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDismissPortraitTip(true)}
+            className="btn-wood"
+            style={{ padding: '2px 7px', fontSize: 10 }}
+          >
+            继续竖屏
+          </button>
+        </div>
+      )}
+
+      {/* Reconnecting Banner */}
+      {state.connectionStatus === 'reconnecting' && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 36,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 70,
+            background: 'rgba(180, 83, 9, 0.94)',
+            border: '1px solid #fde047',
+            borderRadius: 999,
+            padding: '4px 16px',
+            fontSize: 12,
+            fontWeight: 700,
+            color: '#fffbeb',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+          }}
+        >
+          <SparkBoltIcon size={13} /> 网络波动，正在自动断线重连...
+        </div>
+      )}
+
+      {/* ===== Floating Native Game Table HUD (Left Plaque + Right Orbs, NO full-width web bar!) ===== */}
+      <div
+        style={{
+          zIndex: 10,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+          flexShrink: 0,
+        }}
+      >
+        {/* Top-Left Floating Mahogany Room/Round Plaque */}
+        <div
+          className="game-hud-plaque"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '2px 9px 2px 3px',
+            borderRadius: 999,
+            fontSize: 10.5,
+            color: '#f5e2ba',
+            minWidth: 0,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onLeaveTable();
+            }}
+            className="btn-wood"
+            style={{ padding: '2px 8px', fontSize: 10, borderRadius: 999, whiteSpace: 'nowrap' }}
+          >
+            {state.mode === 'offline' ? '← 存退' : '← 大厅'}
+          </button>
+          {state.mode === 'offline' ? (
+            <span
+              style={{
+                background: 'rgba(16, 104, 68, 0.8)',
+                border: '1px solid #6ee7b7',
+                borderRadius: 999,
+                padding: '1px 7px',
+                fontSize: 9.5,
+                fontWeight: 800,
+                color: '#d1fae5',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+              }}
+            >
+              <OfflinePadIcon size={11} /> 单机 · {AI_DIFFICULTY_META[state.aiDifficulty || 'NORMAL'].label}
+              {state.tierLabel ? ` · ${state.tierLabel}` : ''}
+            </span>
+          ) : (
+            <span
+              style={{
+                fontWeight: 800,
+                color: '#ffe066',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+              }}
+            >
+              <OnlineGlobeIcon size={12} /> {state.roomCode}
+            </span>
+          )}
+          <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1' }}>
+            第{state.roundNumber}/{state.totalRounds}局
+          </span>
+          <span className="compact-hide-sm" style={{ color: '#a7f3d0', whiteSpace: 'nowrap', fontSize: 10 }}>
+            {ruleSummary}
+          </span>
+          {state.mode === 'online' && (
+            <span
+              className="compact-hide-sm"
+              style={{
+                fontSize: 9.5,
+                color: state.connectionStatus === 'connected' ? '#4ade80' : '#fbbf24',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              ● {state.connectionStatus === 'connected' ? '在线' : '重连'}
+            </span>
+          )}
+        </div>
+
+        {/* Top-Right Floating Game Action Orbs & Pills */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onToggleHosting();
+            }}
+            className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+            style={{
+              height: 26,
+              padding: '0 8px',
+              borderRadius: 999,
+              fontSize: 10,
+              fontWeight: 800,
+              color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+            }}
+          >
+            {selfSeat.hosted ? '取消托管' : '托管'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenQuickScoring();
+            }}
+            className="game-hud-plaque"
+            style={{
+              height: 26,
+              padding: '0 8px',
+              borderRadius: 999,
+              fontSize: 10,
+              fontWeight: 800,
+              color: '#fde047',
+            }}
+            title="牌型倍率速查"
+          >
+            速查
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowChat(true);
+            }}
+            className="game-orb-btn"
+            style={{ width: 26, height: 26 }}
+            title="快捷语与表情"
+          >
+            <ChatIcon size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+            }}
+            className="game-orb-btn"
+            style={{ width: 26, height: 26, opacity: bgmActive ? 1 : 0.48 }}
+            title={bgmActive ? '关闭音乐' : '开启音乐'}
+          >
+            <MusicIcon size={13} muted={!bgmActive} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
+              if (!audio.sfxEnabled) soundEngine.playClick();
+            }}
+            className="game-orb-btn"
+            style={{ width: 26, height: 26, opacity: sfxActive ? 1 : 0.48 }}
+            title={sfxActive ? '关闭音效' : '开启音效'}
+          >
+            <SoundIcon size={13} muted={!sfxActive} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
+            }}
+            className="game-orb-btn"
+            style={{ width: 26, height: 26, opacity: voiceActive ? 1 : 0.48 }}
+            title={voiceActive ? '关闭报牌语音' : '开启报牌语音'}
+          >
+            <VoiceIcon size={13} muted={!voiceActive} />
+          </button>
+          {fs.supported && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                fs.toggleFullscreen();
+              }}
+              className="game-orb-btn"
+              style={{ width: 26, height: 26 }}
+              title={fs.isFullscreen ? '退出全屏' : '全屏模式'}
+            >
+              <FullscreenIcon size={12} active={fs.isFullscreen} />
+            </button>
+          )}
+          {state.mode === 'online' && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onRequestDismiss();
+              }}
+              className="game-hud-plaque"
+              style={{ height: 26, padding: '0 8px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: '#fca5a5' }}
+            >
+              解散
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenSettings();
+            }}
+            className="game-orb-btn"
+            style={{ width: 26, height: 26 }}
+            title="设置"
+          >
+            <SettingsIcon size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* ===== Main 4-Seat Table Arena ===== */}
+      <div
+        style={{
+          zIndex: 5,
+          flex: 1,
+          minHeight: 0,
+          display: 'grid',
+          gridTemplateColumns: vp.isNarrowPortrait
+            ? '86px 1fr 86px'
+            : 'minmax(124px, 19%) 1fr minmax(124px, 19%)',
+          gridTemplateRows: 'auto 1fr',
+          gap: 4,
+          paddingTop: 2,
+          position: 'relative',
+        }}
+      >
+        {/* Top Seat (对家) */}
+        <div
+          style={{
+            gridColumn: '1 / span 3',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+          <SeatPlate
+            seat={topSeat}
+            isActive={state.phase === 'playing' && state.currentTurnSeat === topSeat.seatIndex}
+            isWaiting={state.phase === 'waiting'}
+            countdownSec={state.turnCountdownSec}
+            fx={fxForSeat(topSeat.seatIndex)}
+            fxDirection="down"
+            bubble={bubbleForSeat(topSeat.seatIndex)}
+            compact
+            onClickAvatar={() => setPropPopoverSeat(topSeat.seatIndex as SeatIndex)}
+          />
+          <MeldCluster
+            melds={topSeat.melds}
+            isOpponent
+            compact
+            matchTile={selectedTileObj}
+            cardBack={themePrefs.cardBack}
+          />
+        </div>
+
+        {/* Left Seat (上家) */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            gap: 4,
+            overflow: 'visible',
+          }}
+        >
+          <SeatPlate
+            seat={leftSeat}
+            isActive={state.phase === 'playing' && state.currentTurnSeat === leftSeat.seatIndex}
+            isWaiting={state.phase === 'waiting'}
+            countdownSec={state.turnCountdownSec}
+            fx={fxForSeat(leftSeat.seatIndex)}
+            fxDirection="right"
+            bubble={bubbleForSeat(leftSeat.seatIndex)}
+            compact
+            portraitSide={vp.isNarrowPortrait}
+            onClickAvatar={() => setPropPopoverSeat(leftSeat.seatIndex as SeatIndex)}
+          />
+          <MeldCluster
+            melds={leftSeat.melds}
+            isOpponent
+            compact
+            matchTile={selectedTileObj}
+            cardBack={themePrefs.cardBack}
+          />
+          <DiscardStrip tiles={leftSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+        </div>
+
+        {/* Center Felt Zone: 3D Deck Stack + Spotlight Tile OR Waiting Controls */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+            gap: 5,
+            marginTop: -10,
+          }}
+        >
+          {/* Pure Embossed Gold Calligraphy Watermark (no rectangular CSS box!) */}
+          <div
+            style={{
+              position: 'absolute',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              pointerEvents: 'none',
+              userSelect: 'none',
+              opacity: 0.16,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: 'var(--font-serif)',
+                fontSize: 'clamp(20px, 2.8vw, 34px)',
+                fontWeight: 900,
+                letterSpacing: 10,
+                color: '#f5cb5c',
+                textShadow: '0 2px 4px rgba(0,0,0,0.65)',
+              }}
+            >
+              攸县碰胡
+            </div>
+          </div>
+
+          {state.phase === 'waiting' ? (
+            <div
+              className="wood-panel animate-pop"
+              style={{
+                padding: '10px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 8,
+                zIndex: 8,
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
+                房间号 <span style={{ fontSize: 18, letterSpacing: 2 }}>{state.roomCode}</span> · 等待牌友入座
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(state.roomCode).catch(() => {});
+                    setCopiedCode(true);
+                    setTimeout(() => setCopiedCode(false), 1800);
+                  }}
+                  className="btn-wood"
+                  style={{ padding: '6px 14px', fontSize: 12 }}
+                >
+                  {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onToggleReady();
+                  }}
+                  className={selfSeat.ready ? 'btn-wood' : 'btn-jade'}
+                  style={{ padding: '6px 18px', fontSize: 12 }}
+                >
+                  {selfSeat.ready ? '已准备' : '点击准备'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onFillAiAndStart();
+                  }}
+                  className="btn-gold"
+                  style={{ padding: '6px 18px', fontSize: 12 }}
+                >
+                  AI补位立即开局
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: isLargeTable ? 28 : 22, zIndex: 6 }}>
+              {/* 3D Layered Deck Stack (牌墩 — grounded shadow + gentle top-card 3D levitation) */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 3,
+                  filter: 'drop-shadow(0 6px 7px rgba(0, 0, 0, 0.56))',
+                }}
+              >
+                <div style={{ position: 'relative', width: isLargeTable ? 46 : 38, height: isLargeTable ? 104 : 86 }}>
+                  {Array.from({ length: deckLayers }).map((_, li) => {
+                    const isTopDeckCard = li === deckLayers - 1;
+                    return (
+                      <div
+                        key={li}
+                        className={isTopDeckCard ? 'deck-top-float-3d' : undefined}
+                        style={{
+                          position: 'absolute',
+                          left: (deckLayers - 1 - li) * 2,
+                          top: (deckLayers - 1 - li) * 2,
+                          opacity: 0.72 + (li / deckLayers) * 0.28,
+                        }}
+                      >
+                        <TileSVG faceDown cardBack={themePrefs.cardBack} width={isLargeTable ? 35 : 29} />
+                      </div>
+                    );
+                  })}
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: -2,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'linear-gradient(180deg, #3a170c, #180905)',
+                      border: '1.5px solid #f5cb5c',
+                      borderRadius: 7,
+                      padding: '0 7px',
+                      fontSize: isLargeTable ? 11.5 : 10.5,
+                      fontWeight: 900,
+                      color: '#fde047',
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 3px 8px rgba(0,0,0,0.6)',
+                    }}
+                  >
+                    余 {state.deckRemaining}
+                  </span>
+                </div>
+              </div>
+
+              {/* Current Spotlight: True Double-Sided 180° 3D Flip Reveal (draw) OR Directional 3D Parabola Throw + Impact Ring (discard) */}
+              {state.spotlightTile && (() => {
+                const spot = state.spotlightTile;
+                const spotW = isLargeTable ? 50 : vp.isUltraShort ? 36 : 42;
+                const relSeat = (spot.fromSeat - state.mySeat + 4) % 4;
+                const throwVars: React.CSSProperties =
+                  relSeat === 0
+                    ? ({ '--throw-from-x': '0px', '--throw-from-y': '66px', '--throw-rot-z': '9deg' } as React.CSSProperties)
+                    : relSeat === 1
+                      ? ({ '--throw-from-x': '90px', '--throw-from-y': '0px', '--throw-rot-z': '-12deg' } as React.CSSProperties)
+                      : relSeat === 2
+                        ? ({ '--throw-from-x': '0px', '--throw-from-y': '-64px', '--throw-rot-z': '-9deg' } as React.CSSProperties)
+                        : ({ '--throw-from-x': '-90px', '--throw-from-y': '0px', '--throw-rot-z': '12deg' } as React.CSSProperties);
+
+                return (
+                  <div
+                    key={`${spot.tile.id}-${spot.source}-${spot.fromSeat}`}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      position: 'relative',
+                    }}
+                  >
+                    <div
+                      className={spotlightMatchesSelected ? 'same-tile-match' : undefined}
+                      style={{ position: 'relative', display: 'inline-flex' }}
+                    >
+                      <span className="spotlight-halo" />
+                      {spot.source === 'discard' && <span className="tile-impact-ring" aria-hidden="true" />}
+
+                      {spot.source === 'draw' ? (
+                        <div className="flip-card-3d">
+                          <div className="flip-card-inner-3d">
+                            <div className="flip-card-face-3d">
+                              <TileSVG faceDown cardBack={themePrefs.cardBack} width={spotW} />
+                            </div>
+                            <div className="flip-card-face-3d flip-card-front-3d">
+                              <TileSVG
+                                value={spot.tile.value}
+                                isBig={spot.tile.isBig}
+                                width={spotW}
+                                highlighted
+                                badge="翻"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="animate-throw-3d" style={throwVars}>
+                          <TileSVG
+                            value={spot.tile.value}
+                            isBig={spot.tile.isBig}
+                            width={spotW}
+                            highlighted
+                            badge="出"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: '#fff4cc',
+                        background: 'rgba(18, 9, 6, 0.72)',
+                        border: '1px solid rgba(245,203,92,0.4)',
+                        padding: '1px 8px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {spotlightOriginLabel}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Lightweight Live Play-by-Play / Turn Notice Strip (mutually exclusive with Manual Arrange, Dragging, AND Active Action Prompt!) */}
+          {state.phase === 'playing' && !showManualArrangeBar && !dragState?.dragging && !hasActionPrompt && (
+            <div
+              style={{
+                fontSize: 10.5,
+                color: isMyTurnDiscard ? '#fef08a' : '#d1fae5',
+                background: isMyTurnDiscard ? 'rgba(146, 64, 14, 0.72)' : 'rgba(10, 14, 12, 0.46)',
+                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.14)',
+                borderRadius: 999,
+                padding: '2px 12px',
+                fontWeight: 700,
+                zIndex: 6,
+                maxWidth: '94%',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {isMyTurnDiscard
+                ? '轮到您出牌：单击选中再点 / 双击 / 上滑即可出牌'
+                : state.lastActionNotice ||
+                  `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`}
+            </div>
+          )}
+        </div>
+
+        {/* Right Seat (下家) */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+            gap: 4,
+            overflow: 'visible',
+          }}
+        >
+          <SeatPlate
+            seat={rightSeat}
+            isActive={state.phase === 'playing' && state.currentTurnSeat === rightSeat.seatIndex}
+            isWaiting={state.phase === 'waiting'}
+            countdownSec={state.turnCountdownSec}
+            fx={fxForSeat(rightSeat.seatIndex)}
+            fxDirection="left"
+            bubble={bubbleForSeat(rightSeat.seatIndex)}
+            compact
+            portraitSide={vp.isNarrowPortrait}
+            onClickAvatar={() => setPropPopoverSeat(rightSeat.seatIndex as SeatIndex)}
+          />
+          <MeldCluster
+            melds={rightSeat.melds}
+            isOpponent
+            compact
+            matchTile={selectedTileObj}
+            cardBack={themePrefs.cardBack}
+          />
+          <DiscardStrip tiles={rightSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+        </div>
+      </div>
+
+      {/* ===== Floating Ting Preview Bar (when selecting a Ting-capable tile OR expanded Current Ting) ===== */}
+      {(selectedTingHints.length > 0 || (showCurrentTingPopover && currentTingHints.length > 0)) && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: vp.isUltraShort ? 108 : 'clamp(124px, 31dvh, 178px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 38,
+          }}
+        >
+          {selectedTingHints.length > 0 ? (
+            <TingHintStrip title="打出此牌听" hints={selectedTingHints} />
+          ) : (
+            <TingHintStrip
+              title="当前听牌"
+              hints={currentTingHints}
+              onClose={() => setShowCurrentTingPopover(false)}
+            />
+          )}
+        </div>
+      )}
+
+      {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (ZERO overlap with deck spotlight or hand tiles!) ===== */}
+      {state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isShortActionScreen ? 'clamp(92px, 24dvh, 108px)' : 'clamp(112px, 24dvh, 146px)',
+            right: vp.isNarrowPortrait ? 12 : 'clamp(18px, 3.5vw, 48px)',
+            zIndex: 42,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-end',
+            gap: 7,
+          }}
+        >
+          {/* Chi / Bi Combination Picker Panel */}
+          {showChiPicker && state.actionPrompt.chiOptions.length > 0 && (
+            <div
+              className="wood-panel animate-pop"
+              style={{
+                padding: '8px 12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                maxWidth: 'min(440px, 88vw)',
+              }}
+            >
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center' }}>
+                请选择吃牌组合（含必填下比门子）
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {state.actionPrompt.chiOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playAction('chi');
+                      setShowChiPicker(false);
+                      onActionChi(opt);
+                    }}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '6px 8px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 76, 51, 0.78)',
+                      border: '1.5px solid #6ee7b7',
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                      {opt.chiTiles.map((t, i) => (
+                        <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={22} />
+                      ))}
+                      {opt.biGroups.length > 0 && (
+                        <>
+                          <span style={{ fontSize: 10, color: '#fde047', fontWeight: 900, padding: '0 2px' }}>
+                            比
+                          </span>
+                          {opt.biGroups.flat().map((t, i) => (
+                            <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={20} />
+                          ))}
+                        </>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 10, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Chunky 3D Embossed Lacquer / Jade Circular Seal Action Buttons (ergonomic right-thumb sizing) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 10 : 14 }}>
+            {state.actionPrompt.canHu && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                {state.actionPrompt.huPreviewText && (
+                  <span
+                    style={{
+                      background: 'rgba(127, 29, 29, 0.95)',
+                      border: '1px solid #fde047',
+                      color: '#fef08a',
+                      borderRadius: 999,
+                      padding: '1px 9px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 3px 10px rgba(0,0,0,0.55)',
+                    }}
+                  >
+                    {state.actionPrompt.huPreviewText}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onActionHu();
+                  }}
+                  className="btn-red game-seal-3d animate-pulse-gold"
+                  style={{
+                    width: isShortActionScreen ? 56 : 66,
+                    height: isShortActionScreen ? 56 : 66,
+                    fontSize: isShortActionScreen ? 25 : 30,
+                    boxShadow: '0 5px 0 #580606, 0 10px 24px rgba(185,28,28,0.68), inset 0 2px 2px rgba(255,244,214,0.55)',
+                  }}
+                >
+                  胡
+                </button>
+              </div>
+            )}
+            {state.actionPrompt.canPeng && (
+              <button
+                type="button"
+                onClick={() => {
+                  onActionPeng();
+                }}
+                className="btn-gold game-seal-3d animate-pulse-gold"
+                style={{
+                  width: isShortActionScreen ? 50 : 58,
+                  height: isShortActionScreen ? 50 : 58,
+                  fontSize: isShortActionScreen ? 22 : 25,
+                  boxShadow: '0 4px 0 #744206, 0 10px 20px rgba(0,0,0,0.56), inset 0 2px 2px rgba(255,255,255,0.75)',
+                }}
+              >
+                碰
+              </button>
+            )}
+            {state.actionPrompt.canChi && (
+              <button
+                type="button"
+                onClick={() => {
+                  const opts = state.actionPrompt?.chiOptions || [];
+                  if (opts.length === 1) {
+                    onActionChi(opts[0]);
+                  } else {
+                    soundEngine.playClick();
+                    setShowChiPicker((s) => !s);
+                  }
+                }}
+                className="btn-jade game-seal-3d animate-pulse-gold"
+                style={{
+                  width: isShortActionScreen ? 50 : 58,
+                  height: isShortActionScreen ? 50 : 58,
+                  fontSize: isShortActionScreen ? 22 : 25,
+                  boxShadow: '0 4px 0 #04331f, 0 10px 20px rgba(0,0,0,0.56), inset 0 2px 2px rgba(236,253,245,0.55)',
+                }}
+              >
+                吃
+              </button>
+            )}
+            {state.actionPrompt.canPass && !state.actionPrompt.isForcedHu && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playAction('pass');
+                  setShowChiPicker(false);
+                  onActionPass();
+                }}
+                className="btn-wood game-seal-3d"
+                style={{
+                  width: isShortActionScreen ? 42 : 48,
+                  height: isShortActionScreen ? 42 : 48,
+                  fontSize: isShortActionScreen ? 16 : 19,
+                  boxShadow: '0 3px 0 #180703, 0 8px 16px rgba(0,0,0,0.52), inset 0 1px 1px rgba(255,235,175,0.28)',
+                }}
+              >
+                过
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===== Bottom Self Player Area (Seat + Ting Pill + Melds + Vertical Hand Columns) ===== */}
+      <section
+        style={{
+          zIndex: 15,
+          display: 'grid',
+          gridTemplateColumns: vp.isNarrowPortrait ? '1fr' : 'auto 1fr auto',
+          alignItems: 'flex-end',
+          gap: vp.isNarrowPortrait ? 4 : 8,
+          paddingTop: 2,
+          flexShrink: 0,
+        }}
+      >
+        {/* Self Seat + Current Ting Pill + Self Melds + Discards */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: vp.isNarrowPortrait ? 'row' : 'column',
+            gap: 4,
+            alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5 }}>
+            <MeldCluster
+              melds={selfSeat.melds}
+              compact
+              matchTile={selectedTileObj}
+              cardBack={themePrefs.cardBack}
+            />
+            <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <SeatPlate
+              seat={selfSeat}
+              isActive={state.phase === 'playing' && state.currentTurnSeat === selfSeat.seatIndex}
+              isWaiting={state.phase === 'waiting'}
+              countdownSec={state.turnCountdownSec}
+              fx={fxForSeat(selfSeat.seatIndex)}
+              fxDirection="up"
+              bubble={bubbleForSeat(selfSeat.seatIndex)}
+              compact
+            />
+            {currentTingHints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowCurrentTingPopover((s) => !s);
+                }}
+                className="btn-gold animate-pulse-gold"
+                style={{
+                  padding: '4px 9px',
+                  fontSize: 11,
+                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <TingSparkIcon size={12} /> 听牌 ({currentTingHints.reduce((a, b) => a + b.remaining, 0)}张)
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (3D Perspective Arc + Wave Flip + Drag Tilt + Spring Drop!) */}
+        <div
+          ref={handZoneRef}
+          style={{
+            position: 'relative',
+            perspective: '950px',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+            gap: columns.length >= 9 ? 3 : 6,
+            minHeight: vp.isUltraShort ? 96 : 114,
+            paddingTop: 12,
+            paddingBottom: 6,
+            paddingLeft: 8,
+            paddingRight: 8,
+            overflowX: 'auto',
+          }}
+        >
+          {/* Floating Drag-to-Discard Golden Zone (appears when dragging a discardable tile!) */}
+          {dragState?.dragging && canPlayTile(dragState.tile.id) && (
+            <div
+              style={{
+                position: 'fixed',
+                left: '50%',
+                top: Math.max(42, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 42),
+                transform: 'translateX(-50%)',
+                zIndex: 82,
+                padding: '5px 22px',
+                borderRadius: 999,
+                border:
+                  dragState.target.type === 'discard'
+                    ? '2px dashed #fef08a'
+                    : '1.5px dashed rgba(253,224,71,0.58)',
+                background:
+                  dragState.target.type === 'discard'
+                    ? 'rgba(180, 83, 9, 0.94)'
+                    : 'rgba(18, 9, 6, 0.82)',
+                color: '#fffbeb',
+                fontSize: 12,
+                fontWeight: 900,
+                pointerEvents: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                boxShadow:
+                  dragState.target.type === 'discard'
+                    ? '0 0 20px rgba(253,224,71,0.7)'
+                    : '0 4px 12px rgba(0,0,0,0.45)',
+              }}
+            >
+              {dragState.target.type === 'discard' ? (
+                <>
+                  <TingSparkIcon size={13} /> 松手立即出牌！
+                </>
+              ) : (
+                '↑ 上拖至此区域出牌 · 左右拖手工理牌'
+              )}
+            </div>
+          )}
+
+          {/* One-Handed Quick Manual Arrange Micro-Bar (pure sorting only — unified Discard stays at bottom-right gold button!) */}
+          {showManualArrangeBar && (
+            <div
+              className="animate-pop"
+              style={{
+                position: 'fixed',
+                left: '50%',
+                top: Math.max(38, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 34),
+                transform: 'translateX(-50%)',
+                zIndex: 36,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'linear-gradient(180deg, rgba(44, 18, 10, 0.95), rgba(20, 8, 5, 0.96))',
+                border: '1px solid rgba(245, 203, 92, 0.78)',
+                borderRadius: 999,
+                padding: '3px 9px',
+                boxShadow: '0 6px 18px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.22)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <button
+                type="button"
+                disabled={selectedColIdx <= 0}
+                onClick={() =>
+                  applyManualOp(
+                    moveTileToColumn(columns, selectedTileId, selectedColIdx - 1, 4),
+                    [selectedTileId],
+                  )
+                }
+                className="btn-wood"
+                style={{ padding: '2px 7px', fontSize: 10.5 }}
+              >
+                ← 入左列
+              </button>
+              <button
+                type="button"
+                disabled={selectedColIdx >= columns.length - 1}
+                onClick={() =>
+                  applyManualOp(
+                    moveTileToColumn(columns, selectedTileId, selectedColIdx + 1, 4),
+                    [selectedTileId],
+                  )
+                }
+                className="btn-wood"
+                style={{ padding: '2px 7px', fontSize: 10.5 }}
+              >
+                入右列 →
+              </button>
+              <button
+                type="button"
+                disabled={columns[selectedColIdx]?.length <= 1 || columns.length >= 10}
+                onClick={() =>
+                  applyManualOp(
+                    splitTileToNewColumn(columns, selectedTileId, selectedColIdx + 1, 10),
+                    [selectedTileId],
+                  )
+                }
+                className="btn-wood"
+                style={{ padding: '2px 7px', fontSize: 10.5, color: '#a7f3d0' }}
+              >
+                ＋ 拆新列
+              </button>
+              <button
+                type="button"
+                disabled={selectedColIdx <= 0}
+                onClick={() =>
+                  applyManualOp(
+                    moveHandColumn(columns, selectedColIdx, selectedColIdx - 1),
+                    (columns[selectedColIdx] || []).map((t) => t.id),
+                  )
+                }
+                className="btn-wood"
+                style={{ padding: '2px 6px', fontSize: 10.5 }}
+                title="整列左移"
+              >
+                ⇄左
+              </button>
+              <button
+                type="button"
+                disabled={selectedColIdx >= columns.length - 1}
+                onClick={() =>
+                  applyManualOp(
+                    moveHandColumn(columns, selectedColIdx, selectedColIdx + 1),
+                    (columns[selectedColIdx] || []).map((t) => t.id),
+                  )
+                }
+                className="btn-wood"
+                style={{ padding: '2px 6px', fontSize: 10.5 }}
+                title="整列右移"
+              >
+                右⇄
+              </button>
+            </div>
+          )}
+
+          {/* Arrange Toast Feedback */}
+          {arrangeToast && (
+            <div
+              className="animate-pop"
+              style={{
+                position: 'fixed',
+                left: '50%',
+                bottom: vp.isUltraShort ? 120 : 148,
+                transform: 'translateX(-50%)',
+                zIndex: 85,
+                background: 'rgba(24, 10, 6, 0.94)',
+                border: '1px solid #fde047',
+                borderRadius: 999,
+                padding: '3px 12px',
+                fontSize: 11,
+                fontWeight: 700,
+                color: '#fef08a',
+                pointerEvents: 'none',
+              }}
+            >
+              {arrangeToast}
+            </div>
+          )}
+
+          {columns.map((col, colIdx) => {
+            const tileH = Math.round(handTileWidth * (124 / 46));
+            const colHeight = tileH + (col.length - 1) * handTileStepY;
+            const isMergeHighlight =
+              dragState?.dragging &&
+              dragState.target.type === 'merge' &&
+              dragState.target.colIdx === colIdx;
+            const showInsertBefore =
+              dragState?.dragging &&
+              dragState.target.type === 'insert' &&
+              dragState.target.insertIdx === colIdx;
+            const showInsertAfter =
+              colIdx === columns.length - 1 &&
+              dragState?.dragging &&
+              dragState.target.type === 'insert' &&
+              dragState.target.insertIdx === columns.length;
+            // Subtle 3D arc perspective across hand columns (zero hit-target drift!)
+            const centerOffset = colIdx - (columns.length - 1) / 2;
+            const arcDeg = Math.max(-6, Math.min(6, -centerOffset * 1.15));
+            const arcY = Math.round(Math.abs(centerOffset) * 0.9 * 10) / 10;
+
+            return (
+              <React.Fragment key={`col-${colIdx}`}>
+                {showInsertBefore && (
+                  <div
+                    style={{
+                      width: 3,
+                      height: Math.max(88, colHeight),
+                      borderRadius: 3,
+                      background: 'linear-gradient(180deg, #fffbeb, #fde047, #d97706)',
+                      boxShadow: '0 0 10px rgba(253,224,71,0.95)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <div
+                  ref={(el) => {
+                    colRefs.current[colIdx] = el;
+                  }}
+                  style={{
+                    position: 'relative',
+                    width: handTileWidth,
+                    height: colHeight,
+                    flexShrink: 0,
+                    borderRadius: 8,
+                    transformStyle: 'preserve-3d',
+                    transform: themePrefs.reducedMotion
+                      ? undefined
+                      : `rotateY(${arcDeg.toFixed(2)}deg) translateY(${arcY}px)`,
+                    outline: isMergeHighlight ? '2px solid #fde047' : 'none',
+                    outlineOffset: 2,
+                    boxShadow: isMergeHighlight ? '0 0 14px rgba(253,224,71,0.75)' : 'none',
+                    transition: 'outline 0.1s ease, box-shadow 0.1s ease, transform 0.2s ease',
+                  }}
+                >
+                  {col.map((tile, rowIdx) => {
+                    const isSel = selectedTileId === tile.id;
+                    const isBeingDragged =
+                      dragState?.dragging &&
+                      (dragState.tile.id === tile.id ||
+                        (dragState.isKan && dragState.srcColIdx === colIdx));
+                    const lockedKan =
+                      isMyTurnDiscard && discardableSet !== null && !discardableSet.has(tile.id);
+                    const canTingAfterDiscard =
+                      isMyTurnDiscard && !lockedKan && (discardTingMap[tile.id]?.length ?? 0) > 0;
+                    const topPx = rowIdx * handTileStepY;
+                    const tileBadge =
+                      lockedKan && rowIdx === 0 ? '坎' : canTingAfterDiscard ? '听' : undefined;
+                    const isDropSpring = Boolean(dropSpring && dropSpring.tileIds.includes(tile.id));
+                    const tileAnimClass = isDropSpring
+                      ? 'tile-drop-spring-3d'
+                      : handAnim.kind === 'sort'
+                        ? 'tile-sort-wave-3d'
+                        : handAnim.kind === 'deal'
+                          ? 'tile-deal-wave-3d'
+                          : undefined;
+                    const tileAnimDelay =
+                      isDropSpring
+                        ? '0ms'
+                        : handAnim.kind === 'sort'
+                          ? `${colIdx * 32 + rowIdx * 14}ms`
+                          : handAnim.kind === 'deal'
+                            ? `${colIdx * 36 + rowIdx * 16}ms`
+                            : undefined;
+                    return (
+                      <div
+                        key={
+                          isDropSpring
+                            ? `${tile.id}-drop-${dropSpring?.seq}`
+                            : handAnim.kind !== 'none'
+                              ? `${tile.id}-${handAnim.kind}-${handAnim.seq}`
+                              : tile.id
+                        }
+                        className={tileAnimClass}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: topPx,
+                          zIndex: isSel ? 35 : rowIdx + 1,
+                          opacity: isBeingDragged ? 0.28 : 1,
+                          touchAction: 'none',
+                          animationDelay: tileAnimDelay,
+                        }}
+                      >
+                        <TileSVG
+                          value={tile.value}
+                          isBig={tile.isBig}
+                          width={handTileWidth}
+                          interactive
+                          selected={isSel}
+                          highlighted={canTingAfterDiscard && !isSel}
+                          kanProtected={lockedKan}
+                          badge={tileBadge}
+                          onDoubleClick={() => {
+                            if (canPlayTile(tile.id)) {
+                              soundEngine.playTileClack();
+                              onDiscard(tile.id);
+                              setSelectedTileId(null);
+                            }
+                          }}
+                          onPointerDown={(e) => handleTilePointerDown(tile, colIdx, e)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                {showInsertAfter && (
+                  <div
+                    style={{
+                      width: 3,
+                      height: Math.max(88, colHeight),
+                      borderRadius: 3,
+                      background: 'linear-gradient(180deg, #fffbeb, #fde047, #d97706)',
+                      boxShadow: '0 0 10px rgba(253,224,71,0.95)',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Floating 3D Velocity-Tilted Drag Ghost Preview (follows finger / mouse smoothly at 60fps!) */}
+        {dragState?.dragging && (() => {
+          const rotZ = Math.max(-14, Math.min(14, dragState.smoothVx * 0.85));
+          const rotY = Math.max(-22, Math.min(22, dragState.smoothVx * 1.4));
+          return (
+            <div
+              style={{
+                position: 'fixed',
+                left: dragState.curX - handTileWidth / 2,
+                top: dragState.curY - Math.round(handTileWidth * 1.35),
+                zIndex: 96,
+                pointerEvents: 'none',
+                transform: themePrefs.reducedMotion
+                  ? 'scale(1.06)'
+                  : `perspective(700px) scale3d(1.12, 1.12, 1) rotateZ(${rotZ.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateX(8deg)`,
+                filter: 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.78))',
+                transition: 'transform 60ms linear',
+              }}
+            >
+              {dragState.isKan && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: -5,
+                    borderRadius: 10,
+                    background: 'radial-gradient(circle, rgba(253,224,71,0.45) 0%, rgba(217,119,6,0.08) 70%)',
+                    border: '1.5px solid rgba(254,240,138,0.82)',
+                    boxShadow: '0 0 18px rgba(253,224,71,0.75)',
+                  }}
+                />
+              )}
+              <TileSVG
+                value={dragState.tile.value}
+                isBig={dragState.tile.isBig}
+                width={handTileWidth}
+                highlighted
+                badge={dragState.isKan ? '整坎' : dragState.target.type === 'discard' ? '出' : undefined}
+              />
+            </div>
+          );
+        })()}
+
+        {/* Right Hand Quick Controls: Discard Selected + Hold-to-Talk + Auto-Sort */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: vp.isNarrowPortrait ? 'row' : 'column',
+            gap: 5,
+            alignItems: 'flex-end',
+            justifyContent: 'flex-end',
+          }}
+        >
+          {selectedTileId !== null && canPlayTile(selectedTileId) && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playTileClack();
+                onDiscard(selectedTileId);
+                setSelectedTileId(null);
+              }}
+              className="btn-gold animate-pulse-gold"
+              style={{ padding: '6px 13px', fontSize: 12 }}
+            >
+              出牌 ↑
+            </button>
+          )}
+          {state.mode === 'offline' ? (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setShowChat(true);
+              }}
+              className="btn-wood"
+              style={{
+                padding: '5px 10px',
+                fontSize: 11,
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+              title="发送快捷表情与湘味快捷语"
+            >
+              <EmojiMaskIcon size={13} />
+              快捷表情
+            </button>
+          ) : (
+            <button
+              type="button"
+              onPointerDown={handleMicDown}
+              onPointerMove={handleMicMove}
+              onPointerUp={handleMicUp}
+              onPointerCancel={handleMicUp}
+              onPointerLeave={isRecordingVoice ? handleMicUp : undefined}
+              className={isRecordingVoice ? 'btn-red animate-pulse-gold' : 'btn-wood'}
+              style={{
+                padding: '5px 9px',
+                fontSize: 11,
+                whiteSpace: 'nowrap',
+                touchAction: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+              title="按住说话，上滑取消，松开发送语音"
+            >
+              <MicIcon size={12} />
+              {isRecordingVoice ? `${recordingSec}s` : '按住说话'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleSort}
+            className={sortMode === 'manual' ? 'btn-gold' : 'btn-wood'}
+            style={{ padding: '5px 10px', fontSize: 11, whiteSpace: 'nowrap' }}
+            title="点击切换智能理牌 / 按牌面整理"
+          >
+            {sortMode === 'manual' ? '手工理牌·重置' : sortMode === 'smart' ? '理牌·智能' : '理牌·牌面'}
+          </button>
+        </div>
+      </section>
+
+      {/* Hold-to-Talk Recording Center Overlay */}
+      {isRecordingVoice && (
+        <div
+          className="wood-panel animate-pop"
+          style={{
+            position: 'fixed',
+            top: '44%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            zIndex: 92,
+            padding: '12px 20px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 6,
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <MicIcon size={22} />
+            <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+              {[0, 0.12, 0.24, 0.36, 0.48].map((d, i) => (
+                <span key={i} className="voice-wave-bar" style={{ animationDelay: `${d}s` }} />
+              ))}
+            </div>
+            <span style={{ fontSize: 16, fontWeight: 900, color: '#fde047' }}>{recordingSec} / 15s</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: recordingCancelHint ? '#fca5a5' : '#d1fae5', fontWeight: 700 }}>
+            {recordingCancelHint ? '松开手指 · 取消发送' : '正在录音 · 上滑取消，松开发送'}
+          </div>
+        </div>
+      )}
+
+      {/* Parabolic Flying Interactive Props Layer */}
+      {flyingProps.map((fp) => {
+        const from = seatAnchorCoords(fp.fromSeat);
+        const to = seatAnchorCoords(fp.targetSeat);
+        const midX = Math.round((from.x + to.x) / 2);
+        const midY = Math.max(24, Math.round(Math.min(from.y, to.y) - 70));
+        return (
+          <div
+            key={fp.id}
+            className="flying-prop-item"
+            style={
+              {
+                '--prop-from-x': `${from.x}px`,
+                '--prop-from-y': `${from.y}px`,
+                '--prop-mid-x': `${midX}px`,
+                '--prop-mid-y': `${midY}px`,
+                '--prop-to-x': `${to.x}px`,
+                '--prop-to-y': `${to.y}px`,
+              } as React.CSSProperties
+            }
+          >
+            {fp.symbol}
+          </div>
+        );
+      })}
+
+      {/* Quick Opponent Avatar Prop Popover */}
+      {propPopoverSeat !== null && (
+        <div className="modal-backdrop" onClick={() => setPropPopoverSeat(null)}>
+          <div
+            className="wood-panel animate-pop"
+            style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 8, width: 'min(300px, 90vw)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe594', textAlign: 'center' }}>
+              给 {state.seats.find((s) => s.seatIndex === propPopoverSeat)?.nickname || '牌友'} 赠送互动道具
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {INTERACTIVE_PROPS.map((prop) => (
+                <button
+                  key={prop.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playPropSound(prop.sound);
+                    onSendPropChat(prop.id, propPopoverSeat);
+                    setPropPopoverSeat(null);
+                  }}
+                  className="btn-wood"
+                  style={{ height: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <span style={{ fontSize: 20 }}>{prop.symbol}</span>
+                  <span style={{ fontSize: 10, color: '#fde68a' }}>{prop.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Tab Commercial Chat Drawer */}
+      {showChat && (
+        <QuickChatDrawer
+          seats={state.seats}
+          mySeat={state.mySeat}
+          history={chatHistory}
+          muteOthersChat={muteOthersChat}
+          onToggleMuteOthers={onToggleMuteOthersChat}
+          onSendQuick={onSendQuickChat}
+          onSendEmoji={onSendEmojiChat}
+          onSendText={onSendTextChat}
+          onSendProp={onSendPropChat}
+          onClose={() => setShowChat(false)}
+        />
+      )}
+
+      {/* Dismiss Room Vote Modal */}
+      {state.dismissVote && (
+        <DismissVoteModal
+          vote={state.dismissVote}
+          seats={state.seats}
+          mySeat={state.mySeat}
+          onVote={onVoteDismiss}
+        />
+      )}
+    </div>
+  );
+};

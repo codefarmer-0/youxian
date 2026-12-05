@@ -1,0 +1,102 @@
+import type http from 'node:http';
+
+export class HttpError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    public readonly code: string,
+    message: string,
+    public readonly details?: unknown
+  ) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
+
+export async function readJsonBody<T = Record<string, unknown>>(
+  req: http.IncomingMessage,
+  maxBytes = 1024 * 256
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds limit'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({} as T);
+        return;
+      }
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) {
+        resolve({} as T);
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw) as T);
+      } catch {
+        reject(new HttpError(400, 'INVALID_JSON', 'Request body must be valid JSON'));
+      }
+    });
+    req.on('error', (err) => reject(err));
+  });
+}
+
+export function sendJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+  corsOrigin = '*'
+): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Access-Control-Allow-Origin': corsOrigin,
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Admin-Key,X-Idempotency-Key,X-Signature',
+  });
+  res.end(payload);
+}
+
+export function getClientIp(req: http.IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress ?? '127.0.0.1';
+}
+
+export function getBearerToken(req: http.IncomingMessage): string | null {
+  const auth = req.headers.authorization;
+  if (!auth) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  return match ? match[1] : null;
+}
+
+export interface RouteMatch {
+  params: Record<string, string>;
+}
+
+export function matchRoute(pattern: string, pathname: string): RouteMatch | null {
+  const pSegs = pattern.split('/').filter(Boolean);
+  const aSegs = pathname.split('/').filter(Boolean);
+  if (pSegs.length !== aSegs.length) return null;
+  const params: Record<string, string> = {};
+  for (let i = 0; i < pSegs.length; i += 1) {
+    const p = pSegs[i];
+    const a = aSegs[i];
+    if (p.startsWith(':')) {
+      params[p.slice(1)] = decodeURIComponent(a);
+    } else if (p !== a) {
+      return null;
+    }
+  }
+  return { params };
+}

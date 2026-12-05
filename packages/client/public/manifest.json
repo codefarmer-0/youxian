@@ -1,0 +1,19 @@
+{
+  "name": "湘韵·攸县碰胡",
+  "short_name": "攸县碰胡",
+  "description": "正宗湖南攸县四人碰胡子商用移动端棋牌游戏",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#092a1c",
+  "theme_color": "#0b3825",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

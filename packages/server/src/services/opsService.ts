@@ -1,0 +1,507 @@
+import type {
+  Announcement,
+  LeaderboardEntry,
+  MatchHistoryItem,
+  ReplayActionStep,
+  ReplayRecord,
+  RoomConfig,
+  RoomMode,
+  RoundResult,
+  SeatIndex,
+} from '@youxian/shared';
+import type { AppDatabase } from '../db/database.js';
+import { randomId } from '../utils/crypto.js';
+import { HttpError } from '../utils/http.js';
+
+export interface SavedRoundReplayInput {
+  roundIndex: number;
+  seed: number;
+  dealerSeat: SeatIndex;
+  dealerStreak: number;
+  steps: ReplayActionStep[];
+  result: RoundResult;
+}
+
+export interface SaveMatchInput {
+  matchId?: string;
+  roomCode: string;
+  mode: RoomMode;
+  clubId?: string | null;
+  roundCount: number;
+  config: RoomConfig;
+  players: Array<{ userId: string; nickname: string; avatar: string; seat: SeatIndex; isAi: boolean }>;
+  scores: Record<string, number>;
+  winnerIds: string[];
+  startedAt: number;
+  finishedAt: number;
+  replays: SavedRoundReplayInput[];
+}
+
+export class OpsService {
+  constructor(private readonly db: AppDatabase) {}
+
+  public saveMatchAndReplays(input: SaveMatchInput): { matchId: string; replayIds: string[] } {
+    const matchId = input.matchId ?? randomId('mch');
+    const replayIds: string[] = [];
+
+    this.db.transaction(() => {
+      this.db.db
+        .prepare(
+          `INSERT INTO match_records
+           (id, room_code, mode, club_id, round_count, rules_json, players_json, scores_json, winner_ids_json, started_at, finished_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          matchId,
+          input.roomCode,
+          input.mode,
+          input.clubId ?? null,
+          input.roundCount,
+          JSON.stringify(input.config),
+          JSON.stringify(input.players),
+          JSON.stringify(input.scores),
+          JSON.stringify(input.winnerIds),
+          input.startedAt,
+          input.finishedAt
+        );
+
+      const insertParticipant = this.db.db.prepare(
+        `INSERT OR IGNORE INTO match_participants (match_id, user_id, seat, final_score, is_winner)
+         VALUES (?, ?, ?, ?, ?)`
+      );
+      const updateUserStats = this.db.db.prepare(
+        `UPDATE users
+         SET total_games = total_games + 1,
+             total_wins = total_wins + ?,
+             total_score = total_score + ?,
+             updated_at = ?
+         WHERE id = ?`
+      );
+
+      for (const p of input.players) {
+        const finalScore = input.scores[p.userId] ?? 0;
+        const isWinner = input.winnerIds.includes(p.userId) ? 1 : 0;
+        insertParticipant.run(matchId, p.userId, p.seat, finalScore, isWinner);
+        if (!p.isAi) {
+          updateUserStats.run(isWinner, finalScore, input.finishedAt, p.userId);
+        }
+      }
+
+      const insertReplay = this.db.db.prepare(
+        `INSERT INTO round_replays
+         (id, match_id, round_index, seed, initial_state_json, actions_json, result_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const rep of input.replays) {
+        const replayId = randomId('rpl');
+        replayIds.push(replayId);
+        insertReplay.run(
+          replayId,
+          matchId,
+          rep.roundIndex,
+          rep.seed,
+          JSON.stringify({
+            dealerSeat: rep.dealerSeat,
+            dealerStreak: rep.dealerStreak,
+            config: input.config,
+            players: input.players,
+            roomCode: input.roomCode,
+          }),
+          JSON.stringify(rep.steps),
+          JSON.stringify(rep.result),
+          input.finishedAt
+        );
+      }
+    });
+
+    return { matchId, replayIds };
+  }
+
+  public listUserMatchRecords(userId: string, limit = 30): MatchHistoryItem[] {
+    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const rows = this.db.db
+      .prepare(
+        `SELECT m.*, mp.seat AS my_seat, mp.final_score AS my_score, mp.is_winner
+         FROM match_records m
+         JOIN match_participants mp ON mp.match_id = m.id
+         WHERE mp.user_id = ?
+         ORDER BY m.finished_at DESC
+         LIMIT ?`
+      )
+      .all(userId, safeLimit) as Array<{
+      id: string;
+      room_code: string;
+      mode: RoomMode;
+      round_count: number;
+      players_json: string;
+      scores_json: string;
+      my_seat: SeatIndex;
+      my_score: number;
+      is_winner: number;
+      finished_at: number;
+    }>;
+
+    const getReplays = this.db.db.prepare(
+      'SELECT id FROM round_replays WHERE match_id = ? ORDER BY round_index ASC'
+    );
+
+    return rows.map((r) => {
+      const players = JSON.parse(r.players_json) as Array<{
+        userId: string;
+        nickname: string;
+        seat: SeatIndex;
+      }>;
+      const scores = JSON.parse(r.scores_json) as Record<string, number>;
+      const replayRows = getReplays.all(r.id) as Array<{ id: string }>;
+
+      return {
+        matchId: r.id,
+        roomCode: r.room_code,
+        roomMode: r.mode,
+        roundsPlayed: r.round_count,
+        mySeat: r.my_seat,
+        myScoreDelta: r.my_score,
+        isWinner: r.is_winner === 1,
+        players: players.map((p) => ({
+          seat: p.seat,
+          nickname: p.nickname,
+          score: scores[p.userId] ?? 0,
+        })),
+        replayIds: replayRows.map((x) => x.id),
+        finishedAt: new Date(r.finished_at).toISOString(),
+      };
+    });
+  }
+
+  public getMatchDetail(matchId: string) {
+    const r = this.db.db
+      .prepare('SELECT * FROM match_records WHERE id = ?')
+      .get(matchId) as
+      | {
+          id: string;
+          room_code: string;
+          mode: RoomMode;
+          club_id: string | null;
+          round_count: number;
+          rules_json: string;
+          players_json: string;
+          scores_json: string;
+          winner_ids_json: string;
+          started_at: number;
+          finished_at: number;
+        }
+      | undefined;
+    if (!r) {
+      throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match record not found');
+    }
+
+    const rounds = this.db.db
+      .prepare(
+        'SELECT id, round_index, seed, result_json, created_at FROM round_replays WHERE match_id = ? ORDER BY round_index ASC'
+      )
+      .all(matchId) as Array<{
+      id: string;
+      round_index: number;
+      seed: number;
+      result_json: string;
+      created_at: number;
+    }>;
+
+    return {
+      matchId: r.id,
+      roomCode: r.room_code,
+      roomMode: r.mode,
+      clubId: r.club_id,
+      roundsPlayed: r.round_count,
+      config: JSON.parse(r.rules_json) as RoomConfig,
+      players: JSON.parse(r.players_json),
+      scores: JSON.parse(r.scores_json),
+      winnerIds: JSON.parse(r.winner_ids_json),
+      startedAt: new Date(r.started_at).toISOString(),
+      finishedAt: new Date(r.finished_at).toISOString(),
+      rounds: rounds.map((rd) => ({
+        replayId: rd.id,
+        roundIndex: rd.round_index,
+        seed: rd.seed,
+        result: JSON.parse(rd.result_json) as RoundResult,
+        createdAt: new Date(rd.created_at).toISOString(),
+      })),
+    };
+  }
+
+  public getReplayById(replayId: string): ReplayRecord {
+    const r = this.db.db
+      .prepare('SELECT * FROM round_replays WHERE id = ?')
+      .get(replayId) as
+      | {
+          id: string;
+          match_id: string;
+          round_index: number;
+          seed: number;
+          initial_state_json: string;
+          actions_json: string;
+          result_json: string;
+          created_at: number;
+        }
+      | undefined;
+    if (!r) {
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'Replay not found');
+    }
+    return this.formatReplayRow(r);
+  }
+
+  public getRoundReplay(matchId: string, roundIndex: number): ReplayRecord {
+    const r = this.db.db
+      .prepare('SELECT * FROM round_replays WHERE match_id = ? AND round_index = ?')
+      .get(matchId, roundIndex) as
+      | {
+          id: string;
+          match_id: string;
+          round_index: number;
+          seed: number;
+          initial_state_json: string;
+          actions_json: string;
+          result_json: string;
+          created_at: number;
+        }
+      | undefined;
+    if (!r) {
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'Round replay not found');
+    }
+    return this.formatReplayRow(r);
+  }
+
+  private formatReplayRow(r: {
+    id: string;
+    match_id: string;
+    round_index: number;
+    seed: number;
+    initial_state_json: string;
+    actions_json: string;
+    result_json: string;
+    created_at: number;
+  }): ReplayRecord {
+    const meta = JSON.parse(r.initial_state_json) as {
+      dealerSeat: SeatIndex;
+      dealerStreak: number;
+      config: RoomConfig;
+      players: ReplayRecord['players'];
+      roomCode: string;
+    };
+    return {
+      replayId: r.id,
+      matchId: r.match_id,
+      roomCode: meta.roomCode,
+      roundIndex: r.round_index,
+      seed: r.seed,
+      dealerSeat: meta.dealerSeat,
+      dealerStreak: meta.dealerStreak,
+      config: meta.config,
+      players: meta.players,
+      steps: JSON.parse(r.actions_json) as ReplayActionStep[],
+      result: JSON.parse(r.result_json) as RoundResult,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+
+  public getLeaderboard(type: 'gold' | 'wins' | 'score' = 'gold', limit = 50): LeaderboardEntry[] {
+    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const orderBy =
+      type === 'wins'
+        ? 'total_wins DESC, total_score DESC'
+        : type === 'score'
+          ? 'total_score DESC, total_wins DESC'
+          : 'gold DESC, total_wins DESC';
+
+    const rows = this.db.db
+      .prepare(
+        `SELECT id, nickname, avatar, gold, total_games, total_wins
+         FROM users
+         WHERE banned_until <= ?
+         ORDER BY ${orderBy}
+         LIMIT ?`
+      )
+      .all(Date.now(), safeLimit) as Array<{
+      id: string;
+      nickname: string;
+      avatar: string;
+      gold: number;
+      total_games: number;
+      total_wins: number;
+    }>;
+
+    return rows.map((r, idx) => ({
+      rank: idx + 1,
+      userId: r.id,
+      nickname: r.nickname,
+      avatar: r.avatar,
+      gold: r.gold,
+      totalWins: r.total_wins,
+      winRate: r.total_games > 0 ? Number(((r.total_wins / r.total_games) * 100).toFixed(1)) : 0,
+    }));
+  }
+
+  public listActiveAnnouncements(): Announcement[] {
+    const now = Date.now();
+    const rows = this.db.db
+      .prepare(
+        `SELECT id, title, content, level, active, created_at
+         FROM announcements
+         WHERE active = 1 AND starts_at <= ? AND ends_at >= ?
+         ORDER BY created_at DESC LIMIT 20`
+      )
+      .all(now, now) as Array<{
+      id: string;
+      title: string;
+      content: string;
+      level: string;
+      active: number;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      priority: r.level === 'warning' ? 3 : r.level === 'highlight' ? 2 : 1,
+      active: r.active === 1,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+  }
+
+  public createAnnouncement(
+    actorId: string,
+    input: { title: string; content: string; level?: string; priority?: number; durationHours?: number }
+  ): Announcement {
+    const title = input.title.trim();
+    const content = input.content.trim();
+    if (!title || !content) {
+      throw new HttpError(400, 'INVALID_ANNOUNCEMENT', 'Title and content are required');
+    }
+    const now = Date.now();
+    const id = randomId('ann');
+    const durationMs = Math.max(1, input.durationHours ?? 168) * 3600_000;
+    const level =
+      input.level && ['info', 'highlight', 'warning'].includes(input.level)
+        ? input.level
+        : (input.priority ?? 1) >= 3
+          ? 'warning'
+          : (input.priority ?? 1) === 2
+            ? 'highlight'
+            : 'info';
+
+    this.db.db
+      .prepare(
+        `INSERT INTO announcements (id, title, content, level, active, starts_at, ends_at, created_by, created_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`
+      )
+      .run(id, title, content, level, now, now + durationMs, actorId, now);
+
+    this.logAudit(actorId, 'announcement.create', id, { title, level });
+    return {
+      id,
+      title,
+      content,
+      priority: level === 'warning' ? 3 : level === 'highlight' ? 2 : 1,
+      active: true,
+      createdAt: new Date(now).toISOString(),
+    };
+  }
+
+  public deactivateAnnouncement(actorId: string, id: string): void {
+    this.db.db.prepare('UPDATE announcements SET active = 0 WHERE id = ?').run(id);
+    this.logAudit(actorId, 'announcement.deactivate', id, {});
+  }
+
+  public banUser(actorId: string, targetUserId: string, durationMinutes: number, reason: string) {
+    const user = this.db.db.prepare('SELECT id FROM users WHERE id = ?').get(targetUserId);
+    if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
+
+    const bannedUntil = Date.now() + Math.max(1, durationMinutes) * 60_000;
+    this.db.db
+      .prepare('UPDATE users SET banned_until = ?, ban_reason = ?, updated_at = ? WHERE id = ?')
+      .run(bannedUntil, reason.trim().slice(0, 200), Date.now(), targetUserId);
+    this.db.db
+      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?')
+      .run(targetUserId);
+
+    this.logAudit(actorId, 'user.ban', targetUserId, { durationMinutes, reason, bannedUntil });
+    return { userId: targetUserId, bannedUntil, reason };
+  }
+
+  public unbanUser(actorId: string, targetUserId: string) {
+    const user = this.db.db.prepare('SELECT id FROM users WHERE id = ?').get(targetUserId);
+    if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
+
+    this.db.db
+      .prepare('UPDATE users SET banned_until = 0, ban_reason = NULL, updated_at = ? WHERE id = ?')
+      .run(Date.now(), targetUserId);
+    this.logAudit(actorId, 'user.unban', targetUserId, {});
+    return { userId: targetUserId, bannedUntil: 0 };
+  }
+
+  public getAdminStats(runtimeStats: {
+    onlineConnections: number;
+    activeRooms: number;
+    matchmakingQueued: number;
+  }) {
+    const users = this.db.db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number };
+    const matches = this.db.db.prepare('SELECT COUNT(*) AS cnt FROM match_records').get() as {
+      cnt: number;
+    };
+    const clubs = this.db.db
+      .prepare("SELECT COUNT(*) AS cnt FROM clubs WHERE status = 'active'")
+      .get() as { cnt: number };
+    const rev = this.db.db
+      .prepare(
+        "SELECT COUNT(*) AS paid_orders, COALESCE(SUM(amount_cents), 0) AS total_cents FROM payment_orders WHERE status = 'paid'"
+      )
+      .get() as { paid_orders: number; total_cents: number };
+
+    return {
+      ...runtimeStats,
+      totalUsers: users.cnt,
+      totalMatches: matches.cnt,
+      totalClubs: clubs.cnt,
+      paidOrders: rev.paid_orders,
+      revenueCents: rev.total_cents,
+      uptimeSec: Math.floor(process.uptime()),
+      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      timestamp: Date.now(),
+    };
+  }
+
+  public listAuditLogs(limit = 50) {
+    const rows = this.db.db
+      .prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
+      .all(Math.min(Math.max(1, limit), 200)) as Array<{
+      id: string;
+      actor_id: string;
+      action: string;
+      target_id: string | null;
+      detail_json: string | null;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      actorId: r.actor_id,
+      action: r.action,
+      targetId: r.target_id,
+      detail: r.detail_json ? JSON.parse(r.detail_json) : null,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+  }
+
+  public logAudit(
+    actorId: string,
+    action: string,
+    targetId: string | null,
+    detail: Record<string, unknown>
+  ): void {
+    this.db.db
+      .prepare(
+        `INSERT INTO audit_logs (id, actor_id, action, target_id, detail_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(randomId('aud'), actorId, action, targetId, JSON.stringify(detail), Date.now());
+  }
+}

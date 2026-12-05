@@ -1,0 +1,755 @@
+import {
+  codeToRank,
+  getOppositeCaseCode,
+  tileIdToCode,
+} from './constants.js';
+import type {
+  ChiOption,
+  HuType,
+  Meld,
+  TileCode,
+  TileId,
+  TileSource,
+} from './types.js';
+
+/** 统计 1..20 每种牌码的张数 */
+export function countTilesByCode(tiles: readonly TileId[]): number[] {
+  const counts = new Array<number>(21).fill(0);
+  for (const id of tiles) {
+    counts[tileIdToCode(id)]++;
+  }
+  return counts;
+}
+
+/** 按牌码分组物理牌 ID（从小到大排序） */
+export function groupTilesByCode(tiles: readonly TileId[]): Map<TileCode, TileId[]> {
+  const map = new Map<TileCode, TileId[]>();
+  const sorted = [...tiles].sort((a, b) => a - b);
+  for (const id of sorted) {
+    const code = tileIdToCode(id);
+    const list = map.get(code);
+    if (list) {
+      list.push(id);
+    } else {
+      map.set(code, [id]);
+    }
+  }
+  return map;
+}
+
+/** 找出手牌中的“手坎”（3张完全相同的牌，不可拆开用于吃牌/下比） */
+export function getKanCodes(hand: readonly TileId[]): Set<TileCode> {
+  const counts = countTilesByCode(hand);
+  const kans = new Set<TileCode>();
+  for (let c = 1; c <= 20; c++) {
+    if (counts[c] >= 3) {
+      kans.add(c as TileCode);
+    }
+  }
+  return kans;
+}
+
+/** 给定目标牌码，返回所有可与该牌组成 3 张吃牌门子的“另外 2 张牌码组合” */
+export function getChiPartnerCodePairs(targetCode: TileCode): [TileCode, TileCode][] {
+  const rank = codeToRank(targetCode);
+  const base = targetCode <= 10 ? 0 : 10;
+  const pairs: [TileCode, TileCode][] = [];
+
+  // 1. 同大小写顺子
+  if (rank >= 3) {
+    pairs.push([(base + rank - 2) as TileCode, (base + rank - 1) as TileCode]);
+  }
+  if (rank >= 2 && rank <= 9) {
+    pairs.push([(base + rank - 1) as TileCode, (base + rank + 1) as TileCode]);
+  }
+  if (rank <= 8) {
+    pairs.push([(base + rank + 1) as TileCode, (base + rank + 2) as TileCode]);
+  }
+
+  // 2. 同大小写二七十 / 贰柒拾
+  if (rank === 2) {
+    pairs.push([(base + 7) as TileCode, (base + 10) as TileCode]);
+  } else if (rank === 7) {
+    pairs.push([(base + 2) as TileCode, (base + 10) as TileCode]);
+  } else if (rank === 10) {
+    pairs.push([(base + 2) as TileCode, (base + 7) as TileCode]);
+  }
+
+  // 3. 绞牌（大小三搭）
+  const opp = getOppositeCaseCode(targetCode);
+  pairs.push([targetCode, opp]);
+  pairs.push([opp, opp]);
+
+  return pairs;
+}
+
+function takeOneByCode(pool: Map<TileCode, TileId[]>, code: TileCode): TileId | null {
+  const list = pool.get(code);
+  if (!list || list.length === 0) return null;
+  return list.shift()!;
+}
+
+function clonePool(pool: Map<TileCode, TileId[]>): Map<TileCode, TileId[]> {
+  const next = new Map<TileCode, TileId[]>();
+  for (const [k, v] of pool.entries()) {
+    if (v.length > 0) {
+      next.set(k, [...v]);
+    }
+  }
+  return next;
+}
+
+/**
+ * 枚举所有合法的吃牌方案（严格执行湖南攸县碰胡“下比”规则与“不拆手坎”规则）
+ */
+export function findChiOptions(hand: readonly TileId[], targetTileId: TileId): ChiOption[] {
+  const targetCode = tileIdToCode(targetTileId);
+  const fullCounts = countTilesByCode(hand);
+
+  // 若手中已有 3 张同牌（手坎），该牌只能提/跑/破跑胡，不能吃
+  if (fullCounts[targetCode] >= 3) {
+    return [];
+  }
+
+  // 构建可参与吃/比的可用牌池：排除所有手坎（>=3张同牌）
+  const basePool = new Map<TileCode, TileId[]>();
+  const grouped = groupTilesByCode(hand);
+  for (const [code, ids] of grouped.entries()) {
+    if (ids.length < 3) {
+      basePool.set(code, [...ids]);
+    }
+  }
+
+  const results: ChiOption[] = [];
+  const seenKeys = new Set<string>();
+
+  const partnerPairs = getChiPartnerCodePairs(targetCode);
+
+  for (const [c1, c2] of partnerPairs) {
+    const poolAfterFirst = clonePool(basePool);
+    const id1 = takeOneByCode(poolAfterFirst, c1);
+    if (id1 === null) continue;
+    const id2 = takeOneByCode(poolAfterFirst, c2);
+    if (id2 === null) continue;
+
+    // 递归解决剩余相同 targetCode 的强制“下比”
+    const biChains = resolveMandatoryBi(poolAfterFirst, targetCode);
+    for (const biGroups of biChains) {
+      const firstCodes = [c1, c2].sort((a, b) => a - b);
+      const biKey = biGroups
+        .map((g) => g.map(tileIdToCode).sort((a, b) => a - b).join(','))
+        .sort()
+        .join('|');
+      const dedupeKey = `${firstCodes.join(',')}#${biKey}`;
+      if (!seenKeys.has(dedupeKey)) {
+        seenKeys.add(dedupeKey);
+        results.push({
+          tiles: [id1, id2],
+          biGroups,
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
+function resolveMandatoryBi(
+  pool: Map<TileCode, TileId[]>,
+  targetCode: TileCode,
+): TileId[][][] {
+  const remainingTarget = pool.get(targetCode)?.length ?? 0;
+  if (remainingTarget === 0) {
+    return [[]];
+  }
+
+  const solutions: TileId[][][] = [];
+  const partners = getChiPartnerCodePairs(targetCode);
+
+  for (const [c1, c2] of partners) {
+    const nextPool = clonePool(pool);
+    const selfTile = takeOneByCode(nextPool, targetCode);
+    if (selfTile === null) continue;
+    const id1 = takeOneByCode(nextPool, c1);
+    if (id1 === null) continue;
+    const id2 = takeOneByCode(nextPool, c2);
+    if (id2 === null) continue;
+
+    const group: TileId[] = [selfTile, id1, id2];
+    const subChains = resolveMandatoryBi(nextPool, targetCode);
+    for (const sub of subChains) {
+      solutions.push([group, ...sub]);
+    }
+  }
+
+  return solutions;
+}
+
+/** 将手牌按字牌列自动理牌（最多 maxColumns 列，同类优先竖叠，再按顺子/大小写排序） */
+export function groupHandIntoColumns(hand: readonly TileId[], maxColumns = 10): TileId[][] {
+  const grouped = groupTilesByCode(hand);
+  const columns: TileId[][] = [];
+
+  // 1. 坎/对子各自独立成列（按小写 1..10 再大写 11..20）
+  const singles: TileId[] = [];
+  for (let c = 1; c <= 20; c++) {
+    const ids = grouped.get(c as TileCode);
+    if (!ids || ids.length === 0) continue;
+    if (ids.length >= 2) {
+      columns.push([...ids]);
+    } else {
+      singles.push(ids[0]);
+    }
+  }
+
+  // 2. 单张尽量按顺子/二七十/同数字配对，减少列数
+  const used = new Set<TileId>();
+  const singleByCode = new Map<TileCode, TileId>();
+  for (const id of singles) {
+    singleByCode.set(tileIdToCode(id), id);
+  }
+
+  // 二七十 / 贰柒拾
+  for (const base of [0, 10]) {
+    const a = singleByCode.get((base + 2) as TileCode);
+    const b = singleByCode.get((base + 7) as TileCode);
+    const c = singleByCode.get((base + 10) as TileCode);
+    if (a !== undefined && b !== undefined && c !== undefined && !used.has(a) && !used.has(b) && !used.has(c)) {
+      columns.push([a, b, c]);
+      used.add(a);
+      used.add(b);
+      used.add(c);
+    }
+  }
+
+  // 连续三张顺子
+  for (const base of [0, 10]) {
+    for (let r = 1; r <= 8; r++) {
+      const a = singleByCode.get((base + r) as TileCode);
+      const b = singleByCode.get((base + r + 1) as TileCode);
+      const c = singleByCode.get((base + r + 2) as TileCode);
+      if (a !== undefined && b !== undefined && c !== undefined && !used.has(a) && !used.has(b) && !used.has(c)) {
+        columns.push([a, b, c]);
+        used.add(a);
+        used.add(b);
+        used.add(c);
+      }
+    }
+  }
+
+  // 剩余单张放入列
+  const leftovers = singles.filter((id) => !used.has(id));
+  for (const id of leftovers) {
+    columns.push([id]);
+  }
+
+  // 若超过 maxColumns，将长度 < 3 的单张/散列合并（尽量合并相邻同大小写牌）
+  while (columns.length > maxColumns) {
+    // 找两个长度最小且合计 <= 4 的列合并
+    let bestI = -1;
+    let bestJ = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < columns.length; i++) {
+      if (columns[i].length >= 3) continue;
+      for (let j = i + 1; j < columns.length; j++) {
+        if (columns[i].length + columns[j].length > 4) continue;
+        // 避免把坎拆/合并到 3 张同牌列
+        if (columns[j].length >= 3) continue;
+        const cA = tileIdToCode(columns[i][0]);
+        const cB = tileIdToCode(columns[j][0]);
+        const sameCase = (cA <= 10) === (cB <= 10);
+        const diff = Math.abs(codeToRank(cA) - codeToRank(cB));
+        const score = (sameCase ? 0 : 10) + diff + (columns[i].length + columns[j].length) * 2;
+        if (score < bestScore) {
+          bestScore = score;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+    }
+    if (bestI === -1 || bestJ === -1) {
+      // 兜底合并最后两列
+      const last = columns.pop()!;
+      columns[columns.length - 1].push(...last);
+    } else {
+      columns[bestI].push(...columns[bestJ]);
+      columns.splice(bestJ, 1);
+    }
+  }
+
+  return columns;
+}
+
+// ============================================================
+// 胡牌拆分与特殊起手牌型检测
+// ============================================================
+
+export interface HandMeldGroup {
+  kind: 'KAN' | 'SEQ' | 'E2710' | 'JIAO';
+  codes: [TileCode, TileCode, TileCode];
+}
+
+export interface HandDecomposition {
+  handMelds: HandMeldGroup[];
+  pairCode: TileCode | null;
+}
+
+/**
+ * 递归将手牌计数拆分为全部合法 3 张门子 + （可选）1 对将牌。
+ * 限制返回最多 maxResults 种不同拆分，避免组合爆炸。
+ */
+export function solveHandDecompositions(
+  counts: number[],
+  needPair: boolean,
+  maxResults = 16,
+): HandDecomposition[] {
+  let total = 0;
+  for (let c = 1; c <= 20; c++) total += counts[c];
+
+  if (needPair) {
+    if (total < 2 || (total - 2) % 3 !== 0) return [];
+  } else {
+    if (total % 3 !== 0) return [];
+  }
+
+  const results: HandDecomposition[] = [];
+  const seen = new Set<string>();
+
+  const solveTriplets = (work: number[], acc: HandMeldGroup[], pairCode: TileCode | null): void => {
+    if (results.length >= maxResults) return;
+
+    let first = 0;
+    for (let c = 1; c <= 20; c++) {
+      if (work[c] > 0) {
+        first = c;
+        break;
+      }
+    }
+    if (first === 0) {
+      const key =
+        `${pairCode ?? 0}|` +
+        acc
+          .map((g) => `${g.kind}:${g.codes.join(',')}`)
+          .sort()
+          .join(';');
+      if (!seen.has(key)) {
+        seen.add(key);
+        results.push({ handMelds: [...acc], pairCode });
+      }
+      return;
+    }
+
+    const c = first as TileCode;
+    const rank = codeToRank(c);
+
+    // 1. 刻子/坎 (c, c, c)
+    if (work[c] >= 3) {
+      work[c] -= 3;
+      acc.push({ kind: 'KAN', codes: [c, c, c] });
+      solveTriplets(work, acc, pairCode);
+      acc.pop();
+      work[c] += 3;
+    }
+
+    // 2. 顺子 (c, c+1, c+2)
+    if (rank <= 8 && work[c + 1] > 0 && work[c + 2] > 0) {
+      work[c]--;
+      work[c + 1]--;
+      work[c + 2]--;
+      acc.push({ kind: 'SEQ', codes: [c, (c + 1) as TileCode, (c + 2) as TileCode] });
+      solveTriplets(work, acc, pairCode);
+      acc.pop();
+      work[c]++;
+      work[c + 1]++;
+      work[c + 2]++;
+    }
+
+    // 3. 二七十 / 贰柒拾
+    if ((c === 2 && work[7] > 0 && work[10] > 0) || (c === 12 && work[17] > 0 && work[20] > 0)) {
+      const mid = (c + 5) as TileCode;
+      const hi = (c + 8) as TileCode;
+      work[c]--;
+      work[mid]--;
+      work[hi]--;
+      acc.push({ kind: 'E2710', codes: [c, mid, hi] });
+      solveTriplets(work, acc, pairCode);
+      acc.pop();
+      work[c]++;
+      work[mid]++;
+      work[hi]++;
+    }
+
+    // 4. 绞牌（大小三搭）：因为 first 是最小未用牌码，若存在绞牌则 c 必 <= 10
+    if (c <= 10) {
+      const big = (c + 10) as TileCode;
+      if (work[c] >= 2 && work[big] >= 1) {
+        work[c] -= 2;
+        work[big] -= 1;
+        acc.push({ kind: 'JIAO', codes: [c, c, big] });
+        solveTriplets(work, acc, pairCode);
+        acc.pop();
+        work[c] += 2;
+        work[big] += 1;
+      }
+      if (work[c] >= 1 && work[big] >= 2) {
+        work[c] -= 1;
+        work[big] -= 2;
+        acc.push({ kind: 'JIAO', codes: [c, big, big] });
+        solveTriplets(work, acc, pairCode);
+        acc.pop();
+        work[c] += 1;
+        work[big] += 2;
+      }
+    }
+  };
+
+  if (needPair) {
+    for (let c = 1; c <= 20; c++) {
+      if (counts[c] >= 2) {
+        const work = [...counts];
+        work[c] -= 2;
+        solveTriplets(work, [], c as TileCode);
+        if (results.length >= maxResults) break;
+      }
+    }
+  } else {
+    solveTriplets([...counts], [], null);
+  }
+
+  return results;
+}
+
+/** 检测起手双龙/三龙（原始手牌含 >=2 组 4 张同牌） */
+export function countOpeningFourOfAKinds(hand: readonly TileId[]): TileCode[] {
+  const counts = countTilesByCode(hand);
+  const dragons: TileCode[] = [];
+  for (let c = 1; c <= 20; c++) {
+    if (counts[c] === 4) {
+      dragons.push(c as TileCode);
+    }
+  }
+  return dragons;
+}
+
+/** 检测起手七小对（14张全为对子/4张算2对；若庄家15张则任意弃1张后为7对） */
+export function isOpeningSevenPairs(hand: readonly TileId[]): boolean {
+  const counts = countTilesByCode(hand);
+  if (hand.length === 14) {
+    let pairs = 0;
+    for (let c = 1; c <= 20; c++) {
+      if (counts[c] % 2 !== 0) return false;
+      pairs += counts[c] / 2;
+    }
+    return pairs === 7;
+  }
+  if (hand.length === 15) {
+    let oddCount = 0;
+    let pairs = 0;
+    for (let c = 1; c <= 20; c++) {
+      if (counts[c] % 2 === 1) oddCount++;
+      pairs += Math.floor(counts[c] / 2);
+    }
+    return oddCount === 1 && pairs === 7;
+  }
+  return false;
+}
+
+export interface HuCandidate {
+  primaryHuType: HuType;
+  /** 本次胡牌是否通过将牌张合成 4 张提/跑完成 */
+  formedFourMeldType: 'TI' | 'PAO' | null;
+  formedFourMeldCode: TileCode | null;
+  /** 若由桌上的碰/扫升级为提/跑，记录原门子索引 */
+  upgradedMeldIndex: number | null;
+  /** 若胡牌张与手牌对子成碰/扫胡，记录成碰/扫的牌码 */
+  formedTripletType: 'PENG' | 'SAO' | null;
+  decomposition: HandDecomposition;
+  /** 全部最终门子（供结算展示） */
+  finalMelds: Meld[];
+  /** 胡牌张 */
+  winTileId: TileId | null;
+}
+
+/**
+ * 将手牌拆分结果还原为具体的物理 TileId 门子列表（供结算面板展示）
+ */
+export function materializeHandMelds(
+  tiles: readonly TileId[],
+  decomp: HandDecomposition,
+  formedTripletCode?: TileCode | null,
+  formedTripletType?: 'PENG' | 'SAO' | null,
+): Meld[] {
+  const pool = groupTilesByCode(tiles);
+  const melds: Meld[] = [];
+  let taggedTriplet = false;
+
+  for (const g of decomp.handMelds) {
+    const picked: TileId[] = [];
+    for (const code of g.codes) {
+      const id = takeOneByCode(pool, code);
+      if (id !== null) picked.push(id);
+    }
+    let mType: Meld['type'] = g.kind === 'KAN' ? 'KAN' : 'CHI';
+    if (!taggedTriplet && g.kind === 'KAN' && formedTripletCode && g.codes[0] === formedTripletCode && formedTripletType) {
+      mType = formedTripletType;
+      taggedTriplet = true;
+    }
+    melds.push({
+      type: mType,
+      tiles: picked,
+      tileCode: g.kind === 'KAN' ? g.codes[0] : undefined,
+    });
+  }
+
+  if (decomp.pairCode !== null) {
+    const p1 = takeOneByCode(pool, decomp.pairCode);
+    const p2 = takeOneByCode(pool, decomp.pairCode);
+    const pairTiles = [p1, p2].filter((x): x is TileId => x !== null);
+    if (pairTiles.length > 0) {
+      melds.push({
+        type: 'KAN', // 结算展示中 pair 放最后，tile 长度为 2 即识别为将牌对子
+        tiles: pairTiles,
+        tileCode: decomp.pairCode,
+      });
+    }
+  }
+
+  return melds;
+}
+
+/**
+ * 综合评估某玩家在获得 candidateTileId（或开局/提跑后检查当前手牌 candidateTileId = null）时的全部合法胡牌方案。
+ * 涵盖：平胡、碰胡、扫胡、跑胡、破跑胡、提胡、跑双、五福、天胡、地胡。
+ */
+export function evaluateHuCandidates(params: {
+  hand: readonly TileId[];
+  tableMelds: readonly Meld[];
+  tiPaoCount: number;
+  candidateTileId: TileId | null;
+  source: TileSource;
+  isSelfDraw: boolean;
+  isOpeningTianHu?: boolean;
+  isDealerFirstDiscardDiHu?: boolean;
+  enableWuFu?: boolean;
+}): HuCandidate[] {
+  const {
+    hand,
+    tableMelds,
+    tiPaoCount,
+    candidateTileId,
+    source,
+    isSelfDraw,
+    enableWuFu = true,
+  } = params;
+
+  const candidates: HuCandidate[] = [];
+
+  // 情况 A：检查当前手牌本身（例如天胡，或刚执行完 1st TI/PAO 后是否直接胡牌）
+  if (candidateTileId === null) {
+    const counts = countTilesByCode(hand);
+    const needPair = tiPaoCount >= 1;
+    const decomps = solveHandDecompositions(counts, needPair);
+    for (const d of decomps) {
+      const handMelds = materializeHandMelds(hand, d);
+      const allMelds = [...tableMelds.map((m) => ({ ...m, tiles: [...m.tiles] })), ...handMelds];
+      const primaryHuType = determinePrimaryHuType({
+        baseKind: 'PING_HU',
+        allMelds,
+        tiPaoCount,
+        isOpeningTianHu: params.isOpeningTianHu,
+        enableWuFu,
+      });
+      candidates.push({
+        primaryHuType,
+        formedFourMeldType: null,
+        formedFourMeldCode: null,
+        upgradedMeldIndex: null,
+        formedTripletType: null,
+        decomposition: d,
+        finalMelds: allMelds,
+        winTileId: null,
+      });
+    }
+    return candidates;
+  }
+
+  const targetCode = tileIdToCode(candidateTileId);
+  const handCounts = countTilesByCode(hand);
+
+  // 检查桌上是否有匹配的 扫/偎 或 碰
+  let saoMeldIdx = -1;
+  let pengMeldIdx = -1;
+  for (let i = 0; i < tableMelds.length; i++) {
+    const m = tableMelds[i];
+    if ((m.type === 'SAO' || m.type === 'CHOU_SAO') && m.tileCode === targetCode) {
+      saoMeldIdx = i;
+    } else if (m.type === 'PENG' && m.tileCode === targetCode) {
+      pengMeldIdx = i;
+    }
+  }
+
+  const hasHandKanOfTarget = handCounts[targetCode] === 3;
+
+  // 1. 提胡 / 跑胡（通过桌上 扫/碰 升级为 4 张）
+  if (saoMeldIdx !== -1 || (pengMeldIdx !== -1 && source === 'DECK')) {
+    const idx = saoMeldIdx !== -1 ? saoMeldIdx : pengMeldIdx;
+    const fourType: 'TI' | 'PAO' = saoMeldIdx !== -1 && isSelfDraw ? 'TI' : 'PAO';
+    const nextTiPao = tiPaoCount + 1;
+    const decomps = solveHandDecompositions(handCounts, nextTiPao >= 1);
+    for (const d of decomps) {
+      const clonedTable = tableMelds.map((m, i) =>
+        i === idx
+          ? { ...m, type: fourType, tiles: [...m.tiles, candidateTileId], hidden: false }
+          : { ...m, tiles: [...m.tiles] },
+      );
+      const handMelds = materializeHandMelds(hand, d);
+      const allMelds = [...clonedTable, ...handMelds];
+      const baseKind: HuType =
+        nextTiPao >= 2 ? 'PAO_SHUANG' : fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
+      const primaryHuType = determinePrimaryHuType({
+        baseKind,
+        allMelds,
+        tiPaoCount: nextTiPao,
+        isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
+        enableWuFu,
+      });
+      candidates.push({
+        primaryHuType,
+        formedFourMeldType: fourType,
+        formedFourMeldCode: targetCode,
+        upgradedMeldIndex: idx,
+        formedTripletType: null,
+        decomposition: d,
+        finalMelds: allMelds,
+        winTileId: candidateTileId,
+      });
+    }
+  }
+
+  // 2. 手中有坎(3张)，第4张到来 -> 提胡 / 跑胡
+  if (hasHandKanOfTarget) {
+    const fourType: 'TI' | 'PAO' = isSelfDraw ? 'TI' : 'PAO';
+    const nextTiPao = tiPaoCount + 1;
+    const restCounts = [...handCounts];
+    restCounts[targetCode] = 0;
+    const decomps = solveHandDecompositions(restCounts, nextTiPao >= 1);
+    const kanTiles = hand.filter((id) => tileIdToCode(id) === targetCode);
+    const restTiles = hand.filter((id) => tileIdToCode(id) !== targetCode);
+    for (const d of decomps) {
+      const fourMeld: Meld = {
+        type: fourType,
+        tiles: [...kanTiles, candidateTileId],
+        tileCode: targetCode,
+        hidden: false,
+        triggerSource: source,
+      };
+      const handMelds = materializeHandMelds(restTiles, d);
+      const allMelds = [...tableMelds.map((m) => ({ ...m, tiles: [...m.tiles] })), fourMeld, ...handMelds];
+      const baseKind: HuType =
+        nextTiPao >= 2 ? 'PAO_SHUANG' : fourType === 'TI' ? 'TI_HU' : 'PAO_HU';
+      const primaryHuType = determinePrimaryHuType({
+        baseKind,
+        allMelds,
+        tiPaoCount: nextTiPao,
+        isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
+        enableWuFu,
+      });
+      candidates.push({
+        primaryHuType,
+        formedFourMeldType: fourType,
+        formedFourMeldCode: targetCode,
+        upgradedMeldIndex: null,
+        formedTripletType: null,
+        decomposition: d,
+        finalMelds: allMelds,
+        winTileId: candidateTileId,
+      });
+    }
+  }
+
+  // 3. 常规胡 / 碰胡 / 扫胡 / 破跑胡
+  // 遵循“破跑不破提”：若是自摸触发手坎暗提或桌上扫/臭扫补提，不允许破提作顺子胡
+  const allowRegularSolve = !(isSelfDraw && (hasHandKanOfTarget || saoMeldIdx !== -1));
+  if (allowRegularSolve) {
+    const mergedTiles = [...hand, candidateTileId];
+    const mergedCounts = [...handCounts];
+    mergedCounts[targetCode]++;
+    const decomps = solveHandDecompositions(mergedCounts, tiPaoCount >= 1);
+
+    for (const d of decomps) {
+      let baseKind: HuType = 'PING_HU';
+      let formedTripletType: 'PENG' | 'SAO' | null = null;
+
+      if (hasHandKanOfTarget || saoMeldIdx !== -1 || (pengMeldIdx !== -1 && source === 'DECK')) {
+        // 原本触发跑牌条件，但以顺子/编子或组合成胡 -> 破跑胡
+        baseKind = 'PO_PAO_HU';
+      } else if (handCounts[targetCode] === 2) {
+        // 检查拆分中是否把 targetCode 作为刻子（碰胡/扫胡）
+        const usedAsTriplet = d.handMelds.some(
+          (g) => g.kind === 'KAN' && g.codes[0] === targetCode,
+        );
+        if (usedAsTriplet) {
+          baseKind = isSelfDraw ? 'SAO_HU' : 'PENG_HU';
+          formedTripletType = isSelfDraw ? 'SAO' : 'PENG';
+        }
+      }
+
+      const handMelds = materializeHandMelds(
+        mergedTiles,
+        d,
+        formedTripletType ? targetCode : null,
+        formedTripletType,
+      );
+      const allMelds = [...tableMelds.map((m) => ({ ...m, tiles: [...m.tiles] })), ...handMelds];
+      const primaryHuType = determinePrimaryHuType({
+        baseKind,
+        allMelds,
+        tiPaoCount,
+        isDealerFirstDiscardDiHu: params.isDealerFirstDiscardDiHu,
+        enableWuFu,
+      });
+
+      candidates.push({
+        primaryHuType,
+        formedFourMeldType: null,
+        formedFourMeldCode: null,
+        upgradedMeldIndex: null,
+        formedTripletType,
+        decomposition: d,
+        finalMelds: allMelds,
+        winTileId: candidateTileId,
+      });
+    }
+  }
+
+  return candidates;
+}
+
+function determinePrimaryHuType(params: {
+  baseKind: HuType;
+  allMelds: readonly Meld[];
+  tiPaoCount: number;
+  isOpeningTianHu?: boolean;
+  isDealerFirstDiscardDiHu?: boolean;
+  enableWuFu: boolean;
+}): HuType {
+  const { baseKind, allMelds, enableWuFu } = params;
+
+  // 检查五福：5组有效门子（不含将牌对子）全部为碰/扫/跑/提/坎（即无任何 CHI 顺子/编子）
+  if (enableWuFu) {
+    const fullGroups = allMelds.filter((m) => m.tiles.length >= 3);
+    const hasAnyChi = fullGroups.some((m) => m.type === 'CHI');
+    // 5组全刻/碰/扫/跑/提（若无提跑则为5组3张；若有提跑则为4组>=3张+1对将）
+    const nonChiCount = fullGroups.filter((m) => m.type !== 'CHI').length;
+    const tableNonChiCount = allMelds.filter(
+      (m) => m.type === 'PENG' || m.type === 'SAO' || m.type === 'CHOU_SAO' || m.type === 'PAO' || m.type === 'TI',
+    ).length;
+    if (!hasAnyChi && nonChiCount >= 4 && tableNonChiCount >= 4) {
+      return 'WU_FU';
+    }
+  }
+
+  if (params.isOpeningTianHu) return 'TIAN_HU';
+  if (params.isDealerFirstDiscardDiHu) return 'DI_HU';
+  return baseKind;
+}

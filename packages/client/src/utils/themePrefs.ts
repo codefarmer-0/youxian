@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react';
+
+export type TableThemeId = 'jade' | 'mahogany' | 'porcelain';
+export type CardBackId = 'brocade' | 'celadon';
+
+export interface ThemePrefs {
+  tableTheme: TableThemeId;
+  cardBack: CardBackId;
+  /** Low-power / reduced 3D motion mode: disables dust, shake, Canvas particles & simplifies 3D flips */
+  reducedMotion: boolean;
+}
+
+export const TABLE_THEMES: readonly {
+  id: TableThemeId;
+  name: string;
+  desc: string;
+  swatch: string;
+}[] = [
+  { id: 'jade', name: '翡翠湘韵绿', desc: '经典湘派翡翠绒桌', swatch: 'linear-gradient(135deg, #1b7650, #072c1c)' },
+  { id: 'mahogany', name: '紫檀暖玉棕', desc: '典雅紫檀茶楼雅间', swatch: 'linear-gradient(135deg, #7c3b1e, #2a1006)' },
+  { id: 'porcelain', name: '青花墨韵蓝', desc: '清雅青花釉彩桌布', swatch: 'linear-gradient(135deg, #1d4e89, #0a1f3d)' },
+];
+
+export const CARD_BACKS: readonly {
+  id: CardBackId;
+  name: string;
+  desc: string;
+  swatch: string;
+}[] = [
+  { id: 'brocade', name: '朱红描金宋锦', desc: '古典朱漆烫金「湘」纹', swatch: 'linear-gradient(135deg, #9d1b1b, #3a0606)' },
+  { id: 'celadon', name: '青玉祥云纹', desc: '温润青玉描金「攸」纹', swatch: 'linear-gradient(135deg, #0f766e, #042f2e)' },
+];
+
+const STORAGE_KEY = 'yxph_theme_prefs_v1';
+const DEFAULT_PREFS: ThemePrefs = { tableTheme: 'jade', cardBack: 'brocade', reducedMotion: false };
+
+let currentPrefs: ThemePrefs = loadPrefs();
+const listeners = new Set<(p: ThemePrefs) => void>();
+
+function loadPrefs(): ThemePrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<ThemePrefs>;
+      return {
+        tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
+        cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
+        reducedMotion: Boolean(p.reducedMotion),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_PREFS };
+}
+
+function applyToDom(p: ThemePrefs) {
+  if (typeof document === 'undefined') return;
+  document.documentElement.setAttribute('data-table-theme', p.tableTheme);
+  document.documentElement.setAttribute('data-card-back', p.cardBack);
+  document.documentElement.setAttribute('data-reduced-motion', p.reducedMotion ? 'true' : 'false');
+}
+
+applyToDom(currentPrefs);
+
+export function getThemePrefs(): ThemePrefs {
+  return { ...currentPrefs };
+}
+
+export function updateThemePrefs(patch: Partial<ThemePrefs>) {
+  currentPrefs = { ...currentPrefs, ...patch };
+  applyToDom(currentPrefs);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(currentPrefs));
+  } catch {
+    // ignore
+  }
+  listeners.forEach((fn) => fn(getThemePrefs()));
+}
+
+export function useThemePrefs(): [ThemePrefs, (patch: Partial<ThemePrefs>) => void] {
+  const [prefs, setPrefs] = useState<ThemePrefs>(() => getThemePrefs());
+  useEffect(() => {
+    const fn = (next: ThemePrefs) => setPrefs(next);
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
+  }, []);
+  return [prefs, updateThemePrefs];
+}
