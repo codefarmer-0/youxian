@@ -53,6 +53,7 @@ import { useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
 import { DismissVoteModal, QuickChatDrawer, resolveEmojiArt, resolvePropArt } from './ChatAndVoteOverlays';
+import { ClimaxEventBanner, type ClimaxBannerEvent, type ClimaxBannerTier } from './ClimaxEventBanner';
 import {
   Table3DCanvas,
   detectWebGLSupport,
@@ -344,38 +345,102 @@ const TingHintStrip: React.FC<{
           共剩 {totalRemain} 张
         </span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-        {hints.slice(0, 8).map((h) => {
-          const rank = codeToRank(h.code);
-          const isBig = codeToSize(h.code) === 'big';
-          const topHu = h.huTypes[0] ? HU_TYPE_LABELS[h.huTypes[0]] || h.huTypes[0] : '胡';
-          return (
-            <div
-              key={h.code}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'linear-gradient(180deg, rgba(16, 48, 34, 0.72), rgba(8, 22, 16, 0.85))',
-                border: '1px solid rgba(253,224,71,0.42)',
-                borderRadius: 8,
-                padding: '3px 6px',
-                flexShrink: 0,
-                boxShadow: 'inset 0 1px 0 rgba(255,244,196,0.14)',
-              }}
-            >
-              <TileSVG value={rank} isBig={isBig} width={20} />
-              <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
-                <div style={{ color: '#fef08a', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
-                  余 {h.remaining} 张
-                </div>
-                <div style={{ color: '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  {topHu} <span style={{ color: '#fde047' }}>{h.maxPoints}分+</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingTop: 4 }}>
+        {(() => {
+          const aliveHints = hints.filter((h) => h.remaining > 0);
+          const bestPoints = aliveHints.reduce((m, h) => Math.max(m, h.maxPoints), 0);
+          let bestMarked = false;
+          return hints.slice(0, 8).map((h) => {
+            const rank = codeToRank(h.code);
+            const isBig = codeToSize(h.code) === 'big';
+            const topHu = h.huTypes[0] ? HU_TYPE_LABELS[h.huTypes[0]] || h.huTypes[0] : '胡';
+            const isDead = h.remaining <= 0;
+            const isBest = !isDead && !bestMarked && bestPoints > 0 && h.maxPoints === bestPoints;
+            if (isBest) bestMarked = true;
+            return (
+              <div
+                key={h.code}
+                style={{
+                  position: 'relative',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  background: isBest
+                    ? 'linear-gradient(180deg, rgba(146, 82, 16, 0.56), rgba(46, 22, 8, 0.88))'
+                    : isDead
+                      ? 'rgba(24, 16, 14, 0.72)'
+                      : 'linear-gradient(180deg, rgba(16, 48, 34, 0.72), rgba(8, 22, 16, 0.85))',
+                  border: isBest
+                    ? '1.5px solid #fde047'
+                    : isDead
+                      ? '1px solid rgba(180, 164, 138, 0.35)'
+                      : '1px solid rgba(253,224,71,0.42)',
+                  borderRadius: 8,
+                  padding: '3px 6px',
+                  flexShrink: 0,
+                  opacity: isDead ? 0.56 : 1,
+                  boxShadow: isBest
+                    ? '0 0 10px rgba(253,224,71,0.34), inset 0 1px 0 rgba(255,244,196,0.28)'
+                    : 'inset 0 1px 0 rgba(255,244,196,0.14)',
+                }}
+              >
+                {isBest && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -7,
+                      right: 4,
+                      background: 'linear-gradient(180deg, #fef08a, #d97706)',
+                      color: '#2b1004',
+                      fontSize: 8,
+                      fontWeight: 900,
+                      padding: '0 4px',
+                      borderRadius: 999,
+                      lineHeight: '12px',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.6)',
+                    }}
+                  >
+                    最佳
+                  </span>
+                )}
+                {isDead && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -7,
+                      right: 4,
+                      background: 'rgba(68, 56, 46, 0.95)',
+                      border: '1px solid rgba(214, 198, 170, 0.55)',
+                      color: '#d6c6aa',
+                      fontSize: 8,
+                      fontWeight: 800,
+                      padding: '0 4px',
+                      borderRadius: 999,
+                      lineHeight: '12px',
+                    }}
+                  >
+                    绝张
+                  </span>
+                )}
+                <TileSVG value={rank} isBig={isBig} width={20} dimmed={isDead} />
+                <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
+                  <div
+                    style={{
+                      color: isDead ? '#a8a29e' : '#fef08a',
+                      fontWeight: 900,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {isDead ? '已绝张' : `余 ${h.remaining} 张`}
+                  </div>
+                  <div style={{ color: isDead ? '#cbd5e1' : '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                    {topHu} <span style={{ color: isBest ? '#fffbeb' : '#fde047' }}>{h.maxPoints}分+</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          });
+        })()}
       </div>
       {onClose && (
         <button
@@ -1001,7 +1066,11 @@ const SeatPlate: React.FC<{
               fontVariantNumeric: 'tabular-nums',
             }}
           >
-            <span style={{ fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}>
+            <span
+              key={scoreDeltaFx ? `score-${scoreDeltaFx.seq}` : 'score-idle'}
+              className={scoreDeltaFx ? 'score-pop-bump' : undefined}
+              style={{ fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}
+            >
               {seat.score}
               {!portraitSide && seat.actionScore ? (
                 <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3, fontWeight: 800 }}>
@@ -1040,9 +1109,20 @@ const SeatPlate: React.FC<{
                 fontWeight: 900,
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 2,
+                gap: 3,
+                boxShadow: '0 0 10px rgba(220, 38, 38, 0.65)',
               }}
             >
+              <span
+                className="pulse-beacon-dot"
+                style={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: '50%',
+                  background: '#fef08a',
+                  boxShadow: '0 0 6px #fde047',
+                }}
+              />
               <FlameIcon size={10} /> 五福报警
             </span>
           )}
@@ -1124,6 +1204,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [dismissPortraitTip, setDismissPortraitTip] = useState(false);
   const [arrangeToast, setArrangeToast] = useState<string | null>(null);
+  const [activeClimax, setActiveClimax] = useState<ClimaxBannerEvent | null>(null);
+  const climaxQueueRef = useRef<ClimaxBannerEvent[]>([]);
+  const climaxTimerRef = useRef<number | null>(null);
+  const seenClimaxKeysRef = useRef<Set<string>>(new Set());
 
   // Unified Pointer-Event Manual Dragging State (Touch + Mouse!)
   type DragDropTarget =
@@ -1228,8 +1312,107 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       if (handAnimTimerRef.current !== null) window.clearTimeout(handAnimTimerRef.current);
       if (dropSpringTimerRef.current !== null) window.clearTimeout(dropSpringTimerRef.current);
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      if (climaxTimerRef.current !== null) window.clearTimeout(climaxTimerRef.current);
     };
   }, []);
+
+  // Climax Event Banner FIFO Queue Pump (P0 #1: 起手摸 / 起手提 / 三大 / 四清 / 五福报警 / 跑双)
+  const enqueueClimaxBanner = (ev: ClimaxBannerEvent) => {
+    if (seenClimaxKeysRef.current.has(ev.id)) return;
+    seenClimaxKeysRef.current.add(ev.id);
+    if (seenClimaxKeysRef.current.size > 120) {
+      const oldest = seenClimaxKeysRef.current.values().next().value;
+      if (oldest) seenClimaxKeysRef.current.delete(oldest);
+    }
+    climaxQueueRef.current.push(ev);
+    const pump = () => {
+      if (climaxTimerRef.current !== null) return;
+      const next = climaxQueueRef.current.shift();
+      if (!next) {
+        setActiveClimax(null);
+        return;
+      }
+      setActiveClimax(next);
+      const durMs = themePrefs.reducedMotion ? 680 : 1180;
+      climaxTimerRef.current = window.setTimeout(() => {
+        climaxTimerRef.current = null;
+        if (climaxQueueRef.current.length > 0) {
+          pump();
+        } else {
+          setActiveClimax(null);
+        }
+      }, durMs);
+    };
+    pump();
+  };
+
+  useEffect(() => {
+    const log = state.rawSanitized?.actionScoreLog;
+    if (!log || log.length === 0 || state.phase !== 'playing') return;
+    const recent = log.slice(-4);
+    for (const ev of recent) {
+      const key = `${state.roomId}-${state.roundNumber}-as-${ev.seq}`;
+      if (seenClimaxKeysRef.current.has(key)) continue;
+      const actorName = state.seats.find((s) => s.seatIndex === ev.seat)?.nickname || `座位${ev.seat + 1}`;
+      const gain = ev.deltas[ev.seat] ?? 0;
+      const scoreBadge = gain > 0 ? `+${gain}分` : undefined;
+      const act = String(ev.action);
+      let tier: ClimaxBannerTier | null = null;
+      let title = '';
+      if (act === 'PENG_SI_QING') {
+        tier = ev.isPackagePay ? 'crimson' : 'gold';
+        title = ev.isPackagePay ? '碰四清 · 包付重罚' : '碰四清';
+      } else if (act === 'SAO_SI_QING') {
+        tier = 'gold';
+        title = '偎四清';
+      } else if (act === 'PENG_SAN_DA') {
+        tier = 'gold';
+        title = '碰三大';
+      } else if (act === 'SAO_SAN_DA') {
+        tier = 'gold';
+        title = '偎三大';
+      } else if (act === 'OPENING_TI') {
+        tier = 'gold';
+        title = '起手提龙';
+      } else if (act === 'OPENING_KAN') {
+        tier = 'jade';
+        title = '起手摸暗坎';
+      }
+      if (tier && title) {
+        enqueueClimaxBanner({
+          id: key,
+          tier,
+          title,
+          subtitle: `${actorName} · ${ev.label}`,
+          scoreBadge,
+        });
+      }
+    }
+  }, [state.rawSanitized?.actionScoreLog, state.roomId, state.roundNumber, state.phase]);
+
+  useEffect(() => {
+    if (actionFx.length === 0 || state.phase !== 'playing') return;
+    for (const fx of actionFx) {
+      const key = `fx-climax-${fx.id}`;
+      if (seenClimaxKeysRef.current.has(key)) continue;
+      const isWufu = fx.type === 'wufu' || fx.text.includes('五福');
+      const isMajor =
+        isWufu ||
+        fx.type === 'tianhu' ||
+        fx.text.includes('四清') ||
+        fx.text.includes('三大') ||
+        fx.text.includes('跑双');
+      if (!isMajor) continue;
+      const actorName = state.seats.find((s) => s.seatIndex === fx.seatIndex)?.nickname || '牌友';
+      enqueueClimaxBanner({
+        id: key,
+        tier: isWufu || fx.text.includes('四清') || fx.text.includes('跑双') ? 'crimson' : 'gold',
+        title: isWufu ? '五福报警 · 全场警戒' : fx.text,
+        subtitle: `${actorName} 触发大番态势`,
+        scoreBadge: fx.scoreDelta && fx.scoreDelta > 0 ? `+${fx.scoreDelta}分` : undefined,
+      });
+    }
+  }, [actionFx, state.phase]);
 
   // Trigger subtle 220ms tabletop shake on heavy 3D actions (扫 / 跑 / 提 / 胡 / 天胡 / 五福)
   useEffect(() => {
@@ -1732,7 +1915,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     [columns],
   );
   const tallColBoost =
-    maxColLen >= 3 ? (vp.isUltraShort ? 30 : vp.isShortLandscape ? 32 : 66) : 0;
+    maxColLen >= 3 ? (vp.isUltraShort ? 30 : vp.isShortLandscape ? 32 : 86) : 0;
+  const hasAnyWufuAlarm =
+    state.phase === 'playing' && !state.roundResult && state.seats.some((s) => s.wufuAlarm);
   const showManualArrangeBar =
     selectedTileId !== null &&
     selectedColIdx !== -1 &&
@@ -1983,18 +2168,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           </span>
           {state.phase === 'playing' && (
             <span
-              className={state.deckRemaining <= 5 ? 'deck-low-pulse' : undefined}
+              className={state.deckRemaining <= 8 ? 'deck-low-pulse' : undefined}
               style={{
                 whiteSpace: 'nowrap',
                 fontWeight: 900,
                 fontVariantNumeric: 'tabular-nums',
-                color: state.deckRemaining <= 5 ? '#fffbeb' : '#fde047',
+                color: state.deckRemaining <= 8 ? '#fffbeb' : '#fde047',
                 background:
-                  state.deckRemaining <= 5
+                  state.deckRemaining <= 8
                     ? 'linear-gradient(180deg, rgba(185, 28, 28, 0.88), rgba(127, 29, 29, 0.92))'
                     : 'rgba(146, 64, 14, 0.45)',
                 border:
-                  state.deckRemaining <= 5
+                  state.deckRemaining <= 8
                     ? '1px solid #fde047'
                     : '1px solid rgba(253, 224, 71, 0.48)',
                 borderRadius: 999,
@@ -2004,7 +2189,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 alignItems: 'center',
                 gap: 3,
               }}
-              title={state.deckRemaining <= 5 ? '底牌即将摸完，临近黄庄' : `剩余底牌 ${state.deckRemaining} 张`}
+              title={state.deckRemaining <= 8 ? '余牌不足 8 张，临近终局/黄庄' : `剩余底牌 ${state.deckRemaining} 张`}
             >
               <MiniDeckStackIcon />余{state.deckRemaining}张
             </span>
@@ -3854,6 +4039,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           onClose={() => setShowChat(false)}
         />
       )}
+
+      {/* Full-Table Wufu Alarm Imperial Crimson-Gold Breathing Edge Vignette (P0 #2) */}
+      {hasAnyWufuAlarm && <div className="wufu-edge-alert" aria-hidden="true" />}
+
+      {/* Climax Event Ink-Gold Scroll Banner (P0 #1: 起手摸 / 起手提 / 三大 / 四清 / 五福报警) */}
+      <ClimaxEventBanner event={activeClimax} />
 
       {/* Dismiss Room Vote Modal */}
       {state.dismissVote && (

@@ -234,8 +234,10 @@ export interface RoundSettlementVM {
   totalRounds: number;
   isDraw: boolean;
   winnerSeat: number | null;
+  loserSeat?: number | null;
   winnerName: string;
   winType: string;
+  huTypes?: string[];
   totalFan: number;
   fanBreakdown: FanItemVM[];
   xingTile?: TileVM;

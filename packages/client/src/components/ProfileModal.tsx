@@ -92,20 +92,21 @@ export const ProfileModal: React.FC<{
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-        {/* Top Profile + Career Stats */}
+        {/* Top Profile + Career Stats (Warm Rosewood Lacquer Base + Imperial Jade Portrait Frame) */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 12,
+            gap: 14,
             flexWrap: 'wrap',
-            background: 'rgba(0,0,0,0.3)',
-            border: '1px solid rgba(230,182,71,0.32)',
+            background: 'rgba(18, 6, 4, 0.56)',
+            border: '1px solid rgba(230,182,71,0.34)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 240, 196, 0.14)',
             borderRadius: 12,
-            padding: 10,
+            padding: '12px 12px',
           }}
         >
-          <PlayerAvatar seed={avatar} name={nickname} size={56} isDealer />
+          <PlayerAvatar seed={avatar} name={nickname} size={56} isDealer isGrandWinner />
           <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <input

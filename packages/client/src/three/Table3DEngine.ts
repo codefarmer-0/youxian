@@ -78,17 +78,20 @@ function easeInOutQuad(t: number): number {
   return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
 }
 
-/** Merges multiple BufferGeometries cleanly into 1 non-indexed BufferGeometry (1 DrawCall) */
+/** Merges multiple BufferGeometries cleanly into 1 non-indexed BufferGeometry (1 DrawCall), preserving optional vertex colors */
 function mergeSimpleGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const list = inputs.map((g) => (g.index ? g.toNonIndexed() : g));
   let totalVerts = 0;
+  let hasColors = false;
   for (const g of list) {
     const p = g.getAttribute('position');
     if (p) totalVerts += p.count;
+    if (g.getAttribute('color')) hasColors = true;
   }
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
+  const colors = hasColors ? new Float32Array(totalVerts * 3) : null;
 
   let offset = 0;
   for (const g of list) {
@@ -96,6 +99,7 @@ function mergeSimpleGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeom
     const pos = g.getAttribute('position') as THREE.BufferAttribute;
     const norm = g.getAttribute('normal') as THREE.BufferAttribute;
     const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    const col = g.getAttribute('color') as THREE.BufferAttribute | undefined;
     const count = pos.count;
     for (let i = 0; i < count; i++) {
       const i3 = (offset + i) * 3;
@@ -110,6 +114,17 @@ function mergeSimpleGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeom
         uvs[i2] = uv.getX(i);
         uvs[i2 + 1] = uv.getY(i);
       }
+      if (colors) {
+        if (col) {
+          colors[i3] = col.getX(i);
+          colors[i3 + 1] = col.getY(i);
+          colors[i3 + 2] = col.getZ(i);
+        } else {
+          colors[i3] = 1;
+          colors[i3 + 1] = 1;
+          colors[i3 + 2] = 1;
+        }
+      }
     }
     offset += count;
   }
@@ -122,9 +137,26 @@ function mergeSimpleGeometries(inputs: THREE.BufferGeometry[]): THREE.BufferGeom
   out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (colors) {
+    out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
   out.computeBoundingBox();
   out.computeBoundingSphere();
   return out;
+}
+
+/** Paints a uniform vertex color onto a BufferGeometry so multi-material parts merge into 1 DrawCall */
+function applyUniformVertexColor(geom: THREE.BufferGeometry, colorHex: number): void {
+  const pos = geom.getAttribute('position');
+  if (!pos) return;
+  const c = new THREE.Color(colorHex);
+  const arr = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(arr, 3));
 }
 
 /**
@@ -302,24 +334,28 @@ function createInnerBronzeFilletGeometry(feltW: number, feltD: number): THREE.Bu
 }
 
 /**
- * Builds a single sculpted 3D faceted golden diamond plumb-bob cursor ("3D 鎏金菱形垂针光标")
- * merged with a slender waist collar ring into 1 BufferGeometry (1 Mesh = 1 DrawCall!).
+ * Builds a single high-contrast sculpted 3D faceted golden diamond plumb-bob cursor ("3D 鎏金菱形垂针光标")
+ * with bright champagne-gold crown (#fff7cc), burnished imperial-gold lower spire, and a deep cinnabar-crimson
+ * inlaid bronze waist belt (#991b1b) merged via vertexColors into 1 BufferGeometry (1 Mesh = 1 DrawCall!).
  * Tip sits cleanly at y = 0 pointing straight down at the latest discarded tile.
  */
 function createLatestDiscardPinGeometry(): THREE.BufferGeometry {
-  // Lower slender downward-pointing 4-faceted diamond spire (tip at y=0, waist at y=0.28)
-  const lower = new THREE.ConeGeometry(0.115, 0.28, 4, 1);
+  // Lower slender downward-pointing 4-faceted burnished-gold diamond spire (tip at y=0, waist at y=0.28)
+  const lower = new THREE.ConeGeometry(0.118, 0.28, 4, 1);
   lower.rotateX(Math.PI); // apex points down to -Y
   lower.translate(0, 0.14, 0);
+  applyUniformVertexColor(lower, 0xf7c948);
 
-  // Upper jewel crown cap (base at y=0.28, peak at y=0.44)
-  const upper = new THREE.ConeGeometry(0.115, 0.16, 4, 1);
-  upper.translate(0, 0.36, 0);
+  // Upper luminous champagne-gold jewel crown cap (#fff7cc) for crisp silhouette contrast
+  const upper = new THREE.ConeGeometry(0.118, 0.17, 4, 1);
+  upper.translate(0, 0.365, 0);
+  applyUniformVertexColor(upper, 0xfff7cc);
 
-  // Delicate slim golden waist collar ring
-  const collar = new THREE.TorusGeometry(0.128, 0.014, 6, 16);
+  // High-contrast deep cinnabar-crimson red-copper waist belt (#991b1b) separating crown & spire
+  const collar = new THREE.TorusGeometry(0.132, 0.022, 8, 18);
   collar.rotateX(Math.PI / 2);
   collar.translate(0, 0.28, 0);
+  applyUniformVertexColor(collar, 0x991b1b);
 
   const merged = mergeSimpleGeometries([lower, upper, collar]);
   lower.dispose();
@@ -929,13 +965,13 @@ export class Table3DEngine {
     this.spotlightHaloRing.visible = false;
     this.scene.add(this.spotlightHaloRing);
 
-    // Soft feathered warm-gold tabletop glow halo beneath the latest discard tile
-    const frameGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.65, TILE_LENGTH * 1.38);
+    // Dual-tone "inner gold + outer emerald-jade" (内金外翠) glow halo beneath the latest discard tile
+    const frameGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.72, TILE_LENGTH * 1.42);
     this.latestDiscardFrameMat = new THREE.MeshBasicMaterial({
       map: this.textures.latestDiscardHaloTex,
-      color: 0xffe680,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -947,15 +983,16 @@ export class Table3DEngine {
     this.latestDiscardFrame.visible = false;
     this.scene.add(this.latestDiscardFrame);
 
-    // Sculpted 3D faceted golden diamond plumb-bob cursor hovering cleanly above the latest discard (1 Mesh = 1 DrawCall!)
+    // High-contrast 3D faceted golden diamond plumb-bob with cinnabar waist belt (1 Mesh = 1 DrawCall!)
     const pinGeom = createLatestDiscardPinGeometry();
     const activeEnv = this.effectiveQuality === 'low' ? null : this.envHandle?.texture ?? null;
     this.latestDiscardPinMat = new THREE.MeshStandardMaterial({
-      color: 0xffe47a,
-      emissive: 0xc2850e,
-      emissiveIntensity: this.effectiveQuality === 'low' ? 0.65 : 0.48,
-      metalness: this.effectiveQuality === 'low' ? 0.14 : 0.80,
-      roughness: 0.22,
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0xd97706,
+      emissiveIntensity: this.effectiveQuality === 'low' ? 0.50 : 0.30,
+      metalness: this.effectiveQuality === 'low' ? 0.14 : 0.72,
+      roughness: 0.24,
       envMap: activeEnv,
       envMapIntensity: 1.25,
     });
@@ -1210,8 +1247,8 @@ export class Table3DEngine {
     this.coinMat.needsUpdate = true;
 
     this.latestDiscardPinMat.envMap = env;
-    this.latestDiscardPinMat.metalness = next === 'low' ? 0.14 : 0.80;
-    this.latestDiscardPinMat.emissiveIntensity = next === 'low' ? 0.65 : 0.48;
+    this.latestDiscardPinMat.metalness = next === 'low' ? 0.14 : 0.72;
+    this.latestDiscardPinMat.emissiveIntensity = next === 'low' ? 0.50 : 0.30;
     this.latestDiscardPinMat.needsUpdate = true;
 
     // Propagate to Phase 3 Teahouse & Phase 2 Hand3D

@@ -151,7 +151,7 @@ export const ShopModal: React.FC<{
       width={640}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {/* Test Edition Max-Assets Banner */}
+        {/* Test Edition Max-Assets Banner (tightened 6px vertical height) */}
         {onMaxTestAssets && (
           <div
             style={{
@@ -160,12 +160,12 @@ export const ShopModal: React.FC<{
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: 10,
-              padding: '9px 12px',
+              padding: '6px 12px',
               borderRadius: 12,
               background:
                 'linear-gradient(95deg, rgba(168,28,28,0.85) 0%, rgba(180,104,16,0.85) 100%)',
               border: '1.5px solid #fde047',
-              boxShadow: '0 6px 18px rgba(0,0,0,0.4)',
+              boxShadow: '0 6px 18px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,248,210,0.34)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -246,10 +246,11 @@ export const ShopModal: React.FC<{
             return (
               <div
                 key={item.id}
+                className="shop-card-hover"
                 style={{
                   position: 'relative',
                   background:
-                    'radial-gradient(ellipse at 50% 0%, rgba(164, 96, 26, 0.24) 0%, rgba(52, 22, 11, 0.84) 48%, rgba(24, 9, 5, 0.94) 100%)',
+                    'radial-gradient(ellipse at 50% 0%, rgba(164, 96, 26, 0.24) 0%, rgba(44, 18, 9, 0.86) 48%, rgba(18, 6, 4, 0.94) 100%)',
                   border: '1.5px solid rgba(236, 190, 82, 0.5)',
                   boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
                   borderRadius: 13,
@@ -924,14 +925,41 @@ export const TeahouseModal: React.FC<{
                         gap: 6,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
-                        <span>房号 {tb.roomCode}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          {tb.status !== 'playing' && (
+                            <span
+                              className="pulse-beacon-dot"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: '#2eb87e',
+                                boxShadow: '0 0 6px #2eb87e',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          房号 {tb.roomCode}
+                        </span>
                         <span style={{ color: '#fde047' }}>
                           {tb.players}/{tb.maxPlayers}人
                         </span>
                       </div>
-                      <div style={{ fontSize: 11, color: '#d1fae5' }}>
-                        {tb.rounds}局 · {tb.status === 'playing' ? '激战中' : '等待入座'}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10.5, color: '#d1fae5' }}>
+                        <span>{tb.rounds}局 · {tb.status === 'playing' ? '激战中' : '等待入座'}</span>
+                        <span
+                          style={{
+                            fontSize: 9,
+                            padding: '0 5px',
+                            borderRadius: 999,
+                            background: 'rgba(18, 6, 4, 0.56)',
+                            border: '1px solid rgba(245, 203, 92, 0.36)',
+                            color: '#fde68a',
+                          }}
+                        >
+                          翻醒·连中
+                        </span>
                       </div>
                       <button
                         type="button"
@@ -1004,22 +1032,32 @@ export const LeaderboardModal: React.FC<{
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {entries.map((e) => {
           const isTop3 = e.rank === 1 || e.rank === 2 || e.rank === 3;
+          const trophySrc =
+            e.rank === 1
+              ? './art/rank_trophy_gold.webp'
+              : e.rank === 2
+                ? './art/rank_trophy_silver.webp'
+                : e.rank === 3
+                  ? './art/rank_trophy_bronze.webp'
+                  : null;
           const rowBg =
             e.rank === 1
-              ? 'linear-gradient(95deg, rgba(168, 36, 20, 0.56) 0%, rgba(180, 115, 22, 0.44) 55%, rgba(62, 22, 10, 0.84) 100%)'
+              ? 'linear-gradient(95deg, rgba(168, 36, 20, 0.56) 0%, rgba(180, 115, 22, 0.44) 55%, rgba(56, 20, 8, 0.86) 100%)'
               : e.rank === 2
-                ? 'linear-gradient(95deg, rgba(148, 163, 184, 0.34) 0%, rgba(71, 85, 105, 0.38) 55%, rgba(28, 34, 46, 0.78) 100%)'
+                ? 'linear-gradient(95deg, rgba(232, 228, 218, 0.24) 0%, rgba(108, 96, 84, 0.36) 55%, rgba(34, 24, 18, 0.84) 100%)'
                 : e.rank === 3
-                  ? 'linear-gradient(95deg, rgba(180, 96, 36, 0.38) 0%, rgba(108, 52, 18, 0.42) 55%, rgba(40, 18, 8, 0.78) 100%)'
-                  : 'rgba(0,0,0,0.28)';
+                  ? 'linear-gradient(95deg, rgba(180, 96, 36, 0.38) 0%, rgba(108, 52, 18, 0.42) 55%, rgba(40, 18, 8, 0.82) 100%)'
+                  : 'rgba(18, 6, 4, 0.56)';
           const rowBorder =
             e.rank === 1
               ? '1.5px solid rgba(253, 224, 71, 0.85)'
               : e.rank === 2
-                ? '1.5px solid rgba(203, 213, 225, 0.65)'
+                ? '1.5px solid rgba(232, 228, 218, 0.65)'
                 : e.rank === 3
                   ? '1.5px solid rgba(217, 119, 6, 0.62)'
-                  : '1px solid rgba(255,255,255,0.08)';
+                  : '1px solid rgba(230, 182, 71, 0.16)';
+          const leftBarColor =
+            e.rank === 1 ? '#fde047' : e.rank === 2 ? '#e8e4da' : e.rank === 3 ? '#d97706' : undefined;
           const rankTag = e.rank === 1 ? '状元' : e.rank === 2 ? '榜眼' : e.rank === 3 ? '探花' : null;
           return (
             <div
@@ -1032,12 +1070,31 @@ export const LeaderboardModal: React.FC<{
                 borderRadius: 10,
                 background: rowBg,
                 border: rowBorder,
-                boxShadow: e.rank === 1 ? '0 0 14px rgba(253, 224, 71, 0.2)' : undefined,
+                borderLeft: leftBarColor ? `3.5px solid ${leftBarColor}` : rowBorder,
+                boxShadow:
+                  e.rank === 1
+                    ? '0 0 14px rgba(253, 224, 71, 0.22), inset 0 1px 0 rgba(255, 248, 210, 0.24)'
+                    : 'inset 0 1px 0 rgba(255, 240, 196, 0.12)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                <span style={{ width: 32, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', flexShrink: 0 }}>
-                  {isTop3 ? <RankChaliceBadge rank={e.rank as 1 | 2 | 3} /> : `#${e.rank}`}
+                <span style={{ width: 34, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', flexShrink: 0 }}>
+                  {isTop3 && trophySrc ? (
+                    <img
+                      src={trophySrc}
+                      alt={`第${e.rank}名奖杯`}
+                      draggable={false}
+                      style={{
+                        width: 34,
+                        height: 34,
+                        objectFit: 'contain',
+                        display: 'block',
+                        filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.65))',
+                      }}
+                    />
+                  ) : (
+                    `#${e.rank}`
+                  )}
                 </span>
                 <PlayerAvatar
                   seed={e.avatar || e.userId}

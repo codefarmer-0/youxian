@@ -44,6 +44,22 @@ export const WinCelebration3D: React.FC<{
   const [isExiting, setIsExiting] = useState(false);
 
   const isMeWin = result.winnerSeat === mySeat;
+  const MEGA_HU_TYPES = new Set([
+    'TIAN_HU',
+    'DI_HU',
+    'QI_XIAO_DUI',
+    'SHUANG_LONG',
+    'WU_FU',
+    'PAO_SHUANG',
+    'PENG_SI_QING_HU',
+    'SAO_SI_QING_HU',
+  ]);
+  const isMegaFan = Boolean(
+    result.totalFan >= 20 ||
+      (result.huTypes && result.huTypes.some((h) => MEGA_HU_TYPES.has(h))) ||
+      /天胡|地胡|小七对|七小对|双龙|五福|跑双|四清/.test(result.winType),
+  );
+  const megaPrimaryTitle = result.winType.split('·')[0]?.trim() || '特级大番';
   const winnerPlayer = result.playerDeltas.find((p) => p.seatIndex === result.winnerSeat);
   const fanHighlights = result.fanBreakdown
     .slice(0, 4)
@@ -60,28 +76,22 @@ export const WinCelebration3D: React.FC<{
     if (completedRef.current) return;
     if (immediate) {
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
-      if (!exitingRef.current) {
-        exitingRef.current = true;
-        setIsExiting(true);
-        exitTimerRef.current = window.setTimeout(finishOnce, 220);
-      } else {
-        finishOnce();
-      }
+      finishOnce();
       return;
     }
     if (exitingRef.current) return;
     exitingRef.current = true;
     setIsExiting(true);
-    exitTimerRef.current = window.setTimeout(finishOnce, 260);
+    exitTimerRef.current = window.setTimeout(finishOnce, 240);
   };
 
   useEffect(() => {
-    const startExitTimer = window.setTimeout(() => triggerGracefulExit(false), 1240);
+    const startExitTimer = window.setTimeout(() => triggerGracefulExit(false), isMegaFan ? 1510 : 1240);
     return () => {
       window.clearTimeout(startExitTimer);
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
     };
-  }, []);
+  }, [isMegaFan]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -340,8 +350,8 @@ export const WinCelebration3D: React.FC<{
           className="hu-seal-slam-3d"
           style={{
             position: 'relative',
-            width: 'clamp(260px, 50vw, 410px)',
-            aspectRatio: '16 / 9',
+            width: isMegaFan ? 'clamp(300px, 60vw, 470px)' : 'clamp(260px, 50vw, 410px)',
+            aspectRatio: isMegaFan ? '24 / 10' : '16 / 9',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -349,35 +359,79 @@ export const WinCelebration3D: React.FC<{
         >
           <span className="stamp-shockwave" />
           <img
-            src="./art/hu_victory_crest.webp"
-            alt="双龙胡牌玉印"
+            src={isMegaFan ? './art/crest_mega_fan_dragon.webp' : './art/hu_victory_crest.webp'}
+            alt={isMegaFan ? '特级大番水墨双龙玉印' : '双龙胡牌玉印'}
             draggable={false}
             style={{
               width: '100%',
               height: '100%',
               objectFit: 'contain',
               display: 'block',
-              filter:
-                'drop-shadow(0 12px 26px rgba(0,0,0,0.72)) drop-shadow(0 0 22px rgba(253,224,71,0.48))',
+              filter: isMegaFan
+                ? 'drop-shadow(0 14px 30px rgba(0,0,0,0.82)) drop-shadow(0 0 28px rgba(253,224,71,0.62))'
+                : 'drop-shadow(0 12px 26px rgba(0,0,0,0.72)) drop-shadow(0 0 22px rgba(253,224,71,0.48))',
             }}
           />
-          <span
-            style={{
-              position: 'absolute',
-              fontFamily: 'var(--font-serif)',
-              fontSize: 'clamp(46px, 9.2vw, 72px)',
-              fontWeight: 900,
-              lineHeight: 1,
-              background: 'linear-gradient(180deg, #fffdf0 0%, #fde047 46%, #d97706 94%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              filter:
-                'drop-shadow(0 3px 0 rgba(78, 8, 8, 0.94)) drop-shadow(0 0 14px rgba(254, 240, 138, 0.85))',
-              transform: 'translateY(-2%)',
-            }}
-          >
-            胡
-          </span>
+          {isMegaFan ? (
+            <div
+              style={{
+                position: 'absolute',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                lineHeight: 1.05,
+                transform: 'translateY(-1%)',
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: 'clamp(28px, 5.4vw, 44px)',
+                  fontWeight: 900,
+                  letterSpacing: 3,
+                  background: 'linear-gradient(180deg, #fffdf0 0%, #fde047 48%, #d97706 96%)',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  filter:
+                    'drop-shadow(0 3px 0 rgba(78, 8, 8, 0.96)) drop-shadow(0 0 16px rgba(254, 240, 138, 0.9))',
+                }}
+              >
+                {megaPrimaryTitle}
+              </span>
+              <span
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: 'clamp(13px, 2.4vw, 18px)',
+                  fontWeight: 900,
+                  letterSpacing: 4,
+                  color: '#fef08a',
+                  textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+                  marginTop: 2,
+                }}
+              >
+                {result.totalFan}番盛典
+              </span>
+            </div>
+          ) : (
+            <span
+              style={{
+                position: 'absolute',
+                fontFamily: 'var(--font-serif)',
+                fontSize: 'clamp(46px, 9.2vw, 72px)',
+                fontWeight: 900,
+                lineHeight: 1,
+                background: 'linear-gradient(180deg, #fffdf0 0%, #fde047 46%, #d97706 94%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                filter:
+                  'drop-shadow(0 3px 0 rgba(78, 8, 8, 0.94)) drop-shadow(0 0 14px rgba(254, 240, 138, 0.85))',
+                transform: 'translateY(-2%)',
+              }}
+            >
+              胡
+            </span>
+          )}
         </div>
 
         {/* Sweeping Golden Scroll Banner: Winner Portrait + Real Hu Pattern & Fan */}

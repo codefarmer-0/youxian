@@ -255,8 +255,10 @@ export function roundResultToVM(
     totalRounds,
     isDraw: result.isHuangZhuang,
     winnerSeat,
+    loserSeat: result.loserSeat,
     winnerName: winnerSeat !== null ? getNick(winnerSeat) : '黄庄',
     winType: result.huLabels.slice(0, 2).join(' · ') || (result.isHuangZhuang ? '流局' : '胡牌'),
+    huTypes: [...result.huTypes],
     totalFan: result.totalMultiplier,
     fanBreakdown:
       result.scoreBreakdown.length > 0

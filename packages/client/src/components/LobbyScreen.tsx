@@ -1086,38 +1086,51 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           },
           { key: 'rules', icon: <RulesIcon size={compact ? 18 : 21} />, label: '规则', action: onOpenRules },
           { key: 'settings', icon: <SettingsIcon size={compact ? 17 : 20} />, label: '设置', action: onOpenSettings },
-        ].map((nav) => (
-          <button
-            key={nav.key}
-            type="button"
-            className="dock-btn-lift"
-            onClick={() => {
-              soundEngine.playClick();
-              nav.action();
-            }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1,
-              minWidth: vp.isNarrowPortrait ? 40 : compact ? 48 : 56,
-              padding: compact ? '2px 4px' : '3px 6px',
-              borderRadius: 10,
-              color: '#fff1cc',
-              fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
-              fontWeight: 800,
-              textShadow: '0 1px 2px rgba(0,0,0,0.85)',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: compact ? 19 : 22 }}>
-              {nav.icon}
-            </span>
-            <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-              {nav.label}
-              {'onlineTag' in nav && nav.onlineTag && <OnlineGlobeIcon size={9} />}
-            </span>
-          </button>
+        ].map((nav, idx, arr) => (
+          <React.Fragment key={nav.key}>
+            <button
+              type="button"
+              className="dock-btn-lift"
+              onClick={() => {
+                soundEngine.playClick();
+                nav.action();
+              }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                minWidth: vp.isNarrowPortrait ? 40 : compact ? 48 : 56,
+                padding: compact ? '2px 4px 4px' : '3px 6px 5px',
+                borderRadius: 10,
+                color: '#fff1cc',
+                fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
+                fontWeight: 800,
+                textShadow: '0 1px 2px rgba(0,0,0,0.85)',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: compact ? 19 : 22 }}>
+                {nav.icon}
+              </span>
+              <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                {nav.label}
+                {'onlineTag' in nav && nav.onlineTag && <OnlineGlobeIcon size={9} />}
+              </span>
+            </button>
+            {idx < arr.length - 1 && (
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 1,
+                  height: compact ? 18 : 22,
+                  background: 'linear-gradient(180deg, transparent, rgba(245, 203, 92, 0.32), transparent)',
+                  flexShrink: 0,
+                  pointerEvents: 'none',
+                }}
+              />
+            )}
+          </React.Fragment>
         ))}
       </footer>
     </div>

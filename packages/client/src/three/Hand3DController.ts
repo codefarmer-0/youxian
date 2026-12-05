@@ -76,6 +76,56 @@ interface Hand3DControllerOptions {
   onDragStateChange?: (drag: Hand3DDragState) => void;
 }
 
+/** Merges colored BufferGeometries cleanly into 1 non-indexed vertex-colored BufferGeometry (0 extra DrawCalls!) */
+function mergeColoredGeometries(
+  parts: { geom: THREE.BufferGeometry; colorHex: number }[],
+): THREE.BufferGeometry {
+  const prepared = parts.map((p) => {
+    const g = p.geom.index ? p.geom.toNonIndexed() : p.geom;
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    return { geom: g, owned: g !== p.geom, color: new THREE.Color(p.colorHex) };
+  });
+
+  let totalVerts = 0;
+  for (const p of prepared) {
+    const pos = p.geom.getAttribute('position');
+    if (pos) totalVerts += pos.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+
+  let offset = 0;
+  for (const p of prepared) {
+    const pos = p.geom.getAttribute('position') as THREE.BufferAttribute;
+    const norm = p.geom.getAttribute('normal') as THREE.BufferAttribute;
+    const count = pos.count;
+    for (let i = 0; i < count; i++) {
+      const i3 = (offset + i) * 3;
+      positions[i3] = pos.getX(i);
+      positions[i3 + 1] = pos.getY(i);
+      positions[i3 + 2] = pos.getZ(i);
+      normals[i3] = norm.getX(i);
+      normals[i3 + 1] = norm.getY(i);
+      normals[i3 + 2] = norm.getZ(i);
+      colors[i3] = p.color.r;
+      colors[i3 + 1] = p.color.g;
+      colors[i3 + 2] = p.color.b;
+    }
+    offset += count;
+    if (p.owned) p.geom.dispose();
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
 /**
  * Phase 2 True 3D Raycaster Interactive Hand & Physical 3D Drag-Arrange Controller.
  * Renders in an independent foreground pass (`handScene` + `handCamera`, depth cleared)
@@ -216,7 +266,7 @@ export class Hand3DController {
   }
 
   private buildHelpers(): void {
-    // 1. Batched Sculpted Carved Rosewood-and-Gold Scroll Cradle for protected Kan columns (1 DrawCall!)
+    // 1. Batched Sculpted Ming Rosewood Scroll Cradle inlaid with Matte-Gold Bronze Clasp Bands (1 DrawCall!)
     const cradleShape = new THREE.Shape();
     cradleShape.moveTo(-0.56, 0.092);
     cradleShape.quadraticCurveTo(-0.54, -0.025, -0.44, -0.046);
@@ -230,7 +280,7 @@ export class Hand3DController {
     cradleShape.closePath();
 
     const cradleDepth = 0.24;
-    const cradleGeom = new THREE.ExtrudeGeometry(cradleShape, {
+    const cradleBody = new THREE.ExtrudeGeometry(cradleShape, {
       depth: cradleDepth,
       bevelEnabled: true,
       bevelThickness: 0.012,
@@ -239,14 +289,41 @@ export class Hand3DController {
       curveSegments: 8,
       steps: 1,
     });
-    cradleGeom.translate(0, 0, -cradleDepth / 2);
-    cradleGeom.computeVertexNormals();
+    cradleBody.translate(0, 0, -cradleDepth / 2);
+
+    // Pair of 0.034-wide matte antique-gold bronze clasp bands ("哑金铜箍嵌条") + scroll-tip rim inlays
+    const bandLeft = new THREE.BoxGeometry(0.034, 0.086, cradleDepth + 0.034);
+    bandLeft.translate(-0.425, -0.008, 0);
+    const bandRight = new THREE.BoxGeometry(0.034, 0.086, cradleDepth + 0.034);
+    bandRight.translate(0.425, -0.008, 0);
+
+    const tipLeft = new THREE.BoxGeometry(0.046, 0.022, cradleDepth + 0.028);
+    tipLeft.rotateZ(-0.22);
+    tipLeft.translate(-0.532, 0.084, 0);
+    const tipRight = new THREE.BoxGeometry(0.046, 0.022, cradleDepth + 0.028);
+    tipRight.rotateZ(0.22);
+    tipRight.translate(0.532, 0.084, 0);
+
+    const cradleGeom = mergeColoredGeometries([
+      { geom: cradleBody, colorHex: 0x7a3110 },
+      { geom: bandLeft, colorHex: 0xecc666 },
+      { geom: bandRight, colorHex: 0xecc666 },
+      { geom: tipLeft, colorHex: 0xf4d680 },
+      { geom: tipRight, colorHex: 0xf4d680 },
+    ]);
+    cradleBody.dispose();
+    bandLeft.dispose();
+    bandRight.dispose();
+    tipLeft.dispose();
+    tipRight.dispose();
+
     this.kanPlinthMat = new THREE.MeshStandardMaterial({
-      color: 0x7c3412,
-      emissive: 0x623406,
-      emissiveIntensity: 0.52,
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0x3f2106,
+      emissiveIntensity: 0.36,
       roughness: 0.30,
-      metalness: 0.36,
+      metalness: 0.38,
     });
     this.ownedGeometries.push(cradleGeom);
     this.ownedMaterials.push(this.kanPlinthMat);

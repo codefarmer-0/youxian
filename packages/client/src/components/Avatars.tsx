@@ -81,7 +81,7 @@ export const PlayerAvatar: React.FC<{
       }}
     >
       {portraitSrc ? (
-        /* Sculpted 3D Gilded Game Portrait Frame with Hand-Painted Character Art */
+        /* Sculpted 3D Machined Bronze / Imperial Jade Game Portrait Frame */
         <div
           style={{
             position: 'relative',
@@ -91,10 +91,10 @@ export const PlayerAvatar: React.FC<{
             padding: size >= 40 ? 2.5 : 2,
             background: ornateGold
               ? 'linear-gradient(145deg, #fff9c4 0%, #f59e0b 45%, #b91c1c 100%)'
-              : 'linear-gradient(145deg, #fef08a 0%, #d4942a 52%, #6e410d 100%)',
+              : 'conic-gradient(from 35deg, #fff5c4 0deg, #b87c24 72deg, #5a320a 148deg, #f3c65d 218deg, #74440e 292deg, #fff5c4 360deg)',
             boxShadow: ornateGold
-              ? '0 0 12px rgba(250, 204, 21, 0.78), 0 3px 8px rgba(0,0,0,0.68)'
-              : '0 2px 7px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.5)',
+              ? '0 0 12px rgba(250, 204, 21, 0.68), 0 3px 8px rgba(0,0,0,0.68)'
+              : '0 2px 7px rgba(0,0,0,0.62), inset 0 1px 1px rgba(255,255,255,0.48)',
           }}
         >
           <img
@@ -185,47 +185,26 @@ export const PlayerAvatar: React.FC<{
         </svg>
       )}
 
-      {/* Auspicious Cloud Gilded Filigree Frame for Dealer / Grand Winner */}
+      {/* Imperial Hand-Painted Jade & Gilded Cloud Portrait Frame (v2.3.0) */}
       {ornateGold && (
-        <svg
-          width={size + 8}
-          height={size + 8}
-          viewBox="0 0 56 56"
+        <img
+          src="./art/frame_avatar_imperial_jade.webp"
+          alt=""
           aria-hidden="true"
+          draggable={false}
           style={{
             position: 'absolute',
-            top: -4,
-            left: -4,
+            top: '50%',
+            left: '50%',
+            width: Math.round(size * 1.34),
+            height: Math.round(size * 1.34),
+            transform: 'translate(-50%, -50%)',
+            objectFit: 'contain',
             pointerEvents: 'none',
-            filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.65))',
+            zIndex: 3,
+            filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.72))',
           }}
-        >
-          <circle
-            cx="28"
-            cy="28"
-            r="25.5"
-            fill="none"
-            stroke="#fde047"
-            strokeWidth="1.15"
-            strokeDasharray="6 3 2 3"
-            strokeOpacity="0.88"
-          />
-          {/* Top Auspicious Cloud Crown Crest */}
-          <path
-            d="M21 5.5 C22.5 2.4 25.4 2 28 3.6 C30.6 2 33.5 2.4 35 5.5 C32.6 5.8 30.4 5.2 28 6.4 C25.6 5.2 23.4 5.8 21 5.5 Z"
-            fill="#fef08a"
-            stroke="#92400e"
-            strokeWidth="0.7"
-          />
-          {/* Bottom Symmetry Cloud Filigree */}
-          <path
-            d="M22.5 51.2 C24.5 53.5 31.5 53.5 33.5 51.2"
-            fill="none"
-            stroke="#fde047"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
+        />
       )}
 
       {isAi && (

@@ -568,10 +568,10 @@ export const SettlementRibbonBanner: React.FC<{
   const isWin = variant === 'win' || variant === 'final';
   const isDraw = variant === 'draw';
   const bg = isDraw
-    ? 'linear-gradient(90deg, #162332 0%, #2b3f54 50%, #162332 100%)'
+    ? 'linear-gradient(90deg, #192420 0%, #30443d 50%, #192420 100%)'
     : isWin
-      ? 'linear-gradient(90deg, #5c0a0a 0%, #b91c1c 22%, #d97706 50%, #b91c1c 78%, #5c0a0a 100%)'
-      : 'linear-gradient(90deg, #2c120a 0%, #5c2414 50%, #2c120a 100%)';
+      ? 'linear-gradient(90deg, #4a0707 0%, #961412 22%, #b81d18 50%, #961412 78%, #4a0707 100%)'
+      : 'linear-gradient(90deg, #161e2b 0%, #2b394a 50%, #161e2b 100%)';
 
   return (
     <div
@@ -579,8 +579,14 @@ export const SettlementRibbonBanner: React.FC<{
         position: 'relative',
         padding: '10px 18px',
         background: bg,
-        borderBottom: '2px solid #f8d468',
-        boxShadow: 'inset 0 1px 0 rgba(255,248,205,0.48), 0 4px 16px rgba(0,0,0,0.45)',
+        borderBottom: isDraw
+          ? '2px solid rgba(167, 243, 208, 0.6)'
+          : isWin
+            ? '2px solid #f8d468'
+            : '2px solid rgba(212, 166, 90, 0.72)',
+        boxShadow: isWin
+          ? 'inset 0 2px 12px rgba(254, 240, 138, 0.28), inset 0 1px 0 rgba(255,248,205,0.58), 0 4px 16px rgba(0,0,0,0.48)'
+          : 'inset 0 1px 0 rgba(255,248,205,0.34), 0 4px 16px rgba(0,0,0,0.45)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',

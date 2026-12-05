@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export const TEST_MAX_GOLD = 999_999_999;
 export const TEST_MAX_YUANBAO = 9_999_999;
@@ -94,7 +94,7 @@ export const YuanbaoSVG: React.FC<{ size?: number }> = React.memo(({ size = 19 }
 ));
 YuanbaoSVG.displayName = 'YuanbaoSVG';
 
-/** Deep-Lacquer Inlaid-Gold Currency Pill for Commercial Lobby Top Bar */
+/** Deep-Lacquer Inlaid-Gold Currency Pill with 420ms Rolling Increment + Hetian Jade '+' Button */
 export const CurrencyPill: React.FC<{
   kind: 'gold' | 'yuanbao';
   amount: number;
@@ -103,16 +103,54 @@ export const CurrencyPill: React.FC<{
 }> = ({ kind, amount, compact = false, onClick }) => {
   const isGold = kind === 'gold';
   const label = isGold ? '金币' : '元宝';
+  const [displayAmount, setDisplayAmount] = useState(amount);
+  const [bumpSeq, setBumpSeq] = useState(0);
+  const prevRef = useRef(amount);
+
+  useEffect(() => {
+    const from = prevRef.current;
+    if (from === amount) {
+      setDisplayAmount(amount);
+      return;
+    }
+    prevRef.current = amount;
+    setBumpSeq((s) => s + 1);
+    const reduced =
+      typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-reduced-motion') === 'true';
+    if (reduced) {
+      setDisplayAmount(amount);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const duration = 420;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayAmount(Math.round(from + (amount - from) * eased));
+      if (t < 1) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        setDisplayAmount(amount);
+      }
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [amount]);
+
   return (
     <button
+      key={bumpSeq > 0 ? `pill-${kind}-${bumpSeq}` : `pill-${kind}`}
       type="button"
       onClick={onClick}
+      className={bumpSeq > 0 ? 'asset-pop-glow' : undefined}
       title={`${label}：${amount.toLocaleString()}（点击打开商行/一键拉满）`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
         gap: compact ? 3 : 5,
-        background: 'linear-gradient(180deg, rgba(24,10,6,0.88) 0%, rgba(12,5,3,0.92) 100%)',
+        background: 'linear-gradient(180deg, rgba(24,10,6,0.9) 0%, rgba(12,5,3,0.94) 100%)',
         border: isGold
           ? '1px solid rgba(248,212,104,0.68)'
           : '1px solid rgba(251,191,36,0.6)',
@@ -123,31 +161,38 @@ export const CurrencyPill: React.FC<{
         flexShrink: 0,
       }}
     >
-      {isGold ? <GoldCoinSVG size={compact ? 15 : 17} /> : <YuanbaoSVG size={compact ? 16 : 18} />}
+      <span
+        className={bumpSeq > 0 ? 'score-pop-bump' : undefined}
+        style={{ display: 'inline-flex', alignItems: 'center' }}
+      >
+        {isGold ? <GoldCoinSVG size={compact ? 15 : 17} /> : <YuanbaoSVG size={compact ? 16 : 18} />}
+      </span>
       <span
         style={{
           fontSize: compact ? 11 : 12,
           fontWeight: 900,
+          fontVariantNumeric: 'tabular-nums',
           color: isGold ? '#ffe57f' : '#fef08a',
           letterSpacing: 0.2,
         }}
       >
-        {formatAssetAmount(amount)}
+        {formatAssetAmount(displayAmount)}
       </span>
       <span
         style={{
           width: compact ? 14 : 16,
           height: compact ? 14 : 16,
           borderRadius: '50%',
-          background: 'linear-gradient(180deg, #4ade80, #15803d)',
-          color: '#052e16',
-          fontSize: compact ? 11 : 12,
+          background: 'linear-gradient(180deg, #2eb87e 0%, #083322 100%)',
+          border: '1px solid rgba(253, 224, 71, 0.72)',
+          color: '#fffbeb',
+          fontSize: compact ? 10.5 : 11.5,
           fontWeight: 900,
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
           lineHeight: 1,
-          boxShadow: '0 1px 3px rgba(0,0,0,0.45)',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.32)',
         }}
       >
         +

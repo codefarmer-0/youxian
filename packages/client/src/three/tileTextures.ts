@@ -792,6 +792,12 @@ function createTileSideSandwichTexture(backId: CardBackId, anisotropy: number): 
     ctx.stroke();
   }
 
+  // Collector's-grade 2px warm ivory-gold bevel highlight strips along upper & lower bamboo-bone chamfers
+  ctx.fillStyle = 'rgba(255, 246, 218, 0.86)';
+  ctx.fillRect(0, 2, W, 2);
+  ctx.fillStyle = 'rgba(248, 222, 152, 0.46)';
+  ctx.fillRect(0, H - 5, W, 2);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -865,16 +871,20 @@ function createFeltGrainPatternCanvas(seed: number): HTMLCanvasElement {
 }
 
 /**
- * Generates a 1024x768 woven felt tabletop texture lazily for the requested theme.
- * Central "攸县碰胡" watermark is shifted slightly rightward (0.562) so the left-side
- * twin 3D deck stack NEVER steps on the 「攸」 character!
+ * Paints a collector's-grade 1024x768 Song-dynasty woven silk-damask felt tabletop onto `canvas`:
+ * - Supports async `./art/felt_damask_tile.webp` tiled 4x3 with `soft-light (0.13)` (with subtle procedural fallback).
+ * - Features Song octagonal 8-petal lotus compass with 4 delicate cloud-knot flourishes & 4 cardinal seal script
+ *   direction watermarks (东/南/西/北).
+ * - Preserves rightward watermark offset (`wmX = W * 0.578`) clear of the twin 3D deck stack, rendered with
+ *   double-layer embossed gold-leaf lighting + a subtle 20x20 cinnabar square seal 「湘」.
  */
-function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.CanvasTexture {
-  const W = 1024;
-  const H = 768;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+function paintFeltColorCanvas(
+  canvas: HTMLCanvasElement,
+  theme: TableThemeId,
+  damaskImg: HTMLImageElement | null,
+): void {
+  const W = canvas.width;
+  const H = canvas.height;
   const ctx = canvas.getContext('2d')!;
   const fontStack = resolveCalligraphyFont();
 
@@ -885,6 +895,7 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   };
   const pal = palette[theme];
 
+  // 1. Luxury radial wool-velvet gradient
   const rad = ctx.createRadialGradient(W * 0.5, H * 0.48, 30, W * 0.5, H * 0.5, W * 0.62);
   rad.addColorStop(0, pal.center);
   rad.addColorStop(0.55, pal.mid);
@@ -892,6 +903,45 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, W, H);
 
+  // 2. Song-dynasty woven damask brocade overlay (`./art/felt_damask_tile.webp`, repeat 4x3, soft-light 0.13)
+  ctx.save();
+  if (damaskImg) {
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.13;
+    const cols = 4;
+    const rows = 3;
+    const tw = W / cols;
+    const th = H / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.drawImage(damaskImg, c * tw, r * th, tw, th);
+      }
+    }
+  } else {
+    // Graceful subtle woven cloud-diamond jacquard fallback before damask WebP loads
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.08;
+    ctx.strokeStyle = '#efe2b8';
+    ctx.lineWidth = 1.6;
+    const stepX = 128;
+    const stepY = 128;
+    ctx.beginPath();
+    for (let y = 0; y <= H; y += stepY) {
+      for (let x = 0; x <= W; x += stepX) {
+        const cx = x + stepX * 0.5;
+        const cy = y + stepY * 0.5;
+        ctx.moveTo(cx, cy - 36);
+        ctx.lineTo(cx + 36, cy);
+        ctx.lineTo(cx, cy + 36);
+        ctx.lineTo(cx - 36, cy);
+        ctx.closePath();
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Fine woven wool-felt grain pattern
   const grainCanvas = createFeltGrainPatternCanvas(
     theme === 'jade' ? 101 : theme === 'mahogany' ? 202 : 303,
   );
@@ -901,17 +951,18 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
     ctx.fillRect(0, 0, W, H);
   }
 
-  ctx.strokeStyle = 'rgba(245, 203, 92, 0.22)';
+  // 4. Outer double gold-inlaid tabletop frame + corner fretwork
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.24)';
   ctx.lineWidth = 3;
   drawRoundedRectPath(ctx, 28, 28, W - 56, H - 56, 22);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(245, 203, 92, 0.12)';
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.13)';
   ctx.lineWidth = 1.5;
   drawRoundedRectPath(ctx, 42, 42, W - 84, H - 84, 16);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(245, 203, 92, 0.26)';
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.28)';
   ctx.lineWidth = 2.5;
   const drawCorner = (cx: number, cy: number, sx: number, sy: number) => {
     ctx.save();
@@ -932,46 +983,229 @@ function createFeltColorTexture(theme: TableThemeId, anisotropy: number): THREE.
   drawCorner(52, H - 52, 1, -1);
   drawCorner(W - 52, H - 52, -1, -1);
 
-  // Subtle center arena oval framing both twin deck (left) & spotlight/watermark (right)
-  ctx.strokeStyle = 'rgba(245, 203, 92, 0.13)';
-  ctx.lineWidth = 2;
+  // 5. Four cardinal ancient seal-script direction watermarks along inner frame midpoints (东/南/西/北)
+  const cardinals: { char: string; x: number; y: number; horizontal: boolean }[] = [
+    { char: '北', x: W * 0.5, y: 60, horizontal: true },
+    { char: '南', x: W * 0.5, y: H - 60, horizontal: true },
+    { char: '西', x: 64, y: H * 0.5, horizontal: false },
+    { char: '东', x: W - 64, y: H * 0.5, horizontal: false },
+  ];
+  ctx.save();
+  ctx.font = `700 20px ${fontStack}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const c of cardinals) {
+    // Subtle recessed velvet shadow + embossed antique gold glyph
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillText(c.char, c.x + 1, c.y + 1);
+    ctx.fillStyle = 'rgba(245, 203, 92, 0.14)';
+    ctx.fillText(c.char, c.x, c.y);
+
+    // Delicate flanking antique compass hairlines
+    ctx.strokeStyle = 'rgba(245, 203, 92, 0.14)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (c.horizontal) {
+      ctx.moveTo(c.x - 36, c.y);
+      ctx.lineTo(c.x - 16, c.y);
+      ctx.moveTo(c.x + 16, c.y);
+      ctx.lineTo(c.x + 36, c.y);
+    } else {
+      ctx.moveTo(c.x, c.y - 34);
+      ctx.lineTo(c.x, c.y - 16);
+      ctx.moveTo(c.x, c.y + 16);
+      ctx.lineTo(c.x, c.y + 34);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 6. Song-Dynasty Octagonal 8-Petal Lotus Compass ("宋式八角莲纹罗盘") with 4 cloud-knot flourishes
+  const cx = W * 0.50;
+  const cy = H * 0.50;
+  const rxIn = 210;
+  const ryIn = 118;
+  const rxOut = 224;
+  const ryOut = 129;
+
+  ctx.save();
+  // Inner & outer fine gold compass ovals
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.15)';
+  ctx.lineWidth = 1.9;
   ctx.beginPath();
-  ctx.ellipse(W * 0.50, H * 0.50, 210, 118, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rxIn, ryIn, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(245, 203, 92, 0.07)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.085)';
+  ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.ellipse(W * 0.50, H * 0.50, 222, 128, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rxOut, ryOut, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Embossed gold calligraphy watermark offset gracefully rightward (clear of twin deck stack!)
+  // Subtle 8-petal Song lotus compass arcs hugging the double ring
+  ctx.strokeStyle = 'rgba(245, 203, 92, 0.11)';
+  ctx.lineWidth = 1.35;
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i * Math.PI) / 4;
+    const aMid = a0 + Math.PI / 8;
+    const a1 = a0 + Math.PI / 4;
+    const p0x = cx + Math.cos(a0) * rxIn;
+    const p0y = cy + Math.sin(a0) * ryIn;
+    const p1x = cx + Math.cos(a1) * rxIn;
+    const p1y = cy + Math.sin(a1) * ryIn;
+    const ctrlX = cx + Math.cos(aMid) * (rxOut + 12);
+    const ctrlY = cy + Math.sin(aMid) * (ryOut + 9);
+    ctx.beginPath();
+    ctx.moveTo(p0x, p0y);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, p1x, p1y);
+    ctx.stroke();
+
+    // Fine octagonal jewel bead at each lotus petal junction
+    ctx.fillStyle = 'rgba(255, 232, 160, 0.14)';
+    ctx.beginPath();
+    ctx.arc(p0x, p0y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4 delicate cloud-knot flourishes ("4 处极细云纹花结") at N / S / E / W poles of the compass
+  const drawCloudKnot = (kx: number, ky: number, angle: number) => {
+    ctx.save();
+    ctx.translate(kx, ky);
+    ctx.rotate(angle);
+    ctx.strokeStyle = 'rgba(248, 214, 120, 0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    // Central ruyi lozenge
+    ctx.moveTo(0, -6);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-8, 0);
+    ctx.closePath();
+    // Symmetrical fine cloud-scroll curls flanking left & right
+    ctx.moveTo(-8, 0);
+    ctx.bezierCurveTo(-15, -7, -23, -5, -22, 1);
+    ctx.bezierCurveTo(-21, 5, -16, 4, -15, 1);
+    ctx.moveTo(8, 0);
+    ctx.bezierCurveTo(15, -7, 23, -5, 22, 1);
+    ctx.bezierCurveTo(21, 5, 16, 4, 15, 1);
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawCloudKnot(cx, cy - ryOut - 2, 0);
+  drawCloudKnot(cx, cy + ryOut + 2, Math.PI);
+  drawCloudKnot(cx - rxOut - 2, cy, -Math.PI / 2);
+  drawCloudKnot(cx + rxOut + 2, cy, Math.PI / 2);
+  ctx.restore();
+
+  // 7. Double-layer embossed gold-leaf watermark ("压印金箔双层高光法") + subtle 20x20 cinnabar 「湘」 square seal
+  // Kept strictly offset rightward (`wmX = W * 0.578`) so the left twin deck stack NEVER steps on it!
   const wmX = W * 0.578;
   const wmY = H * 0.495;
   ctx.save();
   ctx.font = `900 48px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.17)';
-  ctx.fillText('攸 县 碰 胡', wmX + 2, wmY + 2);
-  ctx.fillStyle = 'rgba(245, 203, 92, 0.14)';
+  // Bottom-right deep velvet groove shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillText('攸 县 碰 胡', wmX + 1.5, wmY + 1.5);
+  // Top-left luminous embossed gold-leaf catch-light
+  ctx.fillStyle = 'rgba(255, 244, 196, 0.20)';
+  ctx.fillText('攸 县 碰 胡', wmX - 1.0, wmY - 1.0);
+  // Rich center woven-gold body
+  ctx.fillStyle = 'rgba(245, 203, 92, 0.16)';
   ctx.fillText('攸 县 碰 胡', wmX, wmY);
+
+  // Subtle subtitle with matching groove emboss
   ctx.font = `700 17px ${fontStack}`;
-  ctx.fillStyle = 'rgba(245, 203, 92, 0.10)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.fillText('正 宗 湖 南 字 牌', wmX + 1.2, wmY + 43.2);
+  ctx.fillStyle = 'rgba(255, 244, 196, 0.15)';
+  ctx.fillText('正 宗 湖 南 字 牌', wmX - 0.8, wmY + 41.2);
+  ctx.fillStyle = 'rgba(245, 203, 92, 0.12)';
   ctx.fillText('正 宗 湖 南 字 牌', wmX, wmY + 42);
+
+  // Subtle 20x20 cinnabar square seal 「湘」 tucked cleanly beside 「胡」
+  const sealSize = 20;
+  const sealX = wmX + 128;
+  const sealY = wmY - 12;
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.24)';
+  drawRoundedRectPath(ctx, sealX - sealSize / 2, sealY - sealSize / 2, sealSize, sealSize, 3);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(245, 196, 118, 0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.font = `900 13px ${fontStack}`;
+  ctx.fillStyle = 'rgba(255, 240, 212, 0.34)';
+  ctx.fillText('湘', sealX, sealY + 1);
   ctx.restore();
+}
+
+function createFeltColorEntry(
+  theme: TableThemeId,
+  anisotropy: number,
+  damaskImg: HTMLImageElement | null,
+): { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 768;
+  paintFeltColorCanvas(canvas, theme, damaskImg);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
-  return tex;
+  return { canvas, tex };
 }
 
-/** Fast 128x128 tileable wool-felt micro-bump & velvet roughness maps */
+/** Paints tileable velvet roughnessMap (256x256, repeat 4x3) injecting silk-damask luminance (0.78 satin motif vs 0.94 matte base) */
+function paintFeltRoughnessCanvas(
+  rCanvas: HTMLCanvasElement,
+  damaskImg: HTMLImageElement | null,
+): void {
+  const S = rCanvas.width;
+  const rCtx = rCanvas.getContext('2d')!;
+  const rand = mulberry32(777);
+
+  let damaskData: Uint8ClampedArray | null = null;
+  if (damaskImg) {
+    const tmp = document.createElement('canvas');
+    tmp.width = S;
+    tmp.height = S;
+    const tCtx = tmp.getContext('2d');
+    if (tCtx) {
+      tCtx.drawImage(damaskImg, 0, 0, S, S);
+      damaskData = tCtx.getImageData(0, 0, S, S).data;
+    }
+  }
+
+  const rImg = rCtx.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const idx = (y * S + x) * 4;
+      const weave = ((x & 1) ^ (y & 1)) ? 1 : -1;
+      const micro = (rand() - 0.5) * 10 + weave * 4;
+      let baseRough = 240; // ~0.94 matte wool-velvet base
+      if (damaskData) {
+        const lum = (damaskData[idx] * 0.3 + damaskData[idx + 1] * 0.59 + damaskData[idx + 2] * 0.11) / 255;
+        // Map normalized damask luminance [0.38..0.68] -> roughness [0.94 (240) .. 0.78 (199)]
+        const motifStrength = Math.max(0, Math.min(1, (lum - 0.38) / 0.30));
+        baseRough = Math.round(240 - motifStrength * 41);
+      }
+      const rVal = Math.max(194, Math.min(248, Math.round(baseRough + micro)));
+      rImg.data[idx] = rVal;
+      rImg.data[idx + 1] = rVal;
+      rImg.data[idx + 2] = rVal;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  rCtx.putImageData(rImg, 0, 0);
+}
+
+/** Fast tileable wool-felt micro-bump & Song-damask velvet roughness maps */
 function createFeltMicroMaps(): {
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  roughCanvas: HTMLCanvasElement;
 } {
   const S = 128;
   const bCanvas = document.createElement('canvas');
@@ -979,13 +1213,6 @@ function createFeltMicroMaps(): {
   bCanvas.height = S;
   const bCtx = bCanvas.getContext('2d')!;
   const bImg = bCtx.createImageData(S, S);
-
-  const rCanvas = document.createElement('canvas');
-  rCanvas.width = S;
-  rCanvas.height = S;
-  const rCtx = rCanvas.getContext('2d')!;
-  const rImg = rCtx.createImageData(S, S);
-
   const rand = mulberry32(777);
 
   for (let y = 0; y < S; y++) {
@@ -998,16 +1225,14 @@ function createFeltMicroMaps(): {
       bImg.data[idx + 1] = bVal;
       bImg.data[idx + 2] = bVal;
       bImg.data[idx + 3] = 255;
-
-      const rVal = Math.max(216, Math.min(250, Math.round(235 + weave * 0.4 + grain * 0.25)));
-      rImg.data[idx] = rVal;
-      rImg.data[idx + 1] = rVal;
-      rImg.data[idx + 2] = rVal;
-      rImg.data[idx + 3] = 255;
     }
   }
   bCtx.putImageData(bImg, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = 256;
+  roughCanvas.height = 256;
+  paintFeltRoughnessCanvas(roughCanvas, null);
 
   const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
@@ -1015,13 +1240,13 @@ function createFeltMicroMaps(): {
   bumpMap.repeat.set(14, 9);
   bumpMap.needsUpdate = true;
 
-  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(14, 9);
+  roughnessMap.repeat.set(4, 3);
   roughnessMap.needsUpdate = true;
 
-  return { bumpMap, roughnessMap };
+  return { bumpMap, roughnessMap, roughCanvas };
 }
 
 /**
@@ -1172,8 +1397,9 @@ function createCarvedRosewoodTextures(anisotropy: number): {
 }
 
 /**
- * 256x256 Antique Brushed Bronze + Oxidized Patina Groove RoughnessMap
- * Gives Ruyi corner mounts gleaming raised gold bevels + subtle antique patina crevices.
+ * 256x256 Antique Brushed Bronze + Deep Oxidized Patina Groove RoughnessMap
+ * Gives Ruyi corner mounts gleaming raised gold bevels & domed studs (#ffe9a8, roughness ~0.26)
+ * contrasting starkly with deep oxidized dark-brown bronze crevices (#341e06, roughness ~0.68).
  */
 function createAntiqueBronzeTextures(anisotropy: number): {
   map: THREE.CanvasTexture;
@@ -1190,47 +1416,64 @@ function createAntiqueBronzeTextures(anisotropy: number): {
   rCanvas.height = S;
   const rCtx = rCanvas.getContext('2d')!;
 
+  // Luminous raised brushed gold crown gradient (#ffe9a8 -> #cca042 -> #8a5e18)
   const grad = cCtx.createLinearGradient(0, 0, S, S);
-  grad.addColorStop(0, '#ebd07e');
-  grad.addColorStop(0.45, '#cca042');
-  grad.addColorStop(1, '#966c1f');
+  grad.addColorStop(0, '#ffe9a8');
+  grad.addColorStop(0.42, '#cfa244');
+  grad.addColorStop(1, '#8a5e18');
   cCtx.fillStyle = grad;
   cCtx.fillRect(0, 0, S, S);
 
-  // Polished brass base roughness (~0.26 = 66)
-  rCtx.fillStyle = '#444444';
+  // Polished raised gold base roughness (~0.26 = 66)
+  rCtx.fillStyle = '#424242';
+  rCtx.fillRect(0, 0, S, S);
+
+  // Oxidized dark-brown patina recess wash (#341e06 @ 0.28) along perimeter crevices & grooves
+  const patinaEdge = cCtx.createRadialGradient(S * 0.36, S * 0.36, S * 0.14, S * 0.5, S * 0.5, S * 0.72);
+  patinaEdge.addColorStop(0, 'rgba(52, 30, 6, 0.0)');
+  patinaEdge.addColorStop(0.58, 'rgba(52, 30, 6, 0.12)');
+  patinaEdge.addColorStop(1, 'rgba(52, 30, 6, 0.34)');
+  cCtx.fillStyle = patinaEdge;
+  cCtx.fillRect(0, 0, S, S);
+
+  const roughEdge = rCtx.createRadialGradient(S * 0.36, S * 0.36, S * 0.14, S * 0.5, S * 0.5, S * 0.72);
+  roughEdge.addColorStop(0, 'rgba(66, 66, 66, 0.0)');
+  roughEdge.addColorStop(0.62, 'rgba(130, 130, 130, 0.42)');
+  roughEdge.addColorStop(1, 'rgba(174, 174, 174, 0.82)');
+  rCtx.fillStyle = roughEdge;
   rCtx.fillRect(0, 0, S, S);
 
   const rand = mulberry32(414);
   for (let i = 0; i < 240; i++) {
     const y = rand() * S;
-    const bright = rand() > 0.45;
-    cCtx.strokeStyle = bright ? 'rgba(255, 248, 210, 0.16)' : 'rgba(62, 38, 10, 0.18)';
-    cCtx.lineWidth = 1.2;
+    const bright = rand() > 0.44;
+    cCtx.strokeStyle = bright ? 'rgba(255, 242, 188, 0.22)' : 'rgba(52, 30, 6, 0.28)';
+    cCtx.lineWidth = bright ? 1.1 : 1.5;
     cCtx.beginPath();
     cCtx.moveTo(0, y);
     cCtx.lineTo(S, y + (rand() - 0.5) * 4);
     cCtx.stroke();
 
-    rCtx.strokeStyle = bright ? 'rgba(48, 48, 48, 0.35)' : 'rgba(155, 155, 155, 0.38)';
-    rCtx.lineWidth = 1.4;
+    // Raised brushed ridges ~0.26 (66), recessed hairline grooves ~0.68 (174)
+    rCtx.strokeStyle = bright ? 'rgba(62, 62, 62, 0.42)' : 'rgba(174, 174, 174, 0.55)';
+    rCtx.lineWidth = 1.5;
     rCtx.beginPath();
     rCtx.moveTo(0, y);
     rCtx.lineTo(S, y + (rand() - 0.5) * 4);
     rCtx.stroke();
   }
 
-  // Subtle oxidized patina micro-speckles for museum antique realism
-  for (let i = 0; i < 95; i++) {
+  // Deep oxidized patina micro-crevices (0.28 dark-brown #341e06, roughness ~0.68 = 174)
+  for (let i = 0; i < 110; i++) {
     const x = rand() * S;
     const y = rand() * S;
-    const rad = 2 + rand() * 7;
-    cCtx.fillStyle = 'rgba(54, 34, 12, 0.14)';
+    const rad = 2.5 + rand() * 7.5;
+    cCtx.fillStyle = 'rgba(52, 30, 6, 0.28)';
     cCtx.beginPath();
     cCtx.arc(x, y, rad, 0, Math.PI * 2);
     cCtx.fill();
 
-    rCtx.fillStyle = 'rgba(175, 175, 175, 0.42)';
+    rCtx.fillStyle = 'rgba(174, 174, 174, 0.72)';
     rCtx.beginPath();
     rCtx.arc(x, y, rad, 0, Math.PI * 2);
     rCtx.fill();
@@ -1534,7 +1777,7 @@ function createKanLockAuraTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Soft warm-gold rounded tile halo texture for latest discard indicator on the 3D tabletop */
+/** Dual-tone "inner gold + outer emerald-jade" (内金外翠) glow halo for the latest discard on 3D tabletop */
 function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
   const W = 128;
   const H = 256;
@@ -1544,22 +1787,33 @@ function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, W, H);
 
-  // Feathered outer golden tabletop pool
-  const rad = ctx.createRadialGradient(W / 2, H / 2, W * 0.16, W / 2, H / 2, H * 0.49);
-  rad.addColorStop(0.0, 'rgba(255, 226, 118, 0.24)');
-  rad.addColorStop(0.55, 'rgba(255, 212, 86, 0.36)');
-  rad.addColorStop(0.82, 'rgba(245, 184, 52, 0.16)');
-  rad.addColorStop(1.0, 'rgba(245, 184, 52, 0.0)');
+  // Outer emerald-jade mist aura contrasting crisply against bright ivory cards & warm table themes
+  const rad = ctx.createRadialGradient(W / 2, H / 2, W * 0.18, W / 2, H / 2, H * 0.49);
+  rad.addColorStop(0.0, 'rgba(255, 228, 122, 0.28)');
+  rad.addColorStop(0.46, 'rgba(248, 206, 86, 0.34)');
+  rad.addColorStop(0.70, 'rgba(46, 184, 126, 0.40)');
+  rad.addColorStop(0.88, 'rgba(20, 148, 102, 0.18)');
+  rad.addColorStop(1.0, 'rgba(12, 108, 76, 0.0)');
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, W, H);
 
-  // Crisp luminous rounded tile ring around the latest discarded card
+  // Outer soft jade pulse contour
   ctx.save();
-  ctx.shadowColor = 'rgba(255, 224, 102, 0.95)';
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = 'rgba(255, 240, 160, 0.92)';
-  ctx.lineWidth = 5.5;
-  drawRoundedRectPath(ctx, 22, 22, W - 44, H - 44, 16);
+  ctx.shadowColor = 'rgba(46, 184, 126, 0.85)';
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = 'rgba(84, 224, 164, 0.64)';
+  ctx.lineWidth = 4.5;
+  drawRoundedRectPath(ctx, 16, 16, W - 32, H - 32, 18);
+  ctx.stroke();
+  ctx.restore();
+
+  // Crisp luminous inner burnished-gold rounded tile ring hugging the card
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 226, 104, 0.96)';
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = 'rgba(255, 246, 184, 0.96)';
+  ctx.lineWidth = 5.0;
+  drawRoundedRectPath(ctx, 23, 23, W - 46, H - 46, 14);
   ctx.stroke();
   ctx.restore();
 
@@ -1596,9 +1850,18 @@ export class TileTextureCache {
   >();
   private readonly sideSandwichTextures = new Map<CardBackId, THREE.CanvasTexture>();
   private readonly backArtRequested = new Set<CardBackId>();
-  private readonly feltTextures = new Map<TableThemeId, THREE.CanvasTexture>();
+  private readonly feltEntries = new Map<
+    TableThemeId,
+    { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }
+  >();
+  private feltDamaskImg: HTMLImageElement | null = null;
+  private feltDamaskRequested = false;
 
-  private readonly feltMaps: { bumpMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture };
+  private readonly feltMaps: {
+    bumpMap: THREE.CanvasTexture;
+    roughnessMap: THREE.CanvasTexture;
+    roughCanvas: HTMLCanvasElement;
+  };
   private readonly woodMaps: {
     map: THREE.CanvasTexture;
     bumpMap: THREE.CanvasTexture;
@@ -1693,7 +1956,7 @@ export class TileTextureCache {
     }
   }
 
-  /** Re-paints all cached Zipai faces & engraved bump maps in-place (zero GPU reallocation) */
+  /** Re-paints all cached Zipai faces, engraved bump maps & felt calligraphy watermarks in-place */
   public refreshCalligraphyTextures(): void {
     if (this.disposed) return;
     this.facePairs.forEach((pair) => {
@@ -1701,6 +1964,35 @@ export class TileTextureCache {
       pair.colorTex.needsUpdate = true;
       pair.bumpTex.needsUpdate = true;
     });
+    this.feltEntries.forEach((entry, theme) => {
+      paintFeltColorCanvas(entry.canvas, theme, this.feltDamaskImg);
+      entry.tex.needsUpdate = true;
+    });
+  }
+
+  /** Asynchronously loads seamless Song damask brocade (`./art/felt_damask_tile.webp`) & upgrades all 3 felts + roughnessMap in-place (0 extra DrawCalls!) */
+  private requestFeltDamaskArt(): void {
+    if (this.disposed || this.feltDamaskRequested || typeof Image === 'undefined') return;
+    this.feltDamaskRequested = true;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.disposed || img.naturalWidth < 32 || img.naturalHeight < 32) return;
+      this.feltDamaskImg = img;
+      // Inject silk-damask luminance directly into shared felt roughnessMap (0.78 motif vs 0.94 matte velvet)
+      paintFeltRoughnessCanvas(this.feltMaps.roughCanvas, img);
+      this.feltMaps.roughnessMap.needsUpdate = true;
+      // Repaint every cached felt theme canvas with soft-light 4x3 Song brocade damask
+      this.feltEntries.forEach((entry, theme) => {
+        paintFeltColorCanvas(entry.canvas, theme, img);
+        entry.tex.needsUpdate = true;
+      });
+    };
+    img.onerror = () => {
+      // Seamless fallback to procedural damask weave already painted
+    };
+    img.src = './art/felt_damask_tile.webp';
   }
 
   private requestHandPaintedCardBack(backId: CardBackId): void {
@@ -1855,16 +2147,16 @@ export class TileTextureCache {
         envMapIntensity: 0.58,
       });
 
-      // Antique bronze with oxidized patina groove roughness + PMREM gold luster
+      // Antique bronze with deep oxidized patina groove roughness (0.26 raised ridges vs 0.68 crevices)
       this.bronzeMaterial = new THREE.MeshStandardMaterial({
         map: this.bronzeMaps.map,
         roughnessMap: this.bronzeMaps.roughnessMap,
-        roughness: 0.85,
-        metalness: 0.76,
+        roughness: 1.0,
+        metalness: 0.78,
         envMap: env,
-        envMapIntensity: 1.08,
+        envMapIntensity: 1.12,
         emissive: 0x221403,
-        emissiveIntensity: 0.18,
+        emissiveIntensity: 0.16,
       });
     } else if (q === 'medium') {
       this.sideHighlightMaterial = new THREE.MeshStandardMaterial({
@@ -1900,12 +2192,12 @@ export class TileTextureCache {
       this.bronzeMaterial = new THREE.MeshStandardMaterial({
         map: this.bronzeMaps.map,
         roughnessMap: this.bronzeMaps.roughnessMap,
-        roughness: 0.82,
-        metalness: 0.60,
+        roughness: 1.0,
+        metalness: 0.62,
         envMap: env,
-        envMapIntensity: 0.82,
+        envMapIntensity: 0.86,
         emissive: 0x241604,
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.20,
       });
     } else {
       this.sideHighlightMaterial = new THREE.MeshLambertMaterial({
@@ -1983,27 +2275,27 @@ export class TileTextureCache {
       let hMat = this.highlightFaceMaterials.get(key);
       if (!hMat) {
         if (this.quality === 'high') {
-          // Warm silk-paper luster with golden selection shimmer (zero harsh plastic glare)
+          // Warm waxed Xuan-paper ("温润腊笺") luster with golden selection shimmer (zero plastic glare!)
           hMat = new THREE.MeshPhysicalMaterial({
             map: pair.colorTex,
             bumpMap: pair.bumpTex,
             bumpScale: 0.011,
-            roughness: 0.38,
+            roughness: 0.40,
             metalness: 0.02,
-            clearcoat: 0.42,
-            clearcoatRoughness: 0.32,
+            clearcoat: 0.24,
+            clearcoatRoughness: 0.38,
             envMap: this.envMap,
-            envMapIntensity: 0.50,
+            envMapIntensity: 0.48,
             emissive: new THREE.Color(0x5c4200),
             emissiveIntensity: 0.52,
           });
         } else if (this.quality === 'medium') {
           hMat = new THREE.MeshStandardMaterial({
             map: pair.colorTex,
-            roughness: 0.42,
+            roughness: 0.44,
             metalness: 0.02,
             envMap: this.envMap,
-            envMapIntensity: 0.42,
+            envMapIntensity: 0.40,
             emissive: new THREE.Color(0x5c4200),
             emissiveIntensity: 0.52,
           });
@@ -2022,25 +2314,25 @@ export class TileTextureCache {
     let mat = this.faceMaterials.get(key);
     if (!mat) {
       if (this.quality === 'high') {
-        // Balanced warm Xuan-paper satin sheen + engraved character bump (anti-plastic!)
+        // Authentic warm waxed Xuan-paper ("温润腊笺") clearcoat balance (clearcoat 0.22, roughness 0.42)
         mat = new THREE.MeshPhysicalMaterial({
           map: pair.colorTex,
           bumpMap: pair.bumpTex,
           bumpScale: 0.011,
-          roughness: 0.42,
+          roughness: 0.44,
           metalness: 0.02,
-          clearcoat: 0.36,
-          clearcoatRoughness: 0.36,
+          clearcoat: 0.22,
+          clearcoatRoughness: 0.42,
           envMap: this.envMap,
-          envMapIntensity: 0.46,
+          envMapIntensity: 0.44,
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
           map: pair.colorTex,
-          roughness: 0.44,
+          roughness: 0.46,
           metalness: 0.02,
           envMap: this.envMap,
-          envMapIntensity: 0.38,
+          envMapIntensity: 0.36,
         });
       } else {
         mat = new THREE.MeshLambertMaterial({ map: pair.colorTex });
@@ -2105,36 +2397,38 @@ export class TileTextureCache {
   public getFeltMaterial(theme: TableThemeId): TileSurfaceMaterial {
     let mat = this.feltMaterials.get(theme);
     if (!mat) {
-      let tex = this.feltTextures.get(theme);
-      if (!tex) {
-        tex = createFeltColorTexture(theme, this.anisotropy);
-        this.feltTextures.set(theme, tex);
+      let entry = this.feltEntries.get(theme);
+      if (!entry) {
+        entry = createFeltColorEntry(theme, this.anisotropy, this.feltDamaskImg);
+        this.feltEntries.set(theme, entry);
       }
       if (this.quality === 'high') {
         mat = new THREE.MeshStandardMaterial({
-          map: tex,
+          map: entry.tex,
           bumpMap: this.feltMaps.bumpMap,
           bumpScale: 0.015,
           roughnessMap: this.feltMaps.roughnessMap,
-          roughness: 0.92,
+          roughness: 1.0, // Driven directly by Song-damask roughnessMap (0.78 silk motif vs 0.94 matte base)
+          metalness: 0.0,
+          envMap: this.envMap,
+          envMapIntensity: 0.28,
+        });
+      } else if (this.quality === 'medium') {
+        mat = new THREE.MeshStandardMaterial({
+          map: entry.tex,
+          bumpMap: this.feltMaps.bumpMap,
+          bumpScale: 0.014,
+          roughnessMap: this.feltMaps.roughnessMap,
+          roughness: 1.0,
           metalness: 0.0,
           envMap: this.envMap,
           envMapIntensity: 0.22,
         });
-      } else if (this.quality === 'medium') {
-        mat = new THREE.MeshStandardMaterial({
-          map: tex,
-          bumpMap: this.feltMaps.bumpMap,
-          bumpScale: 0.014,
-          roughness: 0.92,
-          metalness: 0.0,
-          envMap: this.envMap,
-          envMapIntensity: 0.18,
-        });
       } else {
-        mat = new THREE.MeshLambertMaterial({ map: tex });
+        mat = new THREE.MeshLambertMaterial({ map: entry.tex });
       }
       this.feltMaterials.set(theme, mat);
+      this.requestFeltDamaskArt();
     }
     return mat;
   }
@@ -2188,7 +2482,8 @@ export class TileTextureCache {
       entry.roughnessMap.dispose();
     });
     this.sideSandwichTextures.forEach((t) => t.dispose());
-    this.feltTextures.forEach((t) => t.dispose());
+    this.feltEntries.forEach((e) => e.tex.dispose());
+    this.feltDamaskImg = null;
 
     this.feltMaps.bumpMap.dispose();
     this.feltMaps.roughnessMap.dispose();
@@ -2214,6 +2509,6 @@ export class TileTextureCache {
     this.backTextures.clear();
     this.sideSandwichTextures.clear();
     this.backArtRequested.clear();
-    this.feltTextures.clear();
+    this.feltEntries.clear();
   }
 }

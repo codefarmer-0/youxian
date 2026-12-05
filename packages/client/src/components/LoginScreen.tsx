@@ -275,8 +275,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
 
-          {/* Embossed Imperial Gilded Calligraphy Brand Plaque */}
+          {/* Embossed Imperial Gilded Calligraphy Brand Plaque with 5.5s Subtle Diagonal Sheen */}
           <div
+            className="login-plaque-sheen"
             style={{
               position: 'relative',
               display: 'inline-flex',
@@ -285,21 +286,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               padding: vp.isUltraShort ? '4px 16px 5px 12px' : '6px 20px 7px 14px',
               borderRadius: 14,
               background:
-                'linear-gradient(180deg, rgba(56, 20, 10, 0.74) 0%, rgba(24, 9, 5, 0.84) 100%)',
-              border: '1.5px solid rgba(245, 203, 92, 0.68)',
+                'linear-gradient(180deg, rgba(56, 20, 10, 0.78) 0%, rgba(22, 8, 4, 0.88) 100%)',
+              border: '1.5px solid rgba(245, 203, 92, 0.72)',
               boxShadow:
-                '0 8px 24px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 245, 200, 0.35), 0 0 24px rgba(245, 190, 68, 0.22)',
+                '0 8px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 245, 200, 0.38), 0 0 26px rgba(245, 190, 68, 0.24)',
               backdropFilter: 'blur(4px)',
             }}
           >
             <BronzeCornerClasps color="#fde68a" />
+            {/* Hand-Carved Stone-Cut Zhuwen 「湘」 Seal with Cloud-Mist Feathered Halo */}
             <span
               style={{
-                width: vp.isUltraShort ? 26 : 30,
-                height: vp.isUltraShort ? 26 : 30,
-                borderRadius: 6,
-                background: 'linear-gradient(180deg, #dc2626, #7f1010)',
-                border: '1.5px solid #fef08a',
+                position: 'relative',
+                width: vp.isUltraShort ? 27 : 31,
+                height: vp.isUltraShort ? 27 : 31,
+                borderRadius: 5,
+                background:
+                  'radial-gradient(circle at 32% 28%, #d4261f 0%, #991614 58%, #5e0908 100%)',
+                border: '1.5px solid rgba(254, 240, 138, 0.92)',
                 color: '#fff6d6',
                 fontFamily: 'var(--font-serif)',
                 fontSize: vp.isUltraShort ? 15 : 17,
@@ -307,8 +311,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.65), inset 0 0 0 1.5px rgba(254,240,138,0.45)',
+                boxShadow:
+                  '0 4px 12px rgba(0,0,0,0.68), 0 0 14px rgba(184, 29, 24, 0.45), inset 0 0 0 1.5px rgba(254,240,138,0.42)',
                 transform: 'rotate(-5deg)',
+                clipPath: 'polygon(3% 0%, 96% 2%, 100% 94%, 94% 100%, 2% 98%, 0% 6%)',
               }}
             >
               湘

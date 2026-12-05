@@ -122,10 +122,10 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
           style={{ display: 'block', overflow: 'visible' }}
         >
           <defs>
-            {/* Ancient Xuan-Paper Ivory Face Gradient (Authentic Hunan Zipai) */}
+            {/* Ancient Xuan-Paper Ivory Face Gradient (Calibrated to 3D #fdf7e9 warm Xuan-paper!) */}
             <linearGradient id={`zp-ivory-${uid}`} x1="0" y1="0" x2="0.88" y2="1">
-              <stop offset="0%" stopColor="#fffef9" />
-              <stop offset="28%" stopColor="#fbf2df" />
+              <stop offset="0%" stopColor="#fdf7e9" />
+              <stop offset="28%" stopColor="#faf0da" />
               <stop offset="74%" stopColor="#efe0bc" />
               <stop offset="100%" stopColor="#e0c28c" />
             </linearGradient>

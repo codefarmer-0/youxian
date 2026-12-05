@@ -74,27 +74,28 @@ export const ModalShell: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           overflow: 'visible',
-          border: '2px solid rgba(245, 203, 92, 0.78)',
+          border: '2px solid rgba(245, 203, 92, 0.8)',
           boxShadow:
-            '0 22px 54px rgba(0, 0, 0, 0.82), 0 0 0 3px rgba(48, 18, 9, 0.9), inset 0 1px 0 rgba(255, 244, 196, 0.4)',
+            '0 22px 54px rgba(0, 0, 0, 0.86), 0 0 0 1px #0b0402, 0 0 0 3.5px rgba(48, 18, 9, 0.92), inset 0 1.5px 0 rgba(255, 248, 214, 0.5)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 4 Equal-Aspect Gilded Key-Fret Corner Clasps */}
-        <BronzeCornerClasps color="#f5cb5c" size={18} inset={5} opacity={0.72} />
+        <BronzeCornerClasps color="#f5cb5c" size={18} inset={5} opacity={0.76} />
 
-        {/* Protruding Sculpted Gilded Top Title Plaque with Ruyi Cloud End Trims */}
+        {/* Protruding Sculpted Gilded Top Title Plaque with Twin 6px Bronze Studs & Ruyi Cloud End Trims */}
         <div
           style={{
+            position: 'relative',
             alignSelf: 'center',
             marginTop: isShort ? -16 : -20,
             marginBottom: subtitle ? 1 : 2,
-            padding: isShort ? '3px 16px' : '5px 22px',
+            padding: isShort ? '3px 18px' : '5px 24px',
             borderRadius: 999,
-            background: 'linear-gradient(180deg, #b91c1c 0%, #7f1010 60%, #4d0808 100%)',
+            background: 'linear-gradient(180deg, #b81d18 0%, #7f1010 60%, #4d0808 100%)',
             border: '2px solid #fde047',
             boxShadow:
-              '0 4px 0 #380505, 0 8px 18px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,248,210,0.55)',
+              '0 4px 0 #380505, 0 8px 18px rgba(0,0,0,0.68), inset 0 1px 2px rgba(255,248,210,0.58)',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 8,
@@ -102,6 +103,17 @@ export const ModalShell: React.FC<{
             zIndex: 5,
           }}
         >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              background: 'radial-gradient(circle at 35% 30%, #fffbeb, #eab949 58%, #78350f)',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.75)',
+              flexShrink: 0,
+            }}
+          />
           <RuyiCloudEndSVG />
           <div
             className="gold-text"
@@ -117,6 +129,17 @@ export const ModalShell: React.FC<{
             {title}
           </div>
           <RuyiCloudEndSVG flip />
+          <span
+            aria-hidden="true"
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              background: 'radial-gradient(circle at 35% 30%, #fffbeb, #eab949 58%, #78350f)',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.75)',
+              flexShrink: 0,
+            }}
+          />
         </div>
 
         {subtitle && (
