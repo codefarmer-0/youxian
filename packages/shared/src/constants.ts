@@ -159,6 +159,17 @@ export const HU_TYPE_LABELS: Record<string, string> = {
   GEN_XING: '跟醒',
 };
 
+export const ALLOWED_BASE_SCORES = [1, 2, 5, 10, 20, 50, 100] as const;
+
+/** 仅允许白名单底分（1/2/5/10/20/50/100），非法或伪造值一律安全回落至 fallback */
+export function sanitizeBaseScore(raw: unknown, fallback = 1): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (Number.isFinite(n) && (ALLOWED_BASE_SCORES as readonly number[]).includes(n)) {
+    return n;
+  }
+  return fallback;
+}
+
 export const MIN_AI_THINK_DELAY_MS = 500;
 export const MAX_AI_THINK_DELAY_MS = 5000;
 export const DEFAULT_AI_THINK_DELAY_MS = 2000;

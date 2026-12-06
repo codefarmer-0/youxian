@@ -1,4 +1,7 @@
+import fs from 'node:fs/promises';
 import type http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ClubTableSummary, RoomConfig } from '@youxian/shared';
 import type { ServerConfig } from '../config.js';
 import type { AppDatabase, UserRow } from '../db/database.js';
@@ -48,7 +51,73 @@ export interface ApiContext {
   rooms: RoomApiHooks;
 }
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MANAGER_HTML_CANDIDATES = [
+  path.resolve(__dirname, '../../../client/public/manager.html'),
+  path.resolve(__dirname, '../../../client/dist/manager.html'),
+];
+
+async function readManagerHtml(): Promise<string | null> {
+  for (const p of MANAGER_HTML_CANDIDATES) {
+    try {
+      return await fs.readFile(p, 'utf8');
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
 export function createApiHandler(ctx: ApiContext) {
+  const ADMIN_LOGIN_WINDOW_MS = 15 * 60_000;
+  const ADMIN_LOGIN_MAX_FAILURES = 8;
+  const adminLoginFailures = new Map<string, number[]>();
+
+  function pruneFailureWindow(key: string, now: number): number[] {
+    const arr = adminLoginFailures.get(key);
+    if (!arr || arr.length === 0) return [];
+    const cutoff = now - ADMIN_LOGIN_WINDOW_MS;
+    const recent = arr.filter((ts) => ts > cutoff);
+    if (recent.length === 0) {
+      adminLoginFailures.delete(key);
+    } else if (recent.length !== arr.length) {
+      adminLoginFailures.set(key, recent);
+    }
+    return recent;
+  }
+
+  function assertAdminLoginNotRateLimited(clientIp: string, normalizedUsername: string): void {
+    const now = Date.now();
+    const ipRecent = pruneFailureWindow(`ip:${clientIp}`, now);
+    const pairRecent = pruneFailureWindow(`pair:${clientIp}:${normalizedUsername}`, now);
+    if (ipRecent.length >= ADMIN_LOGIN_MAX_FAILURES || pairRecent.length >= ADMIN_LOGIN_MAX_FAILURES) {
+      throw new HttpError(
+        429,
+        'ADMIN_LOGIN_RATE_LIMITED',
+        '登录失败次数过多，请 15 分钟后再试'
+      );
+    }
+  }
+
+  function recordAdminLoginFailure(clientIp: string, normalizedUsername: string): void {
+    const now = Date.now();
+    if (adminLoginFailures.size > 5000) {
+      for (const k of adminLoginFailures.keys()) {
+        pruneFailureWindow(k, now);
+      }
+    }
+    for (const key of [`ip:${clientIp}`, `pair:${clientIp}:${normalizedUsername}`]) {
+      const recent = pruneFailureWindow(key, now);
+      recent.push(now);
+      adminLoginFailures.set(key, recent);
+    }
+  }
+
+  function clearAdminLoginFailures(clientIp: string, normalizedUsername: string): void {
+    adminLoginFailures.delete(`ip:${clientIp}`);
+    adminLoginFailures.delete(`pair:${clientIp}:${normalizedUsername}`);
+  }
+
   function requireAuth(req: http.IncomingMessage): UserRow {
     const token = getBearerToken(req);
     if (!token) {
@@ -217,6 +286,22 @@ export function createApiHandler(ctx: ApiContext) {
           'Content-Length': Buffer.byteLength(html),
           'Cache-Control': 'no-cache',
           'Access-Control-Allow-Origin': ctx.config.corsOrigin,
+        });
+        res.end(method === 'HEAD' ? undefined : html);
+        return;
+      }
+
+      if ((method === 'GET' || method === 'HEAD') && pathname === '/manager.html') {
+        const html = await readManagerHtml();
+        if (!html) {
+          throw new HttpError(404, 'MANAGER_NOT_FOUND', 'Manager console page not found');
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': Buffer.byteLength(html),
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'X-Frame-Options': 'DENY',
+          'X-Content-Type-Options': 'nosniff',
         });
         res.end(method === 'HEAD' ? undefined : html);
         return;
@@ -749,12 +834,152 @@ export function createApiHandler(ctx: ApiContext) {
       }
 
       // ---- Admin Ops Routes ----
+      if (method === 'POST' && pathname === '/api/admin/login') {
+        const body = await readJsonBody<{ username?: string; password?: string }>(req);
+        if (!body.username || !body.password) {
+          throw new HttpError(400, 'MISSING_FIELDS', 'username and password are required');
+        }
+        const normalizedUsername = String(body.username).trim().toLowerCase();
+        assertAdminLoginNotRateLimited(clientIp, normalizedUsername);
+        let result: ReturnType<AuthService['loginAdmin']>;
+        try {
+          result = ctx.auth.loginAdmin(String(body.username), String(body.password));
+        } catch (err) {
+          recordAdminLoginFailure(clientIp, normalizedUsername);
+          throw err;
+        }
+        clearAdminLoginFailures(clientIp, normalizedUsername);
+        ctx.ops.logAudit(result.admin.id, 'admin.login', result.admin.id, {
+          username: result.admin.username,
+        });
+        sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/admin/me') {
+        const actor = requireAdmin(req);
+        if (actor === 'admin_key') {
+          sendJson(
+            res,
+            200,
+            {
+              ok: true,
+              data: {
+                id: 'admin_key',
+                username: 'admin_key',
+                nickname: 'API Key 管理员',
+                role: 'admin',
+              },
+            },
+            ctx.config.corsOrigin
+          );
+          return;
+        }
+        const adminRow = ctx.auth.requireActiveUser(actor);
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            data: {
+              id: adminRow.id,
+              username: adminRow.username ?? adminRow.id,
+              nickname: adminRow.nickname,
+              role: adminRow.role,
+            },
+          },
+          ctx.config.corsOrigin
+        );
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/admin/stats') {
         requireAdmin(req);
         sendJson(
           res,
           200,
           { ok: true, data: ctx.ops.getAdminStats(ctx.rooms.getRuntimeStats()) },
+          ctx.config.corsOrigin
+        );
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/admin/users') {
+        requireAdmin(req);
+        const result = ctx.ops.listAdminUsers({
+          q: urlObj.searchParams.get('q') ?? undefined,
+          page: Number(urlObj.searchParams.get('page') ?? 1),
+          pageSize: Number(urlObj.searchParams.get('pageSize') ?? 20),
+          role: urlObj.searchParams.get('role') ?? undefined,
+          status: urlObj.searchParams.get('status') ?? 'all',
+        });
+        sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
+        return;
+      }
+
+      const adminUserLedgerMatch = matchRoute('/api/admin/users/:userId/ledger', pathname);
+      if (method === 'GET' && adminUserLedgerMatch) {
+        requireAdmin(req);
+        const target = ctx.auth.getUserById(adminUserLedgerMatch.params.userId);
+        if (!target) {
+          throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
+        }
+        const limit = Number(urlObj.searchParams.get('limit') ?? 30);
+        sendJson(
+          res,
+          200,
+          { ok: true, data: ctx.economy.getUserLedger(target.id, limit) },
+          ctx.config.corsOrigin
+        );
+        return;
+      }
+
+      const adminUserResourcesMatch = matchRoute('/api/admin/users/:userId/resources', pathname);
+      if (method === 'PATCH' && adminUserResourcesMatch) {
+        const actor = requireAdmin(req);
+        const body = await readJsonBody<{
+          mode?: string;
+          goldDelta?: number;
+          diamondsDelta?: number;
+          gold?: number;
+          diamonds?: number;
+          reason?: string;
+        }>(req);
+        const updated = ctx.ops.adjustUserResources(
+          actor,
+          adminUserResourcesMatch.params.userId,
+          body
+        );
+        ctx.rooms.syncUserProfile(updated.row);
+        sendJson(res, 200, { ok: true, data: updated.view }, ctx.config.corsOrigin);
+        return;
+      }
+
+      const adminUserProfileMatch = matchRoute('/api/admin/users/:userId/profile', pathname);
+      if (method === 'PATCH' && adminUserProfileMatch) {
+        const actor = requireAdmin(req);
+        const body = await readJsonBody<{
+          nickname?: unknown;
+          role?: unknown;
+          realNameVerified?: unknown;
+          newPassword?: unknown;
+        }>(req);
+        const updated = ctx.ops.updateUserProfileAdmin(
+          actor,
+          adminUserProfileMatch.params.userId,
+          body
+        );
+        ctx.rooms.syncUserProfile(updated.row);
+        sendJson(res, 200, { ok: true, data: updated.view }, ctx.config.corsOrigin);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/admin/announcements') {
+        requireAdmin(req);
+        sendJson(
+          res,
+          200,
+          { ok: true, data: ctx.ops.listAllAnnouncementsAdmin() },
           ctx.config.corsOrigin
         );
         return;

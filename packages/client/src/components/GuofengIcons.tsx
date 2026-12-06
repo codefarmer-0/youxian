@@ -561,10 +561,11 @@ CloudPedestalHaloSVG.displayName = 'CloudPedestalHaloSVG';
 
 export const SettlementRibbonBanner: React.FC<{
   variant: 'win' | 'lose' | 'draw' | 'final';
-  title: string;
+  title: React.ReactNode;
   badgeText?: string;
   rightText?: string;
-}> = React.memo(({ variant, title, badgeText, rightText }) => {
+  compactTitle?: boolean;
+}> = React.memo(({ variant, title, badgeText, rightText, compactTitle = false }) => {
   const isWin = variant === 'win' || variant === 'final';
   const isDraw = variant === 'draw';
   const bg = isDraw
@@ -643,9 +644,9 @@ export const SettlementRibbonBanner: React.FC<{
             className="gold-text"
             style={{
               fontFamily: 'var(--font-serif)',
-              fontSize: 22,
+              fontSize: compactTitle ? 18 : 22,
               fontWeight: 900,
-              letterSpacing: 2.5,
+              letterSpacing: compactTitle ? 1.4 : 2.5,
               lineHeight: 1.15,
             }}
           >

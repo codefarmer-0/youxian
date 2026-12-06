@@ -263,6 +263,75 @@ export class AuthService {
     return this.issueTokens(active);
   }
 
+  public ensureBootstrapAdmin(): void {
+    const username = this.config.adminUsername.trim();
+    const password = this.config.adminPassword;
+    if (!username || !password) return;
+
+    const now = Date.now();
+    const { hash, salt } = hashPassword(password);
+    const existing = this.db.db
+      .prepare('SELECT id FROM users WHERE username = ?')
+      .get(username) as { id: string } | undefined;
+
+    if (existing) {
+      this.db.db
+        .prepare(
+          `UPDATE users
+           SET password_hash = ?, password_salt = ?, role = 'admin',
+               banned_until = 0, ban_reason = NULL, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(hash, salt, now, existing.id);
+      return;
+    }
+
+    const id = randomId('adm');
+    this.db.db
+      .prepare(
+        `INSERT INTO users
+         (id, username, password_hash, password_salt, nickname, avatar, login_type, gold, diamonds, role,
+          real_name_verified, real_name_masked, age_group, created_at, updated_at)
+         VALUES (?, ?, ?, ?, '系统管理员', 'portrait-scholar', 'account', 0, 0, 'admin', 1, '管*员', 'adult', ?, ?)`
+      )
+      .run(id, username, hash, salt, now, now);
+  }
+
+  public loginAdmin(
+    username: string,
+    password: string
+  ): {
+    accessToken: string;
+    expiresIn: number;
+    admin: { id: string; username: string; nickname: string; role: string };
+  } {
+    const cleanUser = username.trim();
+    const row = this.db.db
+      .prepare('SELECT * FROM users WHERE username = ?')
+      .get(cleanUser) as UserRow | undefined;
+    if (
+      !row ||
+      row.role !== 'admin' ||
+      !row.password_hash ||
+      !row.password_salt ||
+      !verifyPassword(password, row.password_hash, row.password_salt)
+    ) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid admin username or password');
+    }
+    const active = this.requireActiveUser(row.id);
+    const issued = this.issueTokens(active);
+    return {
+      accessToken: issued.tokens.accessToken,
+      expiresIn: issued.tokens.expiresIn,
+      admin: {
+        id: active.id,
+        username: active.username ?? active.id,
+        nickname: active.nickname,
+        role: active.role,
+      },
+    };
+  }
+
   public async loginWithWeChat(code: string): Promise<AuthResponse> {
     const info = await this.wechatAdapter.exchangeCode(code);
     let row = this.db.db

@@ -3,10 +3,11 @@ import { getApiBaseUrl, isNativeCapacitorApp } from './serverConfig';
 const _envVersion = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim();
 const _envCode = Number(import.meta.env.VITE_APP_VERSION_CODE);
 
-export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.5.1';
+export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.6.0';
 export const APP_VERSION_CODE =
-  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 14;
-export const PUBLIC_LATEST_MANIFEST_URL = 'https://fail2banclientaws4.petsanything.com/apk/latest.json';
+  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 15;
+export const PUBLIC_LATEST_MANIFEST_URL = 'https://youxianserver.petsanything.com/apk/latest.json';
+export const FALLBACK_LATEST_MANIFEST_URL = 'https://fail2banclientaws4.petsanything.com/apk/latest.json';
 
 const DISMISS_STORAGE_KEY = 'yxph_update_dismissed_v1';
 
@@ -164,7 +165,7 @@ function normalizeRelease(raw: unknown, sourceUrl?: string): RemoteAppRelease | 
   let downloadUrl =
     typeof data.downloadUrl === 'string' && data.downloadUrl.length > 0
       ? data.downloadUrl
-      : `https://fail2banclientaws4.petsanything.com/apk/youxian-penghu.apk${vParam}`;
+      : `https://youxianserver.petsanything.com/apk/youxian-penghu.apk${vParam}`;
 
   if (downloadUrl.startsWith('/') && sourceUrl) {
     try {
@@ -253,6 +254,7 @@ export async function checkAppUpdate(options?: {
   if (local.isNative && offlineMode && !manual) {
     // Native APK offline-mode silent check: hit public HTTPS release manifest directly (10s timeout)
     candidateUrls.push(`${PUBLIC_LATEST_MANIFEST_URL}?t=${ts}`);
+    candidateUrls.push(`${FALLBACK_LATEST_MANIFEST_URL}?t=${ts}`);
   } else {
     if (apiBase) {
       candidateUrls.push(`${apiBase}/download/latest.json?t=${ts}`);
@@ -262,6 +264,7 @@ export async function checkAppUpdate(options?: {
       candidateUrls.push(`/api/app/version?t=${ts}`);
     }
     candidateUrls.push(`${PUBLIC_LATEST_MANIFEST_URL}?t=${ts}`);
+    candidateUrls.push(`${FALLBACK_LATEST_MANIFEST_URL}?t=${ts}`);
   }
 
   let remote: RemoteAppRelease | null = null;

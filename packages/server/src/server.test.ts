@@ -2303,3 +2303,418 @@ test('v2.5.1 dealer assignment: randomized round-1 dealer and winner-becomes-dea
     await app.stop();
   }
 });
+
+test('v2.6.0 baseScore whitelist (1/2/5/10/20/50/100) and cancel-auto-play ghost AI timer fix (#442 P1 #2)', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    // Use realistic 600ms AI delay so TOGGLE_AUTO_PLAY(true) schedules a live timer we cancel at 180ms
+    aiActionDelayMs: 600,
+    turnTimeoutMs: 8000,
+    matchmakingAiFillMs: 120,
+    dissolveTimeoutMs: 2000,
+    httpRateLimitPerMin: 1000,
+    wsRateLimitPerSec: 200,
+    sandboxPayment: true,
+    testMaxAssets: false,
+    antiAddictionStrict: false,
+    adminApiKey: 'test-admin-key',
+  });
+  const { baseUrl, wsUrl } = await app.start();
+
+  try {
+    const clients: WsTestClient[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const g = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', {
+        body: { nickname: `底分托管测试${i}` },
+      });
+      assert.equal(g.body.ok, true);
+      if (!g.body.ok) return;
+      const ws = await WsTestClient.connect(
+        `${wsUrl}?token=${encodeURIComponent(g.body.data.tokens.accessToken)}`
+      );
+      await ws.waitFor((m) => m.type === 'AUTH_OK');
+      clients.push(ws);
+    }
+
+    const c0 = clients[0];
+
+    // 1. Verify allowed baseScore presets 20 / 50 / 100 succeed and forged 999999 / 3 fall back to 1
+    for (const [input, expected] of [
+      [20, 20],
+      [50, 50],
+      [100, 100],
+      [999999, 1],
+      [3, 1],
+    ] as const) {
+      c0.send({
+        type: 'CREATE_ROOM',
+        config: { totalRounds: 4, baseScore: input, aiActionDelayMs: 600 },
+      });
+      const created = await c0.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+        (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+      );
+      assert.equal(
+        created.room.config.baseScore,
+        expected,
+        `baseScore=${input} should sanitize to ${expected}`
+      );
+      c0.send({ type: 'LEAVE_ROOM' });
+    }
+
+    // 2. Create 4-human room (autoWinSpecialHand: false) -> whichever seat is dealer is a real human!
+    c0.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, baseScore: 50, aiActionDelayMs: 600, autoWinSpecialHand: false },
+    });
+    const waitRoom = await c0.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING' && m.room.config.baseScore === 50
+    );
+    for (let i = 1; i < 4; i += 1) {
+      clients[i].send({ type: 'JOIN_ROOM', roomCode: waitRoom.room.roomCode });
+    }
+
+    // All 4 humans joined & ready -> match starts automatically; wait for initial GAME_STATE on each
+    const initialStates = await Promise.all(
+      clients.map((cl) =>
+        cl.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+          (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 1
+        )
+      )
+    );
+    const dealerSeat = initialStates[0].state.dealerSeat;
+    const dealerClient = clients[dealerSeat];
+    const dealerState = initialStates[dealerSeat].state;
+    assert.equal(dealerState.phase, 'WAIT_DISCARD');
+    assert.equal(dealerState.currentTurnSeat, dealerSeat);
+    const seqBefore = dealerState.seq;
+    const handBefore = dealerState.players[dealerSeat].hand!;
+
+    // Toggle auto-play ON -> schedules 600ms room.aiTimer; cancel 180ms later!
+    dealerClient.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    await dealerClient.waitFor(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === dealerSeat && m.isAutoPlay === true
+    );
+    await new Promise((r) => setTimeout(r, 180));
+
+    dealerClient.send({ type: 'TOGGLE_AUTO_PLAY', enabled: false });
+    await dealerClient.waitFor(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === dealerSeat && m.isAutoPlay === false
+    );
+
+    // Wait past the original 600ms timer deadline (650ms) and confirm ZERO ghost GAME_STATE / discard occurred
+    await new Promise((r) => setTimeout(r, 650));
+    const ghostGameStates = dealerClient.inbox.filter(
+      (m): m is Extract<ServerMessage, { type: 'GAME_STATE' }> =>
+        m.type === 'GAME_STATE' && m.state.seq > seqBefore
+    );
+    assert.equal(
+      ghostGameStates.length,
+      0,
+      'Cancelling auto-play must cancel pending aiTimer and never ghost-discard human tiles'
+    );
+
+    // Confirm human dealer still owns their turn and can manually act
+    const counts = new Map<number, number>();
+    for (const t of handBefore) {
+      const code = Math.floor(t / 4) + 1;
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    const discardTile =
+      handBefore.find((t) => (counts.get(Math.floor(t / 4) + 1) ?? 0) < 3) ?? handBefore[0];
+    dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: discardTile } });
+    const afterManual = await dealerClient.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+      (m) => m.type === 'GAME_STATE' && m.state.seq > seqBefore,
+      3000
+    );
+    assert.ok(afterManual.state.seq > seqBefore);
+
+    for (const cl of clients) {
+      await cl.close();
+    }
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Admin console API: bootstrap admin login, users search/paging, resource delta/set + ledger, profile edit, audit logs & manager.html', async () => {
+  const testAdminUser = 'test_ops_admin';
+  const testAdminPass = 'TestOpsPass_987!';
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    testMaxAssets: false,
+    sandboxPayment: true,
+    adminApiKey: 'test-admin-key',
+    adminUsername: testAdminUser,
+    adminPassword: testAdminPass,
+  });
+  const { baseUrl } = await app.start();
+
+  try {
+    // 1. Register a normal player for target operations & RBAC checks
+    const playerReg = await api<{
+      user: { id: string; gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/register', {
+      body: { username: 'target_player_01', password: 'OldPassword123', nickname: '测试老玩家' },
+    });
+    assert.equal(playerReg.status, 201);
+    assert.equal(playerReg.body.ok, true);
+    if (!playerReg.body.ok) return;
+    const playerId = playerReg.body.data.user.id;
+    const playerToken = playerReg.body.data.tokens.accessToken;
+
+    // 2. Admin login: wrong password -> 401, normal player -> 401, bootstrap admin -> 200
+    const badPass = await api(baseUrl, 'POST', '/api/admin/login', {
+      body: { username: testAdminUser, password: 'WrongPassword!' },
+    });
+    assert.equal(badPass.status, 401);
+    assert.equal(badPass.body.ok, false);
+    if (!badPass.body.ok) assert.equal(badPass.body.code, 'INVALID_CREDENTIALS');
+
+    const nonAdminLogin = await api(baseUrl, 'POST', '/api/admin/login', {
+      body: { username: 'target_player_01', password: 'OldPassword123' },
+    });
+    assert.equal(nonAdminLogin.status, 401);
+    assert.equal(nonAdminLogin.body.ok, false);
+    if (!nonAdminLogin.body.ok) assert.equal(nonAdminLogin.body.code, 'INVALID_CREDENTIALS');
+
+    const adminLogin = await api<{
+      accessToken: string;
+      admin: { id: string; username: string; nickname: string; role: string };
+    }>(baseUrl, 'POST', '/api/admin/login', {
+      body: { username: testAdminUser, password: testAdminPass },
+    });
+    assert.equal(adminLogin.status, 200);
+    assert.equal(adminLogin.body.ok, true);
+    if (!adminLogin.body.ok) return;
+    const adminToken = adminLogin.body.data.accessToken;
+    assert.equal(adminLogin.body.data.admin.username, testAdminUser);
+    assert.equal(adminLogin.body.data.admin.role, 'admin');
+
+    // 3. GET /api/admin/me & RBAC (normal player gets 403)
+    const forbiddenMe = await api(baseUrl, 'GET', '/api/admin/me', { token: playerToken });
+    assert.equal(forbiddenMe.status, 403);
+    const adminMe = await api<{ username: string; role: string }>(baseUrl, 'GET', '/api/admin/me', {
+      token: adminToken,
+    });
+    assert.equal(adminMe.status, 200);
+    assert.equal(adminMe.body.ok, true);
+    if (adminMe.body.ok) {
+      assert.equal(adminMe.body.data.username, testAdminUser);
+      assert.equal(adminMe.body.data.role, 'admin');
+    }
+
+    // 4. GET /api/admin/users search, paging & zero secret leakage
+    const forbiddenUsers = await api(baseUrl, 'GET', '/api/admin/users', { token: playerToken });
+    assert.equal(forbiddenUsers.status, 403);
+
+    const searchRes = await api<{
+      items: Array<Record<string, unknown>>;
+      total: number;
+      page: number;
+      pageSize: number;
+    }>(baseUrl, 'GET', '/api/admin/users?q=target_player_01&page=1&pageSize=10&role=player&status=active', {
+      token: adminToken,
+    });
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.body.ok, true);
+    if (!searchRes.body.ok) return;
+    assert.equal(searchRes.body.data.total, 1);
+    assert.equal(searchRes.body.data.items.length, 1);
+    const uView = searchRes.body.data.items[0];
+    assert.equal(uView.id, playerId);
+    assert.equal('password_hash' in uView, false, 'Must never expose password_hash');
+    assert.equal('password_salt' in uView, false, 'Must never expose password_salt');
+    assert.equal('id_card_hash' in uView, false, 'Must never expose id_card_hash');
+
+    // 5. PATCH /api/admin/users/:id/resources (delta + set + negative rejection + ledger verification)
+    const startGold = playerReg.body.data.user.gold;
+    const startDia = playerReg.body.data.user.roomCards;
+
+    const deltaRes = await api<{ gold: number; diamonds: number }>(
+      baseUrl,
+      'PATCH',
+      `/api/admin/users/${playerId}/resources`,
+      {
+        token: adminToken,
+        body: { mode: 'delta', goldDelta: 50000, diamondsDelta: 25, reason: '测试发放补偿' },
+      }
+    );
+    assert.equal(deltaRes.status, 200);
+    assert.equal(deltaRes.body.ok, true);
+    if (deltaRes.body.ok) {
+      assert.equal(deltaRes.body.data.gold, startGold + 50000);
+      assert.equal(deltaRes.body.data.diamonds, startDia + 25);
+    }
+
+    const negReject = await api(baseUrl, 'PATCH', `/api/admin/users/${playerId}/resources`, {
+      token: adminToken,
+      body: { mode: 'delta', goldDelta: -999999999, reason: '非法扣负' },
+    });
+    assert.equal(negReject.status, 400);
+    assert.equal(negReject.body.ok, false);
+    if (!negReject.body.ok) assert.equal(negReject.body.code, 'INVALID_BALANCE');
+
+    const overflowReject = await api(baseUrl, 'PATCH', `/api/admin/users/${playerId}/resources`, {
+      token: adminToken,
+      body: { mode: 'set', gold: 99_999_999_999 },
+    });
+    assert.equal(overflowReject.status, 400);
+
+    const setRes = await api<{ gold: number; diamonds: number }>(
+      baseUrl,
+      'PATCH',
+      `/api/admin/users/${playerId}/resources`,
+      {
+        token: adminToken,
+        body: { mode: 'set', gold: 88888, diamonds: 66, reason: '直接校准资产' },
+      }
+    );
+    assert.equal(setRes.status, 200);
+    assert.equal(setRes.body.ok, true);
+    if (setRes.body.ok) {
+      assert.equal(setRes.body.data.gold, 88888);
+      assert.equal(setRes.body.data.diamonds, 66);
+    }
+
+    const ledgerRes = await api<Array<{ currency: string; delta: number; balanceAfter: number; reason: string }>>(
+      baseUrl,
+      'GET',
+      `/api/admin/users/${playerId}/ledger?limit=30`,
+      { token: adminToken }
+    );
+    assert.equal(ledgerRes.status, 200);
+    assert.equal(ledgerRes.body.ok, true);
+    if (ledgerRes.body.ok) {
+      assert.ok(ledgerRes.body.data.length >= 4, 'Both delta and set operations must write gold/diamond ledger rows');
+      assert.ok(ledgerRes.body.data.some((l) => l.currency === 'GOLD' && l.balanceAfter === 88888));
+      assert.ok(ledgerRes.body.data.some((l) => l.currency === 'ROOM_CARD' && l.balanceAfter === 66));
+    }
+
+    // 6. PATCH /api/admin/users/:id/profile (nickname, realNameVerified, newPassword)
+    const profRes = await api<{ nickname: string; realNameVerified: boolean; role: string }>(
+      baseUrl,
+      'PATCH',
+      `/api/admin/users/${playerId}/profile`,
+      {
+        token: adminToken,
+        body: {
+          nickname: '新版改名玩家',
+          realNameVerified: true,
+          newPassword: 'NewResetPass456',
+        },
+      }
+    );
+    assert.equal(profRes.status, 200);
+    assert.equal(profRes.body.ok, true);
+    if (profRes.body.ok) {
+      assert.equal(profRes.body.data.nickname, '新版改名玩家');
+      assert.equal(profRes.body.data.realNameVerified, true);
+    }
+
+    // Old password rejected, new password succeeds
+    const oldPwdTry = await api(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'target_player_01', password: 'OldPassword123' },
+    });
+    assert.equal(oldPwdTry.status, 401);
+    const newPwdTry = await api(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'target_player_01', password: 'NewResetPass456' },
+    });
+    assert.equal(newPwdTry.status, 200);
+
+    // 7. GET /api/admin/announcements + GET /api/admin/audit-logs (zero plaintext password in audit)
+    const annList = await api<Array<{ id: string; active: boolean }>>(
+      baseUrl,
+      'GET',
+      '/api/admin/announcements',
+      { token: adminToken }
+    );
+    assert.equal(annList.status, 200);
+    assert.equal(annList.body.ok, true);
+    if (annList.body.ok) assert.ok(annList.body.data.length >= 1);
+
+    const auditRes = await api<Array<{ action: string; targetId: string | null; detail: Record<string, unknown> }>>(
+      baseUrl,
+      'GET',
+      '/api/admin/audit-logs?limit=50',
+      { token: adminToken }
+    );
+    assert.equal(auditRes.status, 200);
+    assert.equal(auditRes.body.ok, true);
+    if (auditRes.body.ok) {
+      const actions = auditRes.body.data.map((a) => a.action);
+      assert.ok(actions.includes('admin.login'));
+      assert.ok(actions.includes('user.resources.adjust'));
+      assert.ok(actions.includes('user.profile.update'));
+      assert.equal(
+        JSON.stringify(auditRes.body.data).includes('NewResetPass456'),
+        false,
+        'Audit logs must never store plaintext passwords'
+      );
+    }
+
+    // 8. Standalone /manager.html served cleanly with security headers
+    const mgrRes = await fetch(`${baseUrl}/manager.html`);
+    assert.equal(mgrRes.status, 200);
+    assert.equal(mgrRes.headers.get('x-frame-options'), 'DENY');
+    const mgrHtml = await mgrRes.text();
+    assert.ok(mgrHtml.includes('运营管理后台'));
+    assert.ok(mgrHtml.includes('/api/admin/login'));
+    assert.ok(mgrHtml.includes('mobile-scroll-hint'));
+
+    // 9. Round 2 P1 hardening: prevent admin self-ban & self-demotion
+    const adminId = adminLogin.body.data.admin.id;
+    const selfBanRes = await api(baseUrl, 'POST', `/api/admin/users/${adminId}/ban`, {
+      token: adminToken,
+      body: { durationMinutes: 60, reason: 'self ban test' },
+    });
+    assert.equal(selfBanRes.status, 400);
+    assert.equal(selfBanRes.body.ok, false);
+    if (!selfBanRes.body.ok) assert.equal(selfBanRes.body.code, 'CANNOT_MODIFY_SELF_ACCESS');
+
+    const selfDemoteRes = await api(baseUrl, 'PATCH', `/api/admin/users/${adminId}/profile`, {
+      token: adminToken,
+      body: { role: 'player' },
+    });
+    assert.equal(selfDemoteRes.status, 400);
+    assert.equal(selfDemoteRes.body.ok, false);
+    if (!selfDemoteRes.body.ok) assert.equal(selfDemoteRes.body.code, 'CANNOT_MODIFY_SELF_ACCESS');
+
+    // Editing own nickname while keeping role='admin' still works
+    const selfNickRes = await api<{ nickname: string; role: string }>(
+      baseUrl,
+      'PATCH',
+      `/api/admin/users/${adminId}/profile`,
+      { token: adminToken, body: { nickname: '首席运营官', role: 'admin' } }
+    );
+    assert.equal(selfNickRes.status, 200);
+    if (selfNickRes.body.ok) {
+      assert.equal(selfNickRes.body.data.nickname, '首席运营官');
+      assert.equal(selfNickRes.body.data.role, 'admin');
+    }
+
+    // 10. Round 2 P1 hardening: /api/admin/login brute-force rate limit (8 failures -> 9th returns 429)
+    // Note: earlier valid adminLogin cleared failure counter, so count starts cleanly at 0
+    for (let i = 0; i < 8; i += 1) {
+      const failAttempt = await api(baseUrl, 'POST', '/api/admin/login', {
+        body: { username: testAdminUser, password: `WrongAttempt_${i}` },
+      });
+      assert.equal(failAttempt.status, 401, `Attempt ${i + 1} should return 401`);
+    }
+    const ninthAttempt = await api(baseUrl, 'POST', '/api/admin/login', {
+      body: { username: testAdminUser, password: testAdminPass },
+    });
+    assert.equal(ninthAttempt.status, 429);
+    assert.equal(ninthAttempt.body.ok, false);
+    if (!ninthAttempt.body.ok) {
+      assert.equal(ninthAttempt.body.code, 'ADMIN_LOGIN_RATE_LIMITED');
+    }
+  } finally {
+    await app.stop();
+  }
+});

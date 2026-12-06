@@ -1,0 +1,1364 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>湘韵·攸县碰胡 — 运营管理后台</title>
+  <style>
+    :root {
+      --bg-deep: #120805;
+      --bg-panel: #1f0e08;
+      --bg-card: #28130b;
+      --bg-input: #170a06;
+      --border-gold: rgba(245, 203, 92, 0.24);
+      --border-gold-strong: rgba(245, 203, 92, 0.52);
+      --gold: #f5cb5c;
+      --gold-soft: #e6c67c;
+      --text-main: #f7ead7;
+      --text-muted: #b79c84;
+      --jade: #2ecc71;
+      --jade-bg: rgba(46, 204, 113, 0.14);
+      --crimson: #e74c3c;
+      --crimson-bg: rgba(231, 76, 60, 0.16);
+      --amber: #f39c12;
+      --amber-bg: rgba(243, 156, 18, 0.16);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(circle at 18% 0%, rgba(196, 116, 36, 0.16), transparent 42%),
+        radial-gradient(circle at 86% 10%, rgba(180, 42, 32, 0.14), transparent 38%),
+        var(--bg-deep);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .hidden { display: none !important; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    /* ---- Login View ---- */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 410px;
+      background: linear-gradient(180deg, #2b140c 0%, #1b0c07 100%);
+      border: 1px solid var(--border-gold-strong);
+      border-radius: 16px;
+      padding: 32px 28px 28px;
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 224, 145, 0.22);
+    }
+    .brand-seal {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, #b72b22, #7d1510);
+      border: 1.5px solid var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 800;
+      color: #fff3d6;
+      box-shadow: 0 6px 18px rgba(183, 43, 34, 0.45);
+    }
+    .login-title {
+      margin: 0;
+      text-align: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--gold);
+      letter-spacing: 1px;
+    }
+    .login-sub {
+      margin: 6px 0 24px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* ---- Form Controls ---- */
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: var(--gold-soft);
+      font-weight: 600;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-gold);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(245, 203, 92, 0.18);
+    }
+    textarea { resize: vertical; min-height: 74px; font-family: inherit; }
+
+    /* ---- Buttons ---- */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-gold);
+      background: #33190f;
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { filter: brightness(1.12); border-color: var(--border-gold-strong); }
+    .btn:active:not(:disabled) { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn-gold {
+      background: linear-gradient(180deg, #f6d36b 0%, #c89129 100%);
+      color: #241005;
+      border-color: #ffe699;
+      font-weight: 700;
+    }
+    .btn-jade {
+      background: linear-gradient(180deg, #27ae60 0%, #1d7e46 100%);
+      color: #f3fff8;
+      border-color: rgba(125, 240, 173, 0.55);
+    }
+    .btn-crimson {
+      background: linear-gradient(180deg, #c0392b 0%, #8e241b 100%);
+      color: #fff3f1;
+      border-color: rgba(255, 148, 136, 0.45);
+    }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+    .btn-block { width: 100%; padding: 11px 16px; font-size: 14px; }
+
+    .err-box {
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--crimson-bg);
+      border: 1px solid rgba(231, 76, 60, 0.45);
+      color: #ffb8b0;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+
+    /* ---- App Layout ---- */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(24, 11, 6, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border-gold);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .topbar-seal {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, #b72b22, #7d1510);
+      border: 1px solid var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff3d6;
+    }
+    .topbar-title { font-size: 16px; font-weight: 700; color: var(--gold); }
+    .topbar-sub { font-size: 11px; color: var(--text-muted); }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .admin-pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(245, 203, 92, 0.12);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-soft);
+      font-size: 12px;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 20px 44px;
+    }
+
+    /* ---- Stats Grid ---- */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: linear-gradient(180deg, #2a140c 0%, #1d0d07 100%);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: inset 0 1px 0 rgba(255, 224, 145, 0.12);
+    }
+    .stat-label { font-size: 12px; color: var(--text-muted); }
+    .stat-val {
+      margin-top: 6px;
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--gold);
+      line-height: 1.2;
+    }
+    .stat-meta { margin-top: 4px; font-size: 11px; color: var(--text-muted); }
+
+    /* ---- Tabs ---- */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border-gold);
+      padding-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text-main); background: rgba(245, 203, 92, 0.08); }
+    .tab-btn.active {
+      color: #241005;
+      background: linear-gradient(180deg, #f6d36b 0%, #c89129 100%);
+      border-color: #ffe699;
+    }
+
+    /* ---- Panel & Toolbar ---- */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .toolbar .search-box { flex: 1 1 240px; }
+    .toolbar select { width: auto; min-width: 125px; }
+
+    /* ---- Table ---- */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid rgba(245, 203, 92, 0.16);
+      border-radius: 10px;
+      background: #180b06;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 860px;
+    }
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid rgba(245, 203, 92, 0.1);
+      vertical-align: middle;
+    }
+    th {
+      background: #24110a;
+      color: var(--gold-soft);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    tbody tr:hover { background: rgba(245, 203, 92, 0.05); }
+    .cell-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .actions-cell { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ---- Badges ---- */
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-gold { background: rgba(245, 203, 92, 0.18); color: var(--gold); border: 1px solid rgba(245, 203, 92, 0.35); }
+    .badge-jade { background: var(--jade-bg); color: #7af0a8; border: 1px solid rgba(46, 204, 113, 0.35); }
+    .badge-crimson { background: var(--crimson-bg); color: #ff9c92; border: 1px solid rgba(231, 76, 60, 0.4); }
+    .badge-muted { background: rgba(183, 156, 132, 0.14); color: var(--text-muted); border: 1px solid rgba(183, 156, 132, 0.25); }
+    .badge-amber { background: var(--amber-bg); color: #ffd080; border: 1px solid rgba(243, 156, 18, 0.4); }
+
+    /* ---- Pagination ---- */
+    .pager {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .pager-btns { display: flex; gap: 8px; align-items: center; }
+
+    /* ---- Announcements Form ---- */
+    .ann-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+      background: #1a0c07;
+      border: 1px solid rgba(245, 203, 92, 0.18);
+      border-radius: 10px;
+    }
+    .ann-form .full { grid-column: 1 / -1; }
+
+    /* ---- Modal ---- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(8, 3, 2, 0.74);
+      backdrop-filter: blur(3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: linear-gradient(180deg, #2b140c 0%, #1b0c07 100%);
+      border: 1px solid var(--border-gold-strong);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+    }
+    .modal-box.wide { max-width: 720px; }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-gold);
+    }
+    .modal-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--gold); }
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 20px;
+      cursor: pointer;
+      padding: 2px 6px;
+      line-height: 1;
+    }
+    .modal-close:hover { color: var(--gold); }
+    .modal-foot {
+      margin-top: 16px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .mode-opt {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-gold);
+      background: var(--bg-input);
+      color: var(--text-muted);
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .mode-opt.active {
+      background: rgba(245, 203, 92, 0.16);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    .quick-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .info-strip {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(245, 203, 92, 0.08);
+      border: 1px solid rgba(245, 203, 92, 0.2);
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      padding: 6px 0;
+    }
+    .check-row input { width: 16px; height: 16px; accent-color: var(--gold); }
+
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 200;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: #2d160c;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-weight: 600;
+      font-size: 13px;
+      box-shadow: var(--shadow);
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.err {
+      border-color: var(--crimson);
+      color: #ffb8b0;
+    }
+
+    .mobile-scroll-hint {
+      display: none;
+      margin-bottom: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(245, 203, 92, 0.08);
+      border: 1px dashed rgba(245, 203, 92, 0.3);
+      color: var(--gold-soft);
+      font-size: 12px;
+      text-align: center;
+      letter-spacing: 0.4px;
+    }
+
+    @media (max-width: 768px) {
+      .mobile-scroll-hint { display: block; }
+    }
+
+    @media (max-width: 640px) {
+      .container { padding: 12px 12px 36px; }
+      .topbar { padding: 10px 12px; }
+      .stat-val { font-size: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Login Screen -->
+  <section id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card" autocomplete="on">
+      <div class="brand-seal">湘</div>
+      <h1 class="login-title">湘韵·攸县碰胡 运营管理后台</h1>
+      <p class="login-sub">商业化联机服务 · 玩家资产、风控与公告控制台</p>
+      <div id="loginErr" class="err-box hidden"></div>
+      <div class="field">
+        <label for="loginUsername">管理员账号</label>
+        <input id="loginUsername" name="username" type="text" autocomplete="username" placeholder="请输入管理员用户名" required />
+      </div>
+      <div class="field">
+        <label for="loginPassword">管理员密码</label>
+        <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required />
+      </div>
+      <button id="loginSubmit" type="submit" class="btn btn-gold btn-block">安全登录控制台</button>
+    </form>
+  </section>
+
+  <!-- Main Dashboard -->
+  <section id="appView" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-seal">湘</div>
+        <div>
+          <div class="topbar-title">湘韵·攸县碰胡 · 运营管理后台</div>
+          <div class="topbar-sub">权威服务端实时监控与资产审计中心</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="adminBadge" class="admin-pill"></span>
+        <button id="refreshAllBtn" type="button" class="btn btn-sm">刷新数据</button>
+        <button id="logoutBtn" type="button" class="btn btn-sm btn-crimson">退出登录</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- KPI Dashboard -->
+      <section id="statsGrid" class="stats-grid"></section>
+
+      <!-- Navigation Tabs -->
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="users">用户与资源管理</button>
+        <button type="button" class="tab-btn" data-tab="announcements">公告管理</button>
+        <button type="button" class="tab-btn" data-tab="audit">审计日志</button>
+      </nav>
+
+      <!-- Tab 1: Users & Resources -->
+      <section id="tab-users" class="panel">
+        <div class="toolbar">
+          <div class="search-box">
+            <input id="userSearchInput" type="text" placeholder="搜索用户 ID / 账号 / 昵称 / 手机号..." />
+          </div>
+          <select id="userRoleFilter">
+            <option value="">全部角色</option>
+            <option value="player">普通玩家</option>
+            <option value="admin">管理员</option>
+          </select>
+          <select id="userStatusFilter">
+            <option value="all">全部状态</option>
+            <option value="active">正常</option>
+            <option value="banned">已封禁</option>
+          </select>
+          <button id="userSearchBtn" type="button" class="btn btn-gold">查询</button>
+        </div>
+
+        <div class="mobile-scroll-hint">← 左右滑动查看完整数据与操作 →</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>用户 / 账号</th>
+                <th>角色 / 登录</th>
+                <th>金币</th>
+                <th>元宝 (房卡)</th>
+                <th>战绩 (场/胜/分)</th>
+                <th>实名 / 状态</th>
+                <th>注册时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="usersTbody"></tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <div id="usersPagerInfo"></div>
+          <div class="pager-btns">
+            <button id="prevPageBtn" type="button" class="btn btn-sm">上一页</button>
+            <button id="nextPageBtn" type="button" class="btn btn-sm">下一页</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Announcements -->
+      <section id="tab-announcements" class="panel hidden">
+        <form id="annForm" class="ann-form">
+          <div class="field" style="margin:0;">
+            <label for="annTitle">公告标题</label>
+            <input id="annTitle" type="text" maxlength="60" placeholder="例如：系统维护通知 / 节日福利" required />
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="annLevel">公告级别</label>
+            <select id="annLevel">
+              <option value="info">普通 (info)</option>
+              <option value="highlight">高亮推荐 (highlight)</option>
+              <option value="warning">重要警告 (warning)</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="annDuration">有效时长 (小时)</label>
+            <input id="annDuration" type="number" min="1" max="8760" value="168" required />
+          </div>
+          <div class="field full" style="margin:0;">
+            <label for="annContent">公告正文（发布后实时推送全服跑马灯）</label>
+            <textarea id="annContent" maxlength="400" placeholder="请输入公告内容..." required></textarea>
+          </div>
+          <div class="full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-gold">发布并广播公告</button>
+          </div>
+        </form>
+
+        <div class="mobile-scroll-hint">← 左右滑动查看完整数据与操作 →</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>标题与内容</th>
+                <th>级别</th>
+                <th>状态</th>
+                <th>创建人</th>
+                <th>创建时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="annTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 3: Audit Logs -->
+      <section id="tab-audit" class="panel hidden">
+        <div class="toolbar">
+          <span style="color:var(--text-muted); font-size:13px;">展示最近 100 条后台操作审计流水</span>
+          <button id="refreshAuditBtn" type="button" class="btn btn-sm" style="margin-left:auto;">刷新日志</button>
+        </div>
+        <div class="mobile-scroll-hint">← 左右滑动查看完整数据与操作 →</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>操作人</th>
+                <th>动作</th>
+                <th>目标 ID</th>
+                <th>变更详情</th>
+              </tr>
+            </thead>
+            <tbody id="auditTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </section>
+
+  <!-- Modal Host -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalBox" class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalTitle" class="modal-title"></h3>
+        <button id="modalCloseBtn" type="button" class="modal-close" aria-label="关闭">&times;</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var TOKEN_KEY = 'youxian_admin_token_v1';
+      var state = {
+        token: sessionStorage.getItem(TOKEN_KEY) || '',
+        admin: null,
+        activeTab: 'users',
+        usersPage: 1,
+        usersPageSize: 20,
+        usersTotal: 0,
+        usersItems: [],
+        toastTimer: null,
+      };
+
+      function $(id) { return document.getElementById(id); }
+
+      function escHtml(v) {
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function fmtNum(n) {
+        return Number(n || 0).toLocaleString('zh-CN');
+      }
+
+      function fmtAccountSummary(u) {
+        var isGuestLike = !u.username || u.username === u.id;
+        return (isGuestLike ? '账号: 游客' : ('账号: ' + u.username)) + ' · ID: ' + u.id;
+      }
+
+      function isCurrentAdmin(u) {
+        return Boolean(state.admin && state.admin.id && u && state.admin.id === u.id);
+      }
+
+      function fmtTime(isoOrMs) {
+        if (!isoOrMs) return '-';
+        var d = new Date(isoOrMs);
+        if (isNaN(d.getTime())) return '-';
+        var pad = function (x) { return String(x).padStart(2, '0'); };
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+          ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      }
+
+      function fmtUptime(sec) {
+        sec = Math.max(0, Math.floor(Number(sec) || 0));
+        var d = Math.floor(sec / 86400);
+        var h = Math.floor((sec % 86400) / 3600);
+        var m = Math.floor((sec % 3600) / 60);
+        if (d > 0) return d + '天 ' + h + '时 ' + m + '分';
+        if (h > 0) return h + '时 ' + m + '分';
+        return m + '分 ' + (sec % 60) + '秒';
+      }
+
+      function showToast(msg, isErr) {
+        var el = $('toast');
+        el.textContent = msg;
+        el.className = 'toast' + (isErr ? ' err' : '');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(function () {
+          el.classList.add('hidden');
+        }, 2800);
+      }
+
+      function logoutToLogin(reason) {
+        state.token = '';
+        state.admin = null;
+        sessionStorage.removeItem(TOKEN_KEY);
+        closeModal();
+        $('appView').classList.add('hidden');
+        $('loginView').classList.remove('hidden');
+        if (reason) {
+          var errEl = $('loginErr');
+          errEl.textContent = reason;
+          errEl.classList.remove('hidden');
+        }
+      }
+
+      async function api(method, path, body) {
+        var headers = {};
+        if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+        if (body !== undefined) headers['Content-Type'] = 'application/json';
+        var res = await fetch(path, {
+          method: method,
+          headers: headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        var json = null;
+        try {
+          json = await res.json();
+        } catch (_) {
+          json = { ok: false, code: 'BAD_RESPONSE', message: '服务器返回格式异常 (' + res.status + ')' };
+        }
+        if ((res.status === 401 || res.status === 403) && path !== '/api/admin/login') {
+          logoutToLogin('登录会话已失效或无权限，请重新登录');
+          throw new Error(json && json.message ? json.message : 'Unauthorized');
+        }
+        if (!res.ok || !json || !json.ok) {
+          throw new Error((json && json.message) || ('请求失败 (' + res.status + ')'));
+        }
+        return json.data;
+      }
+
+      /* ---- Modal Helpers ---- */
+      function openModal(title, html, wide) {
+        $('modalTitle').textContent = title;
+        $('modalBox').className = 'modal-box' + (wide ? ' wide' : '');
+        $('modalBody').innerHTML = html;
+        $('modalBackdrop').classList.remove('hidden');
+      }
+
+      function closeModal() {
+        $('modalBackdrop').classList.add('hidden');
+        $('modalBody').innerHTML = '';
+      }
+
+      $('modalCloseBtn').addEventListener('click', closeModal);
+      $('modalBackdrop').addEventListener('click', function (e) {
+        if (e.target === $('modalBackdrop')) closeModal();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !$('modalBackdrop').classList.contains('hidden')) {
+          closeModal();
+        }
+      });
+
+      /* ---- Stats ---- */
+      async function loadStats() {
+        var s = await api('GET', '/api/admin/stats');
+        var cards = [
+          { label: '总注册用户', val: fmtNum(s.totalUsers), meta: '已封禁 ' + fmtNum(s.bannedUsers || 0) + ' 人' },
+          { label: '实时在线连接', val: fmtNum(s.onlineConnections), meta: '活跃房间 ' + fmtNum(s.activeRooms) + ' · 匹配中 ' + fmtNum(s.matchmakingQueued) },
+          { label: '累计对局数', val: fmtNum(s.totalMatches), meta: '活跃茶楼 ' + fmtNum(s.totalClubs) + ' 家' },
+          { label: '全服金币总量', val: fmtNum(s.totalGold || 0), meta: '已支付订单 ' + fmtNum(s.paidOrders) + ' 笔' },
+          { label: '全服元宝 (房卡)', val: fmtNum(s.totalDiamonds || 0), meta: '累计流水 ¥' + ((s.revenueCents || 0) / 100).toFixed(2) },
+          { label: '服务健康状态', val: fmtUptime(s.uptimeSec), meta: 'RSS 内存 ' + fmtNum(s.memoryRssMb) + ' MB' },
+        ];
+        $('statsGrid').innerHTML = cards.map(function (c) {
+          return '<div class="stat-card">' +
+            '<div class="stat-label">' + escHtml(c.label) + '</div>' +
+            '<div class="stat-val num">' + escHtml(c.val) + '</div>' +
+            '<div class="stat-meta">' + escHtml(c.meta) + '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      /* ---- Tab 1: Users ---- */
+      async function loadUsers() {
+        var qs = new URLSearchParams({
+          q: $('userSearchInput').value.trim(),
+          role: $('userRoleFilter').value,
+          status: $('userStatusFilter').value,
+          page: String(state.usersPage),
+          pageSize: String(state.usersPageSize),
+        });
+        var data = await api('GET', '/api/admin/users?' + qs.toString());
+        state.usersTotal = data.total;
+        state.usersItems = data.items || [];
+        renderUsersTable();
+      }
+
+      function renderUsersTable() {
+        var tbody = $('usersTbody');
+        if (!state.usersItems.length) {
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:28px; color:var(--text-muted);">暂无匹配的用户记录</td></tr>';
+        } else {
+          tbody.innerHTML = state.usersItems.map(function (u) {
+            var selfRow = isCurrentAdmin(u);
+            var roleBadge = u.role === 'admin'
+              ? '<span class="badge badge-gold">管理员</span>'
+              : '<span class="badge badge-muted">玩家</span>';
+            var selfBadge = selfRow
+              ? ' <span class="badge badge-jade">当前登录</span>'
+              : '';
+            var statusBadge = u.isBanned
+              ? '<span class="badge badge-crimson" title="' + escHtml(u.banReason || '') + '">封禁至 ' + escHtml(fmtTime(u.bannedUntil)) + '</span>'
+              : '<span class="badge badge-jade">正常</span>';
+            var rnBadge = u.realNameVerified
+              ? '<span class="badge badge-jade">已实名</span>'
+              : '<span class="badge badge-muted">未实名</span>';
+            var banActionHtml = selfRow
+              ? '<button type="button" class="btn btn-sm" disabled title="禁止封禁当前登录管理员账号">已受保护</button>'
+              : (u.isBanned
+                ? '<button type="button" class="btn btn-sm btn-jade" data-act="unban" data-uid="' + escHtml(u.id) + '">解封</button>'
+                : '<button type="button" class="btn btn-sm btn-crimson" data-act="ban" data-uid="' + escHtml(u.id) + '">封禁</button>');
+            return '<tr>' +
+              '<td>' +
+                '<div><strong>' + escHtml(u.nickname) + '</strong>' + selfBadge + '</div>' +
+                '<div class="cell-sub">' + escHtml(fmtAccountSummary(u)) + (u.phone ? (' · ' + escHtml(u.phone)) : '') + '</div>' +
+              '</td>' +
+              '<td>' + roleBadge + '<div class="cell-sub">' + escHtml(u.loginType) + '</div></td>' +
+              '<td class="num" style="color:var(--gold); font-weight:700;">' + escHtml(fmtNum(u.gold)) + '</td>' +
+              '<td class="num" style="color:#ffd885; font-weight:700;">' + escHtml(fmtNum(u.diamonds)) + '</td>' +
+              '<td class="num">' + escHtml(u.totalGames) + ' 场 / ' + escHtml(u.totalWins) + ' 胜<div class="cell-sub">总分 ' + escHtml(u.totalScore) + '</div></td>' +
+              '<td>' + rnBadge + ' ' + statusBadge + '</td>' +
+              '<td class="num" style="font-size:12px; color:var(--text-muted);">' + escHtml(fmtTime(u.createdAt)) + '</td>' +
+              '<td><div class="actions-cell">' +
+                '<button type="button" class="btn btn-sm btn-gold" data-act="resources" data-uid="' + escHtml(u.id) + '">调整资源</button>' +
+                '<button type="button" class="btn btn-sm" data-act="profile" data-uid="' + escHtml(u.id) + '">编辑资料</button>' +
+                '<button type="button" class="btn btn-sm" data-act="ledger" data-uid="' + escHtml(u.id) + '">账变流水</button>' +
+                banActionHtml +
+              '</div></td>' +
+            '</tr>';
+          }).join('');
+        }
+
+        var totalPages = Math.max(1, Math.ceil(state.usersTotal / state.usersPageSize));
+        $('usersPagerInfo').textContent = '共 ' + state.usersTotal + ' 位用户 · 第 ' + state.usersPage + ' / ' + totalPages + ' 页';
+        $('prevPageBtn').disabled = state.usersPage <= 1;
+        $('nextPageBtn').disabled = state.usersPage >= totalPages;
+      }
+
+      function findUserById(uid) {
+        return state.usersItems.find(function (u) { return u.id === uid; }) || null;
+      }
+
+      function openResourcesModal(user) {
+        var mode = 'delta';
+        openModal('调整用户资源 · ' + user.nickname,
+          '<div class="info-strip">' +
+            '<div>' + escHtml(fmtAccountSummary(user)) + '</div>' +
+            '<div style="margin-top:4px;">当前金币：<strong class="num" style="color:var(--gold);">' + escHtml(fmtNum(user.gold)) + '</strong> &nbsp;|&nbsp; 当前元宝：<strong class="num" style="color:#ffd885;">' + escHtml(fmtNum(user.diamonds)) + '</strong></div>' +
+          '</div>' +
+          '<div class="mode-switch">' +
+            '<button type="button" class="mode-opt active" data-mode="delta">增减模式 (+/-)</button>' +
+            '<button type="button" class="mode-opt" data-mode="set">直接设定 (=)</button>' +
+          '</div>' +
+          '<form id="resForm">' +
+            '<div class="field">' +
+              '<label id="resGoldLabel" for="resGoldInput">金币增减额（正数发放，负数扣除，留空不变）</label>' +
+              '<input id="resGoldInput" type="number" step="1" placeholder="例如：10000 或 -5000" />' +
+              '<div class="quick-row" id="goldQuickRow">' +
+                '<button type="button" class="btn btn-sm" data-add-gold="10000">+1万</button>' +
+                '<button type="button" class="btn btn-sm" data-add-gold="100000">+10万</button>' +
+                '<button type="button" class="btn btn-sm" data-add-gold="1000000">+100万</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label id="resDiaLabel" for="resDiaInput">元宝 (房卡) 增减额（正数发放，负数扣除，留空不变）</label>' +
+              '<input id="resDiaInput" type="number" step="1" placeholder="例如：100 或 -10" />' +
+              '<div class="quick-row" id="diaQuickRow">' +
+                '<button type="button" class="btn btn-sm" data-add-dia="10">+10</button>' +
+                '<button type="button" class="btn btn-sm" data-add-dia="100">+100</button>' +
+                '<button type="button" class="btn btn-sm" data-add-dia="1000">+1000</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="resReasonInput">操作原因（记入账变与审计日志）</label>' +
+              '<input id="resReasonInput" type="text" maxlength="120" value="后台运营调整" required />' +
+            '</div>' +
+            '<div class="modal-foot">' +
+              '<button type="button" class="btn" id="resCancelBtn">取消</button>' +
+              '<button type="submit" class="btn btn-gold">确认提交</button>' +
+            '</div>' +
+          '</form>'
+        );
+
+        var body = $('modalBody');
+        body.querySelectorAll('.mode-opt').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            mode = btn.getAttribute('data-mode');
+            body.querySelectorAll('.mode-opt').forEach(function (b) { b.classList.toggle('active', b === btn); });
+            if (mode === 'delta') {
+              $('resGoldLabel').textContent = '金币增减额（正数发放，负数扣除，留空不变）';
+              $('resDiaLabel').textContent = '元宝 (房卡) 增减额（正数发放，负数扣除，留空不变）';
+              $('resGoldInput').value = '';
+              $('resDiaInput').value = '';
+              $('resGoldInput').placeholder = '例如：10000 或 -5000';
+              $('resDiaInput').placeholder = '例如：100 或 -10';
+            } else {
+              $('resGoldLabel').textContent = '直接设定金币目标余额（>= 0，留空不变）';
+              $('resDiaLabel').textContent = '直接设定元宝目标余额（>= 0，留空不变）';
+              $('resGoldInput').value = String(user.gold);
+              $('resDiaInput').value = String(user.diamonds);
+              $('resGoldInput').placeholder = '输入目标金币数';
+              $('resDiaInput').placeholder = '输入目标元宝数';
+            }
+          });
+        });
+
+        body.querySelectorAll('[data-add-gold]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var add = Number(b.getAttribute('data-add-gold'));
+            var cur = Number($('resGoldInput').value || 0);
+            $('resGoldInput').value = String(cur + add);
+          });
+        });
+        body.querySelectorAll('[data-add-dia]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var add = Number(b.getAttribute('data-add-dia'));
+            var cur = Number($('resDiaInput').value || 0);
+            $('resDiaInput').value = String(cur + add);
+          });
+        });
+        $('resCancelBtn').addEventListener('click', closeModal);
+
+        $('resForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var gRaw = $('resGoldInput').value.trim();
+          var dRaw = $('resDiaInput').value.trim();
+          var payload = { mode: mode, reason: $('resReasonInput').value.trim() || '后台运营调整' };
+          if (gRaw !== '') {
+            var gv = Number(gRaw);
+            if (!Number.isSafeInteger(gv)) return showToast('金币数必须为整数', true);
+            if (mode === 'delta') payload.goldDelta = gv;
+            else payload.gold = gv;
+          }
+          if (dRaw !== '') {
+            var dv = Number(dRaw);
+            if (!Number.isSafeInteger(dv)) return showToast('元宝数必须为整数', true);
+            if (mode === 'delta') payload.diamondsDelta = dv;
+            else payload.diamonds = dv;
+          }
+          if (gRaw === '' && dRaw === '') {
+            return showToast('请至少填写一项金币或元宝变动', true);
+          }
+          try {
+            await api('PATCH', '/api/admin/users/' + encodeURIComponent(user.id) + '/resources', payload);
+            closeModal();
+            showToast('资源调整成功');
+            await Promise.all([loadStats(), loadUsers()]);
+          } catch (err) {
+            showToast(err.message || '调整失败', true);
+          }
+        });
+      }
+
+      function openProfileModal(user) {
+        var selfRow = isCurrentAdmin(user);
+        openModal('编辑用户资料 · ' + user.nickname,
+          '<div class="info-strip">' + escHtml(fmtAccountSummary(user)) + (selfRow ? ' &nbsp;<span class="badge badge-jade">当前登录</span>' : '') + '</div>' +
+          '<form id="profForm">' +
+            '<div class="field">' +
+              '<label for="profNick">昵称 (1-20 字)</label>' +
+              '<input id="profNick" type="text" maxlength="20" value="' + escHtml(user.nickname) + '" required />' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="profRole">账号角色' + (selfRow ? '（当前登录管理员不可自我降权）' : '') + '</label>' +
+              '<select id="profRole"' + (selfRow ? ' disabled' : '') + '>' +
+                '<option value="player"' + (user.role === 'player' ? ' selected' : '') + '>普通玩家 (player)</option>' +
+                '<option value="admin"' + (user.role === 'admin' ? ' selected' : '') + '>管理员 (admin)</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label class="check-row"><input id="profRealName" type="checkbox"' + (user.realNameVerified ? ' checked' : '') + ' /> 已通过防沉迷实名认证</label>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="profPwd">重置登录密码（可选，留空则不修改，6-64位）</label>' +
+              '<input id="profPwd" type="password" minlength="6" maxlength="64" placeholder="如需重置密码请输入新密码" autocomplete="new-password" />' +
+            '</div>' +
+            '<div class="modal-foot">' +
+              '<button type="button" class="btn" id="profCancelBtn">取消</button>' +
+              '<button type="submit" class="btn btn-gold">保存资料</button>' +
+            '</div>' +
+          '</form>'
+        );
+
+        $('profCancelBtn').addEventListener('click', closeModal);
+        $('profForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var payload = {
+            nickname: $('profNick').value.trim(),
+            role: selfRow ? 'admin' : $('profRole').value,
+            realNameVerified: $('profRealName').checked,
+          };
+          var pwd = $('profPwd').value;
+          if (pwd) payload.newPassword = pwd;
+          try {
+            await api('PATCH', '/api/admin/users/' + encodeURIComponent(user.id) + '/profile', payload);
+            closeModal();
+            showToast('用户资料已更新');
+            await loadUsers();
+          } catch (err) {
+            showToast(err.message || '保存失败', true);
+          }
+        });
+      }
+
+      async function openLedgerModal(user) {
+        openModal('账变流水 · ' + user.nickname, '<p style="color:var(--text-muted); text-align:center;">加载中...</p>', true);
+        try {
+          var entries = await api('GET', '/api/admin/users/' + encodeURIComponent(user.id) + '/ledger?limit=30');
+          if (!entries.length) {
+            $('modalBody').innerHTML = '<p style="color:var(--text-muted); text-align:center; padding:20px 0;">暂无账变流水记录</p>';
+            return;
+          }
+          $('modalBody').innerHTML =
+            '<div class="table-wrap"><table style="min-width:560px;">' +
+              '<thead><tr><th>时间</th><th>币种</th><th>变动</th><th>变后余额</th><th>原因</th></tr></thead>' +
+              '<tbody>' + entries.map(function (it) {
+                var isGold = it.currency === 'GOLD';
+                var curBadge = isGold
+                  ? '<span class="badge badge-gold">金币</span>'
+                  : '<span class="badge badge-amber">元宝</span>';
+                var sign = it.delta >= 0 ? '+' : '';
+                var color = it.delta >= 0 ? '#7af0a8' : '#ff9c92';
+                return '<tr>' +
+                  '<td class="num" style="font-size:12px; color:var(--text-muted);">' + escHtml(fmtTime(it.createdAt)) + '</td>' +
+                  '<td>' + curBadge + '</td>' +
+                  '<td class="num" style="font-weight:700; color:' + color + ';">' + escHtml(sign + fmtNum(it.delta)) + '</td>' +
+                  '<td class="num">' + escHtml(fmtNum(it.balanceAfter)) + '</td>' +
+                  '<td>' + escHtml(it.reason) + '</td>' +
+                '</tr>';
+              }).join('') + '</tbody>' +
+            '</table></div>';
+        } catch (err) {
+          $('modalBody').innerHTML = '<div class="err-box">' + escHtml(err.message || '加载失败') + '</div>';
+        }
+      }
+
+      function openBanModal(user) {
+        openModal('封禁账号 · ' + user.nickname,
+          '<div class="info-strip">封禁后将立即强制断开该用户 WS 连接并吊销刷新令牌。</div>' +
+          '<form id="banForm">' +
+            '<div class="field">' +
+              '<label for="banDuration">封禁时长</label>' +
+              '<select id="banDuration">' +
+                '<option value="60">1 小时</option>' +
+                '<option value="1440" selected>24 小时</option>' +
+                '<option value="10080">7 天</option>' +
+                '<option value="5256000">永久（10年）</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="banReason">封禁原因</label>' +
+              '<input id="banReason" type="text" maxlength="200" value="违反平台公平竞技规则" required />' +
+            '</div>' +
+            '<div class="modal-foot">' +
+              '<button type="button" class="btn" id="banCancelBtn">取消</button>' +
+              '<button type="submit" class="btn btn-crimson">确认封禁并踢下线</button>' +
+            '</div>' +
+          '</form>'
+        );
+        $('banCancelBtn').addEventListener('click', closeModal);
+        $('banForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          try {
+            await api('POST', '/api/admin/users/' + encodeURIComponent(user.id) + '/ban', {
+              durationMinutes: Number($('banDuration').value),
+              reason: $('banReason').value.trim(),
+            });
+            closeModal();
+            showToast('已封禁该账号');
+            await Promise.all([loadStats(), loadUsers()]);
+          } catch (err) {
+            showToast(err.message || '封禁失败', true);
+          }
+        });
+      }
+
+      $('usersTbody').addEventListener('click', async function (e) {
+        var btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-act');
+        var uid = btn.getAttribute('data-uid');
+        var user = findUserById(uid);
+        if (!user) return;
+        if (act === 'resources') openResourcesModal(user);
+        else if (act === 'profile') openProfileModal(user);
+        else if (act === 'ledger') openLedgerModal(user);
+        else if (act === 'ban') openBanModal(user);
+        else if (act === 'unban') {
+          try {
+            await api('POST', '/api/admin/users/' + encodeURIComponent(uid) + '/unban', {});
+            showToast('已解封 ' + user.nickname);
+            await Promise.all([loadStats(), loadUsers()]);
+          } catch (err) {
+            showToast(err.message || '解封失败', true);
+          }
+        }
+      });
+
+      /* ---- Tab 2: Announcements ---- */
+      async function loadAnnouncements() {
+        var list = await api('GET', '/api/admin/announcements');
+        var tbody = $('annTbody');
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">暂无公告</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map(function (a) {
+          var lvlBadge = a.level === 'warning'
+            ? '<span class="badge badge-crimson">警告</span>'
+            : a.level === 'highlight'
+              ? '<span class="badge badge-gold">高亮</span>'
+              : '<span class="badge badge-muted">普通</span>';
+          var stBadge = a.active
+            ? '<span class="badge badge-jade">生效中</span>'
+            : '<span class="badge badge-muted">已下架</span>';
+          return '<tr>' +
+            '<td><strong>' + escHtml(a.title) + '</strong><div class="cell-sub">' + escHtml(a.content) + '</div></td>' +
+            '<td>' + lvlBadge + '</td>' +
+            '<td>' + stBadge + '</td>' +
+            '<td>' + escHtml(a.createdBy) + '</td>' +
+            '<td class="num" style="font-size:12px; color:var(--text-muted);">' + escHtml(fmtTime(a.createdAt)) + '</td>' +
+            '<td>' + (a.active
+              ? '<button type="button" class="btn btn-sm btn-crimson" data-del-ann="' + escHtml(a.id) + '">下架</button>'
+              : '<span style="color:var(--text-muted); font-size:12px;">-</span>') +
+            '</td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      $('annForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        try {
+          await api('POST', '/api/admin/announcements', {
+            title: $('annTitle').value.trim(),
+            content: $('annContent').value.trim(),
+            level: $('annLevel').value,
+            durationHours: Number($('annDuration').value || 168),
+          });
+          $('annTitle').value = '';
+          $('annContent').value = '';
+          showToast('公告已发布并推送全服');
+          await loadAnnouncements();
+        } catch (err) {
+          showToast(err.message || '发布失败', true);
+        }
+      });
+
+      $('annTbody').addEventListener('click', async function (e) {
+        var btn = e.target.closest('button[data-del-ann]');
+        if (!btn) return;
+        var id = btn.getAttribute('data-del-ann');
+        try {
+          await api('DELETE', '/api/admin/announcements/' + encodeURIComponent(id));
+          showToast('公告已下架');
+          await loadAnnouncements();
+        } catch (err) {
+          showToast(err.message || '下架失败', true);
+        }
+      });
+
+      /* ---- Tab 3: Audit Logs ---- */
+      async function loadAuditLogs() {
+        var logs = await api('GET', '/api/admin/audit-logs?limit=100');
+        var tbody = $('auditTbody');
+        if (!logs.length) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted);">暂无审计记录</td></tr>';
+          return;
+        }
+        tbody.innerHTML = logs.map(function (l) {
+          return '<tr>' +
+            '<td class="num" style="font-size:12px; color:var(--text-muted); white-space:nowrap;">' + escHtml(fmtTime(l.createdAt)) + '</td>' +
+            '<td>' + escHtml(l.actorId) + '</td>' +
+            '<td><span class="badge badge-gold">' + escHtml(l.action) + '</span></td>' +
+            '<td style="font-size:12px;">' + escHtml(l.targetId || '-') + '</td>' +
+            '<td style="font-size:12px; color:var(--text-muted); word-break:break-all;">' + escHtml(l.detail ? JSON.stringify(l.detail) : '-') + '</td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      /* ---- Tab Switching & Controls ---- */
+      function switchTab(tab) {
+        state.activeTab = tab;
+        document.querySelectorAll('.tab-btn').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+        ['users', 'announcements', 'audit'].forEach(function (t) {
+          $('tab-' + t).classList.toggle('hidden', t !== tab);
+        });
+        refreshActiveTab();
+      }
+
+      async function refreshActiveTab() {
+        try {
+          if (state.activeTab === 'users') await loadUsers();
+          else if (state.activeTab === 'announcements') await loadAnnouncements();
+          else if (state.activeTab === 'audit') await loadAuditLogs();
+        } catch (err) {
+          showToast(err.message || '加载数据失败', true);
+        }
+      }
+
+      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchTab(btn.getAttribute('data-tab'));
+        });
+      });
+
+      $('userSearchBtn').addEventListener('click', function () {
+        state.usersPage = 1;
+        loadUsers().catch(function (e) { showToast(e.message, true); });
+      });
+      $('userSearchInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          state.usersPage = 1;
+          loadUsers().catch(function (err) { showToast(err.message, true); });
+        }
+      });
+      $('userRoleFilter').addEventListener('change', function () {
+        state.usersPage = 1;
+        loadUsers().catch(function (e) { showToast(e.message, true); });
+      });
+      $('userStatusFilter').addEventListener('change', function () {
+        state.usersPage = 1;
+        loadUsers().catch(function (e) { showToast(e.message, true); });
+      });
+      $('prevPageBtn').addEventListener('click', function () {
+        if (state.usersPage > 1) {
+          state.usersPage -= 1;
+          loadUsers().catch(function (e) { showToast(e.message, true); });
+        }
+      });
+      $('nextPageBtn').addEventListener('click', function () {
+        state.usersPage += 1;
+        loadUsers().catch(function (e) { showToast(e.message, true); });
+      });
+      $('refreshAuditBtn').addEventListener('click', function () {
+        loadAuditLogs().catch(function (e) { showToast(e.message, true); });
+      });
+      $('refreshAllBtn').addEventListener('click', async function () {
+        try {
+          await Promise.all([loadStats(), refreshActiveTab()]);
+          showToast('数据已刷新');
+        } catch (err) {
+          showToast(err.message || '刷新失败', true);
+        }
+      });
+      $('logoutBtn').addEventListener('click', function () {
+        logoutToLogin();
+        $('loginErr').classList.add('hidden');
+      });
+
+      /* ---- Login & Boot ---- */
+      async function enterDashboard(admin) {
+        state.admin = admin;
+        $('adminBadge').textContent = '管理员：' + (admin.nickname || admin.username) + ' (' + admin.username + ')';
+        $('loginView').classList.add('hidden');
+        $('appView').classList.remove('hidden');
+        await Promise.all([loadStats(), loadUsers()]);
+      }
+
+      $('loginForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var errEl = $('loginErr');
+        errEl.classList.add('hidden');
+        var btn = $('loginSubmit');
+        btn.disabled = true;
+        try {
+          var data = await api('POST', '/api/admin/login', {
+            username: $('loginUsername').value.trim(),
+            password: $('loginPassword').value,
+          });
+          state.token = data.accessToken;
+          sessionStorage.setItem(TOKEN_KEY, data.accessToken);
+          $('loginPassword').value = '';
+          await enterDashboard(data.admin);
+        } catch (err) {
+          errEl.textContent = err.message || '账号或密码错误';
+          errEl.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      (async function boot() {
+        if (!state.token) return;
+        try {
+          var me = await api('GET', '/api/admin/me');
+          await enterDashboard(me);
+        } catch (_) {
+          logoutToLogin();
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>

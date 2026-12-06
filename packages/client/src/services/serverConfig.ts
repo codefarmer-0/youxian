@@ -1,4 +1,6 @@
-// Configurable Online Server Base URL (supports Browser same-origin + Capacitor APK custom server)
+// Configurable Online Server Base URL (supports Browser same-origin + Capacitor APK default official server)
+
+export const DEFAULT_APK_SERVER_URL = 'https://youxianserver.petsanything.com';
 
 const SERVER_URL_KEY = 'yxph_server_url_v1';
 
@@ -16,7 +18,10 @@ export function normalizeServerUrl(raw: string): string {
   if (!trimmed) return '';
   let withScheme = trimmed;
   if (!/^https?:\/\//i.test(withScheme)) {
-    withScheme = `http://${withScheme}`;
+    const isLocalOrIp =
+      /^(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(withScheme) ||
+      /^\d{1,3}(?:\.\d{1,3}){3}([:/]|$)/.test(withScheme);
+    withScheme = `${isLocalOrIp ? 'http' : 'https'}://${withScheme}`;
   }
   return withScheme.replace(/\/+$/, '');
 }
@@ -50,12 +55,14 @@ export function subscribeServerConfig(fn: (url: string) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Resolved HTTP API base URL ("" means same-origin in normal browser) */
+/** Resolved HTTP API base URL ("" means same-origin in normal browser; APK defaults to official domain) */
 export function getApiBaseUrl(): string {
   const custom = getCustomServerUrl();
   if (custom) return custom;
   const envBase = (import.meta.env?.VITE_API_BASE as string | undefined) || '';
-  return envBase.replace(/\/+$/, '');
+  if (envBase.trim()) return envBase.trim().replace(/\/+$/, '');
+  if (isNativeCapacitorApp()) return DEFAULT_APK_SERVER_URL;
+  return '';
 }
 
 /** Resolved WebSocket URL */
@@ -65,8 +72,13 @@ export function getWsUrl(): string {
     const wsBase = custom.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
     return `${wsBase}/ws`;
   }
-  const envWs = import.meta.env?.VITE_WS_URL as string | undefined;
+  const envWs = (import.meta.env?.VITE_WS_URL as string | undefined)?.trim();
   if (envWs) return envWs;
+  const apiBase = getApiBaseUrl();
+  if (apiBase) {
+    const wsBase = apiBase.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    return `${wsBase}/ws`;
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
 }
@@ -75,10 +87,8 @@ export function getWsUrl(): string {
 export async function testServerConnection(
   candidateRaw?: string,
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
-  const base =
-    candidateRaw !== undefined
-      ? normalizeServerUrl(candidateRaw)
-      : getApiBaseUrl();
+  const normalizedCandidate = candidateRaw !== undefined ? normalizeServerUrl(candidateRaw) : '';
+  const base = normalizedCandidate || getApiBaseUrl();
   const url = `${base}/health`;
   const start = performance.now();
   const ctrl = new AbortController();

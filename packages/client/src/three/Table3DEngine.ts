@@ -16,7 +16,7 @@ import {
   TILE_THICKNESS,
   TILE_WIDTH,
 } from './tileGeometry';
-import { TileTextureCache } from './tileTextures';
+import { getTileAtlasUvOffset, TileTextureCache } from './tileTextures';
 import {
   normalizeHighlightKind,
   normalizeQualityTier,
@@ -385,7 +385,7 @@ interface SpotlightAnim {
 }
 
 interface DiscardSettleAnim {
-  mesh: THREE.Mesh;
+  instanceIndex: number;
   startPos: THREE.Vector3;
   endPos: THREE.Vector3;
   startRotX: number;
@@ -421,13 +421,22 @@ interface GoldCoinParticle {
 }
 
 interface TileHighlightEntry {
-  mesh: THREE.Mesh;
+  instanceIndex: number;
+  x: number;
   baseY: number;
+  z: number;
+  rotY: number;
+  sx: number;
+  sy: number;
+  sz: number;
 }
 
 interface MeldSlamAnim {
-  mesh: THREE.Mesh;
+  instanceIndex: number;
+  x: number;
   baseY: number;
+  z: number;
+  rotY: number;
   baseScaleX: number;
   baseScaleY: number;
   baseScaleZ: number;
@@ -445,6 +454,7 @@ interface TopDeckHoverInfo {
 
 const MAX_SHADOW_BACK_TILES = 96;
 const MAX_DECK_BODY_TILES = 28;
+const MAX_FLAT_FACE_INSTANCES = 144;
 const MAX_MELD_TRAYS = 24;
 const MAX_CONTACT_SHADOWS = 144;
 const MAX_GOLD_COINS = 36;
@@ -488,6 +498,7 @@ export class Table3DEngine {
   private fullTileGeometry!: THREE.BufferGeometry;
   private backOnlyGeometry!: THREE.BufferGeometry;
   private flatFaceGeometry!: THREE.BufferGeometry;
+  private instancedFlatFaceGeometry!: THREE.BufferGeometry;
 
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -506,11 +517,22 @@ export class Table3DEngine {
   private latestDiscardFrameMat!: THREE.MeshBasicMaterial;
   private latestDiscardPin!: THREE.Mesh;
   private latestDiscardPinMat!: THREE.MeshStandardMaterial;
-  private latestDiscardAnchor: { x: number; y: number; z: number; mesh: THREE.Mesh } | null = null;
+  private latestDiscardAnchor: {
+    instanceIndex: number;
+    x: number;
+    y: number;
+    z: number;
+    sy: number;
+    curX: number;
+    curY: number;
+    curZ: number;
+  } | null = null;
 
-  // Batched InstancedMesh layers
+  // Batched InstancedMesh layers (ALL face-up melds + 4-seat discards in 1 InstancedMesh = 2 DC total!)
   private backShadowInstanced!: THREE.InstancedMesh;
   private deckBodyInstanced!: THREE.InstancedMesh;
+  private flatFaceInstanced!: THREE.InstancedMesh;
+  private flatFaceAtlasAttr!: THREE.InstancedBufferAttribute;
   private meldTrayInstanced!: THREE.InstancedMesh;
   private contactShadowInstanced!: THREE.InstancedMesh;
   private goldCoinsInstanced!: THREE.InstancedMesh;
@@ -521,18 +543,8 @@ export class Table3DEngine {
   private readonly tempVec2 = new THREE.Vector2();
   private readonly tempVec3 = new THREE.Vector3();
 
-  // Dynamic face-up tile pools
-  private readonly meldGroup = new THREE.Group();
-  private readonly discardGroup = new THREE.Group();
+  // Dynamic FX & spotlight hero
   private readonly fxGroup = new THREE.Group();
-
-  private readonly meldPool: THREE.Mesh[] = [];
-  private readonly discardPools: [THREE.Mesh[], THREE.Mesh[], THREE.Mesh[], THREE.Mesh[]] = [
-    [],
-    [],
-    [],
-    [],
-  ];
   private spotlightMesh!: THREE.Mesh;
 
   // VFX pools
@@ -711,10 +723,18 @@ export class Table3DEngine {
     this.fullTileGeometry = createZipaiTileGeometry();
     this.backOnlyGeometry = createBackOnlyTileGeometry();
     this.flatFaceGeometry = createFlatFaceTileGeometry();
+    this.instancedFlatFaceGeometry = createFlatFaceTileGeometry();
+    this.flatFaceAtlasAttr = new THREE.InstancedBufferAttribute(
+      new Float32Array(MAX_FLAT_FACE_INSTANCES * 3),
+      3,
+    );
+    this.flatFaceAtlasAttr.setUsage(THREE.DynamicDrawUsage);
+    this.instancedFlatFaceGeometry.setAttribute('aTileAtlas', this.flatFaceAtlasAttr);
     this.ownedGeometries.push(
       this.fullTileGeometry,
       this.backOnlyGeometry,
       this.flatFaceGeometry,
+      this.instancedFlatFaceGeometry,
     );
 
     this.buildLights();
@@ -736,8 +756,6 @@ export class Table3DEngine {
     });
     this.scene.add(this.propsFx.group);
 
-    this.scene.add(this.meldGroup);
-    this.scene.add(this.discardGroup);
     this.scene.add(this.fxGroup);
 
     // Double-sided spotlight hero tile (supports true 180deg flip reveal!)
@@ -939,6 +957,19 @@ export class Table3DEngine {
     this.deckBodyInstanced.frustumCulled = false;
     this.scene.add(this.deckBodyInstanced);
 
+    // Batched InstancedMesh for ALL face-up 4-seat melds & 4-seat discard rivers (strictly 2 DrawCalls total!)
+    const instancedFaceMats = this.textures.getInstancedFlatFaceMaterials(this.tileBack);
+    this.flatFaceInstanced = new THREE.InstancedMesh(
+      this.instancedFlatFaceGeometry,
+      instancedFaceMats,
+      MAX_FLAT_FACE_INSTANCES,
+    );
+    this.flatFaceInstanced.castShadow = false;
+    this.flatFaceInstanced.receiveShadow = true;
+    this.flatFaceInstanced.count = 0;
+    this.flatFaceInstanced.frustumCulled = false;
+    this.scene.add(this.flatFaceInstanced);
+
     // Carved Rosewood & Antique-Bronze Double-Gold Meld Trays ("紫檀嵌古铜双金框托盘", +0 DC!)
     const activeEnv = this.effectiveQuality === 'low' ? null : this.envHandle?.texture ?? null;
     const trayGeom = new THREE.BoxGeometry(1, 0.014, 1);
@@ -1127,27 +1158,6 @@ export class Table3DEngine {
     }
   }
 
-  private createFlatFaceTileMesh(): THREE.Mesh {
-    const mesh = new THREE.Mesh(
-      this.flatFaceGeometry,
-      this.textures.getFlatFaceMaterials(1, false, false),
-    );
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    mesh.rotation.order = 'YXZ';
-    return mesh;
-  }
-
-  private getOrGrowPool(pool: THREE.Mesh[], group: THREE.Group, index: number): THREE.Mesh {
-    while (pool.length <= index) {
-      const m = this.createFlatFaceTileMesh();
-      m.visible = false;
-      group.add(m);
-      pool.push(m);
-    }
-    return pool[index];
-  }
-
   private computeCameraTargets(
     preset: CameraPreset3D,
     zoomMultiplier: number,
@@ -1175,10 +1185,10 @@ export class Table3DEngine {
   }
 
   private getSeatMeldCenter(relSeat: number): THREE.Vector3 {
-    if (relSeat === 0) return new THREE.Vector3(-3.55, 0.02, 2.08);
-    if (relSeat === 1) return new THREE.Vector3(4.64, 0.02, -0.62);
+    if (relSeat === 0) return new THREE.Vector3(-3.35, 0.02, 1.54);
+    if (relSeat === 1) return new THREE.Vector3(4.64, 0.02, -1.08);
     if (relSeat === 2) return new THREE.Vector3(0, 0.02, -2.62);
-    return new THREE.Vector3(-4.64, 0.02, -0.62);
+    return new THREE.Vector3(-4.64, 0.02, -1.08);
   }
 
   private getActiveDeckTopPos(deckCount: number): THREE.Vector3 {
@@ -1325,6 +1335,7 @@ export class Table3DEngine {
     const backMats = this.textures.getBackOnlyMaterials(this.tileBack);
     this.backShadowInstanced.material = backMats;
     this.deckBodyInstanced.material = backMats;
+    this.flatFaceInstanced.material = this.textures.getInstancedFlatFaceMaterials(this.tileBack);
 
     // Update shadow map quality / toggle for Low tier
     if (next === 'low') {
@@ -1410,6 +1421,9 @@ export class Table3DEngine {
       const backMats = this.textures.getBackOnlyMaterials(resolved);
       if (this.backShadowInstanced) this.backShadowInstanced.material = backMats;
       if (this.deckBodyInstanced) this.deckBodyInstanced.material = backMats;
+      if (this.flatFaceInstanced) {
+        this.flatFaceInstanced.material = this.textures.getInstancedFlatFaceMaterials(resolved);
+      }
     }
     this.handController?.setTileBack(resolved);
     if (this.lastState) {
@@ -1466,12 +1480,8 @@ export class Table3DEngine {
         s.active = false;
         s.mesh.visible = false;
       }
-      for (const slam of this.meldSlamAnims) {
-        slam.mesh.position.y = slam.baseY;
-        slam.mesh.rotation.x = 0;
-        slam.mesh.scale.set(slam.baseScaleX, slam.baseScaleY, slam.baseScaleZ);
-      }
       this.meldSlamAnims = [];
+      this.discardSettleAnims = [];
     }
     if (this.lastState) {
       this.syncState(this.lastState);
@@ -1701,11 +1711,10 @@ export class Table3DEngine {
       this.dragOverDiscardZone = false;
       this.backShadowInstanced.count = 0;
       this.deckBodyInstanced.count = 0;
+      this.flatFaceInstanced.count = 0;
       this.meldTrayInstanced.count = 0;
       this.contactShadowInstanced.count = 0;
       this.deckBaseRing.visible = false;
-      this.hidePool(this.meldPool);
-      for (const pool of this.discardPools) this.hidePool(pool);
       this.latestDiscardFrame.visible = false;
       this.latestDiscardPin.visible = false;
       this.latestDiscardAnchor = null;
@@ -1717,9 +1726,41 @@ export class Table3DEngine {
       return;
     }
 
+    // Reset per-sync instanced animation handles before rebuilding fresh instance indices
+    this.discardSettleAnims = [];
+    this.meldSlamAnims = [];
+
     let backShadowCount = 0;
     let deckBodyCount = 0;
+    let flatFaceCount = 0;
     let contactShadowCount = 0;
+
+    const pushFlatFaceInstance = (
+      value: number,
+      isBig: boolean,
+      matched: boolean,
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      ry: number,
+      rz: number,
+      sx: number,
+      sy: number,
+      sz: number,
+    ): number => {
+      if (flatFaceCount >= MAX_FLAT_FACE_INSTANCES) return -1;
+      const idx = flatFaceCount++;
+      this.dummyObj.position.set(x, y, z);
+      this.dummyObj.rotation.order = 'YXZ';
+      this.dummyObj.rotation.set(rx, ry, rz);
+      this.dummyObj.scale.set(sx, sy, sz);
+      this.dummyObj.updateMatrix();
+      this.flatFaceInstanced.setMatrixAt(idx, this.dummyObj.matrix);
+      const uv = getTileAtlasUvOffset(value, isBig);
+      this.flatFaceAtlasAttr.setXYZ(idx, uv.u, uv.v, matched ? 1.0 : 0.0);
+      return idx;
+    };
 
     const pushBackShadowInstance = (
       x: number,
@@ -1885,13 +1926,14 @@ export class Table3DEngine {
     placeStandingRow(seatByRel[3]?.handCount ?? 0, 3);
     placeStandingRow(seatByRel[1]?.handCount ?? 0, 1);
 
-    // 3. Sync 4-Seat 3D Melds (strict per-tile reveal + carved bronze trays + staggered 3D slam!)
+    // 3. Sync 4-Seat 3D Melds (InstancedMesh batched, strict per-tile reveal + carved trays + staggered slam!)
     const isRevealPhase = state.phase === 'round_end' || state.phase === 'match_end';
     const faceUpMeldCount = this.syncMelds(
       seatByRel,
       isRevealPhase,
       newlyMeldedRels,
       pushBackShadowInstance,
+      pushFlatFaceInstance,
       pushContactShadow,
     );
 
@@ -1901,8 +1943,17 @@ export class Table3DEngine {
     this.deckBodyInstanced.count = deckBodyCount;
     this.deckBodyInstanced.instanceMatrix.needsUpdate = true;
 
-    // 4. Sync 4-Seat 3D Discard Rivers
-    const discardCount = this.syncDiscards(seatByRel, newlyDiscardedRel, pushContactShadow);
+    // 4. Sync 4-Seat 3D Discard Rivers (batched into the same flatFaceInstanced!)
+    const discardCount = this.syncDiscards(
+      seatByRel,
+      newlyDiscardedRel,
+      pushFlatFaceInstance,
+      pushContactShadow,
+    );
+
+    this.flatFaceInstanced.count = flatFaceCount;
+    this.flatFaceInstanced.instanceMatrix.needsUpdate = true;
+    this.flatFaceAtlasAttr.needsUpdate = true;
 
     this.contactShadowInstanced.count = contactShadowCount;
     this.contactShadowInstanced.instanceMatrix.needsUpdate = true;
@@ -1913,11 +1964,6 @@ export class Table3DEngine {
     this.activeTileMeshCount =
       backShadowCount + deckBodyCount + faceUpMeldCount + discardCount + (spotlightVisible ? 1 : 0);
     this.publishDebug();
-  }
-
-  private hidePool(pool: THREE.Mesh[]): number {
-    for (const m of pool) m.visible = false;
-    return 0;
   }
 
   private hideSpotlight(): boolean {
@@ -1954,6 +2000,20 @@ export class Table3DEngine {
       sy: number,
       sz: number,
     ) => number,
+    pushFlatFace: (
+      value: number,
+      isBig: boolean,
+      matched: boolean,
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      ry: number,
+      rz: number,
+      sx: number,
+      sy: number,
+      sz: number,
+    ) => number,
     pushContactShadow: (x: number, z: number, rotY: number, sx: number, sz: number) => void,
   ): number {
     let usedFaceTiles = 0;
@@ -1966,14 +2026,20 @@ export class Table3DEngine {
       const isOpponent = rel !== 0;
 
       const totalTiles = melds.reduce((acc, m) => acc + m.tiles.length, 0);
-      const maxSpan = rel === 0 ? 4.25 : rel === 2 ? 6.0 : 4.45;
-      const baseScale = rel === 0 ? 0.92 : rel === 2 ? 0.82 : 0.90;
+      // Self (rel=0) anchored cleanly inward-forward at startX=-5.10, z=1.54 (groupGap=0.22):
+      // 1) +0.43..0.47 clear of West standing wall (-5.61) even at 14 cards;
+      // 2) 100% below/right of Left HUD avatar across 667x375 / 844x390 / 932x430 / 1280x800;
+      // 3) 100% clear of 3-tile & 4-tile Kan columns (tighter 3.02 span for 1-2 melds, 3.74 for 3-4 melds);
+      // 4) +0.20 clear of Self discard river (-1.12) & +0.31 clear of West melds (+0.81).
+      const maxSpan =
+        rel === 0 ? (melds.length <= 2 ? 3.02 : 3.74) : rel === 2 ? 6.0 : 3.60;
+      const baseScale = rel === 0 ? 0.80 : rel === 2 ? 0.82 : 0.88;
       const widthBoost = 1.04;
-      const groupGapUnit = 0.16;
+      const groupGapUnit = rel === 0 ? 0.22 : 0.16;
       const rawSpan =
         totalTiles * (TILE_WIDTH * baseScale * widthBoost * 1.02) +
         Math.max(0, melds.length - 1) * groupGapUnit;
-      const shrink = rawSpan > maxSpan ? Math.max(0.46, maxSpan / rawSpan) : 1.0;
+      const shrink = rawSpan > maxSpan ? Math.max(0.44, maxSpan / rawSpan) : 1.0;
 
       const scale = baseScale * shrink;
       const sx = scale * widthBoost;
@@ -1984,16 +2050,17 @@ export class Table3DEngine {
       const tileH = TILE_THICKNESS * sy;
       const intraStep = tileW * 1.02;
       const groupGap = groupGapUnit * shrink;
+      const trayPad = rel === 0 ? 0.16 * shrink : 0.18;
 
       const finalSpan =
         totalTiles * intraStep + Math.max(0, melds.length - 1) * groupGap - (intraStep - tileW);
 
       let cursor =
         rel === 0
-          ? -5.58 + tileW / 2
+          ? -5.10 + tileW / 2
           : rel === 2
             ? -finalSpan / 2 + tileW / 2
-            : -0.62 - finalSpan / 2 + tileW / 2;
+            : -1.08 - finalSpan / 2 + tileW / 2;
 
       const rotY = rel === 0 || rel === 2 ? 0 : rel === 1 ? Math.PI / 2 : -Math.PI / 2;
       const animateNewest = newlyMeldedRels.has(rel);
@@ -2006,19 +2073,19 @@ export class Table3DEngine {
         const groupStart = cursor;
         const groupEnd = cursor + (count - 1) * intraStep;
         const groupCenter = (groupStart + groupEnd) / 2;
-        const groupWidth = (count - 1) * intraStep + tileW + 0.18;
+        const groupWidth = (count - 1) * intraStep + tileW + trayPad;
 
         if (usedTrays < MAX_MELD_TRAYS) {
           const trayIdx = usedTrays++;
           this.dummyObj.rotation.order = 'YXZ';
           if (isHorizontal) {
             this.dummyObj.rotation.set(0, 0, 0);
-            this.dummyObj.scale.set(groupWidth, 1, tileL + 0.18);
-            this.dummyObj.position.set(groupCenter, 0.006, rel === 0 ? 2.08 : -2.62);
+            this.dummyObj.scale.set(groupWidth, 1, tileL + trayPad);
+            this.dummyObj.position.set(groupCenter, 0.006, rel === 0 ? 1.54 : -2.62);
           } else {
             // Rotate 90deg so horizontal 256x128 rosewood-bronze tray texture maps cleanly along long axis!
             this.dummyObj.rotation.set(0, Math.PI / 2, 0);
-            this.dummyObj.scale.set(groupWidth, 1, tileL + 0.18);
+            this.dummyObj.scale.set(groupWidth, 1, tileL + trayPad);
             this.dummyObj.position.set(rel === 1 ? 4.64 : -4.64, 0.006, groupCenter);
           }
           this.dummyObj.updateMatrix();
@@ -2049,46 +2116,62 @@ export class Table3DEngine {
 
           const baseY = tileH * 0.5 + 0.013;
           const px = rel === 0 || rel === 2 ? cursor : rel === 3 ? -4.64 : 4.64;
-          const pz = rel === 0 ? 2.08 : rel === 2 ? -2.62 : cursor;
+          const pz = rel === 0 ? 1.54 : rel === 2 ? -2.62 : cursor;
 
           if (isFaceDown) {
             pushBackShadow(px, baseY, pz, 0, rotY, Math.PI, sx, sy, sz);
             pushContactShadow(px, pz, rotY, sx, sz);
           } else {
             const matched = this.isMatchHighlight(t);
-            const mesh = this.getOrGrowPool(this.meldPool, this.meldGroup, usedFaceTiles++);
-            mesh.material = this.textures.getFlatFaceMaterials(
+            const posY = matched ? baseY + 0.05 : baseY;
+            const startY = slamThisMeld ? posY + 0.54 : posY;
+            const startScaleMult = slamThisMeld ? 1.06 : 1.0;
+
+            const instIdx = pushFlatFace(
               t.value,
               t.isBig,
               matched,
-              false,
-              this.tileBack,
+              px,
+              startY,
+              pz,
+              0,
+              rotY,
+              0,
+              sx * startScaleMult,
+              sy * startScaleMult,
+              sz * startScaleMult,
             );
-            mesh.scale.set(sx, sy, sz);
-            mesh.rotation.set(0, rotY, 0);
+            if (instIdx >= 0) {
+              usedFaceTiles++;
+              pushContactShadow(px, pz, rotY, sx, sz);
 
-            const posY = matched ? baseY + 0.05 : baseY;
-            mesh.position.set(px, posY, pz);
-            mesh.visible = true;
+              if (slamThisMeld) {
+                this.meldSlamAnims.push({
+                  instanceIndex: instIdx,
+                  x: px,
+                  baseY: posY,
+                  z: pz,
+                  rotY,
+                  baseScaleX: sx,
+                  baseScaleY: sy,
+                  baseScaleZ: sz,
+                  elapsed: -ti * 0.028,
+                  duration: 0.26,
+                });
+              }
 
-            pushContactShadow(px, pz, rotY, sx, sz);
-
-            if (slamThisMeld) {
-              mesh.position.y = posY + 0.54;
-              mesh.scale.set(sx * 1.06, sy * 1.06, sz * 1.06);
-              this.meldSlamAnims.push({
-                mesh,
-                baseY: posY,
-                baseScaleX: sx,
-                baseScaleY: sy,
-                baseScaleZ: sz,
-                elapsed: -ti * 0.028,
-                duration: 0.26,
-              });
-            }
-
-            if (matched) {
-              this.highlightEntries.push({ mesh, baseY });
+              if (matched) {
+                this.highlightEntries.push({
+                  instanceIndex: instIdx,
+                  x: px,
+                  baseY,
+                  z: pz,
+                  rotY,
+                  sx,
+                  sy,
+                  sz,
+                });
+              }
             }
           }
 
@@ -2103,9 +2186,6 @@ export class Table3DEngine {
       if (seat) layoutSeatMelds(seat.melds, rel);
     }
 
-    for (let i = usedFaceTiles; i < this.meldPool.length; i++) {
-      this.meldPool[i].visible = false;
-    }
     this.meldTrayInstanced.count = usedTrays;
     this.meldTrayInstanced.instanceMatrix.needsUpdate = true;
     if (usedTrays > 0 && this.meldTrayInstanced.instanceColor) {
@@ -2117,6 +2197,20 @@ export class Table3DEngine {
   private syncDiscards(
     seatByRel: (SeatVM | null)[],
     newlyDiscardedRel: number | null,
+    pushFlatFace: (
+      value: number,
+      isBig: boolean,
+      matched: boolean,
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      ry: number,
+      rz: number,
+      sx: number,
+      sy: number,
+      sz: number,
+    ) => number,
     pushContactShadow: (x: number, z: number, rotY: number, sx: number, sz: number) => void,
   ): number {
     let totalUsed = 0;
@@ -2125,18 +2219,19 @@ export class Table3DEngine {
       tiles: TileVM[],
       rel: number,
     ): {
+      instanceIndex: number;
       x: number;
       y: number;
       floorY: number;
       z: number;
       rotY: number;
       sx: number;
+      sy: number;
       sz: number;
-      mesh: THREE.Mesh;
     } | null => {
-      const pool = this.discardPools[rel];
       const count = tiles ? tiles.length : 0;
-      const perRow = rel === 0 || rel === 2 ? 8 : 7;
+      // 6 per row on West/East keeps side discard columns cleanly north of Self's elevated meld row (z=1.22)!
+      const perRow = rel === 0 || rel === 2 ? 8 : 6;
       // Adaptive late-game compaction calibrated for compact 0.64x0.85 single-face tiles (zero overlap across 1..20 discards/seat!)
       const scale =
         rel === 2
@@ -2157,14 +2252,15 @@ export class Table3DEngine {
       const step = TILE_WIDTH * sx + ((rel === 1 || rel === 3) && count > 5 ? 0.018 : 0.030);
       const rotY = rel === 0 || rel === 2 ? 0 : rel === 1 ? Math.PI / 2 : -Math.PI / 2;
       let seatLatest: {
+        instanceIndex: number;
         x: number;
         y: number;
         floorY: number;
         z: number;
         rotY: number;
         sx: number;
+        sy: number;
         sz: number;
-        mesh: THREE.Mesh;
       } | null = null;
 
       for (let i = 0; i < count; i++) {
@@ -2173,25 +2269,13 @@ export class Table3DEngine {
         const col = i % perRow;
         const matched = this.isMatchHighlight(t);
 
-        const mesh = this.getOrGrowPool(pool, this.discardGroup, i);
-        totalUsed++;
-        mesh.material = this.textures.getFlatFaceMaterials(
-          t.value,
-          t.isBig,
-          matched,
-          false,
-          this.tileBack,
-        );
-        mesh.scale.set(sx, sy, sz);
-        mesh.rotation.set(0, rotY, 0);
-
         let x = 0;
         let z = 0;
         const extraY = row * (tileH + 0.010);
 
         if (rel === 0) {
-          // Self discards: Row 1+ shingles neatly forward-upward so tiles NEVER bury behind 3D hand!
-          x = -1.02 + col * step;
+          // Self discards: Row 1+ shingles neatly forward-upward, leaving +0.20 daylight right of 4-meld Self row!
+          x = -0.84 + col * step;
           z = 1.66 + Math.min(row, 2) * 0.28;
         } else if (rel === 2) {
           const rowCount = Math.min(perRow, count - row * perRow);
@@ -2199,13 +2283,13 @@ export class Table3DEngine {
           x = startX - col * step;
           z = -1.42 - Math.min(row, 2) * 0.22;
         } else if (rel === 3) {
-          // West discards: Row 1+ shingles neatly rightward, strictly clear of both West melds and 2-column 3D deck!
+          // West discards: Row 1+ shingles neatly rightward, strictly clear of West melds, Self melds (z=1.54), and 2-col deck!
           x = -3.48 + Math.min(row, 1) * 0.64 + Math.max(0, row - 1) * 0.42;
-          z = -1.94 + col * step;
+          z = -2.26 + col * step;
         } else {
-          // East discards: Row 1+ shingles neatly leftward, strictly clear of both East melds and spotlight hero tile!
+          // East discards: Row 1+ shingles neatly leftward, strictly clear of East melds and spotlight hero tile!
           x = 3.48 - Math.min(row, 1) * 0.64 - Math.max(0, row - 1) * 0.42;
-          z = 1.24 - col * step;
+          z = 0.72 - col * step;
         }
 
         const baseY = tileH * 0.5 + extraY;
@@ -2221,39 +2305,63 @@ export class Table3DEngine {
         const fz = z + jitterZ;
         const fRotY = rotY + jitterRotY;
 
-        mesh.position.set(fx, posY, fz);
-        mesh.rotation.set(0, fRotY, 0);
-        mesh.visible = true;
+        const isLastOfSeat = i === count - 1;
+        const willSettle =
+          isLastOfSeat &&
+          newlyDiscardedRel === rel &&
+          !this.reducedMotion &&
+          this.lastSpotlightInfo !== null;
+
+        const instIdx = pushFlatFace(
+          t.value,
+          t.isBig,
+          matched,
+          willSettle ? SPOTLIGHT_POS.x : fx,
+          willSettle ? SPOTLIGHT_POS.y : posY,
+          willSettle ? SPOTLIGHT_POS.z : fz,
+          willSettle ? SPOTLIGHT_TILT_X : 0,
+          willSettle ? 0 : fRotY,
+          0,
+          willSettle ? SPOTLIGHT_SCALE * 0.85 : sx,
+          willSettle ? SPOTLIGHT_SCALE * 0.85 : sy,
+          willSettle ? SPOTLIGHT_SCALE * 0.85 : sz,
+        );
+        if (instIdx < 0) continue;
+        totalUsed++;
 
         pushContactShadow(fx, fz, fRotY, sx, sz);
 
         if (matched) {
-          this.highlightEntries.push({ mesh, baseY });
+          this.highlightEntries.push({
+            instanceIndex: instIdx,
+            x: fx,
+            baseY,
+            z: fz,
+            rotY: fRotY,
+            sx,
+            sy,
+            sz,
+          });
         }
 
-        const isLastOfSeat = i === count - 1;
         if (isLastOfSeat && this.latestDiscardSeat === rel) {
           seatLatest = {
+            instanceIndex: instIdx,
             x: fx,
             y: posY + tileH * 0.5,
             floorY: extraY + 0.010,
             z: fz,
             rotY: fRotY,
             sx,
+            sy,
             sz,
-            mesh,
           };
         }
 
-        if (
-          isLastOfSeat &&
-          newlyDiscardedRel === rel &&
-          !this.reducedMotion &&
-          this.lastSpotlightInfo !== null
-        ) {
+        if (willSettle) {
           const endPos = new THREE.Vector3(fx, posY, fz);
           this.discardSettleAnims.push({
-            mesh,
+            instanceIndex: instIdx,
             startPos: SPOTLIGHT_POS.clone(),
             endPos,
             startRotX: SPOTLIGHT_TILT_X,
@@ -2268,26 +2376,22 @@ export class Table3DEngine {
             elapsed: 0,
             duration: 0.28,
           });
-          mesh.position.copy(SPOTLIGHT_POS);
         }
-      }
-
-      for (let i = count; i < pool.length; i++) {
-        pool[i].visible = false;
       }
 
       return seatLatest;
     };
 
     let latestFramePos: {
+      instanceIndex: number;
       x: number;
       y: number;
       floorY: number;
       z: number;
       rotY: number;
       sx: number;
+      sy: number;
       sz: number;
-      mesh: THREE.Mesh;
     } | null = null;
     for (let rel = 0; rel < 4; rel++) {
       const seat = seatByRel[rel];
@@ -2312,10 +2416,14 @@ export class Table3DEngine {
         latestFramePos.z,
       );
       this.latestDiscardAnchor = {
+        instanceIndex: latestFramePos.instanceIndex,
         x: latestFramePos.x,
         y: latestFramePos.y,
         z: latestFramePos.z,
-        mesh: latestFramePos.mesh,
+        sy: latestFramePos.sy,
+        curX: latestFramePos.x,
+        curY: latestFramePos.y,
+        curZ: latestFramePos.z,
       };
     } else {
       this.latestDiscardFrame.visible = false;
@@ -2718,6 +2826,74 @@ export class Table3DEngine {
     }
 
     // 5. Latest discard tabletop halo pulse & 3D faceted golden diamond plumb-pin breathing hover
+    let flatFaceMatrixDirty = false;
+
+    // 6. Smooth spotlight -> discard river settle glides (batched flatFaceInstanced, felt skid-stop + bounce + pitch)
+    if (this.discardSettleAnims.length > 0) {
+      const remaining: DiscardSettleAnim[] = [];
+      for (const a of this.discardSettleAnims) {
+        if (a.instanceIndex >= this.flatFaceInstanced.count) continue;
+        a.elapsed += dt;
+        const raw = Math.min(1, a.elapsed / a.duration);
+        const p = easeOutCubic(raw);
+        let curX: number;
+        let curY: number;
+        let curZ: number;
+        let curRotX: number;
+        let curRotY: number;
+        let curSx: number;
+        let curSy: number;
+        let curSz: number;
+        if (raw >= 1) {
+          curX = a.endPos.x;
+          curY = a.endPos.y;
+          curZ = a.endPos.z;
+          curRotX = 0;
+          curRotY = a.endRotY;
+          curSx = a.endScaleX;
+          curSy = a.endScaleY;
+          curSz = a.endScaleZ;
+        } else {
+          const xzT = easeOutCubic(Math.min(1, raw / 0.84));
+          let bouncePitch = 0;
+          if (raw <= 0.82) {
+            const flightT = raw / 0.82;
+            const flightP = easeOutCubic(flightT);
+            curY =
+              THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, flightP) +
+              Math.sin(flightT * Math.PI) * 0.48;
+          } else {
+            const bp = (raw - 0.82) / 0.18;
+            curY = a.endPos.y + Math.max(0, 0.068 * Math.sin(bp * Math.PI) * (1 - bp * 0.35));
+            bouncePitch = -0.055 * Math.sin(bp * Math.PI);
+          }
+          curX = THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, xzT);
+          curZ = THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, xzT);
+          curRotX = THREE.MathUtils.lerp(a.startRotX, 0, xzT) + bouncePitch;
+          curRotY = THREE.MathUtils.lerp(a.startRotY, a.endRotY, xzT);
+          curSx = THREE.MathUtils.lerp(a.startScaleX, a.endScaleX, p);
+          curSy = THREE.MathUtils.lerp(a.startScaleY, a.endScaleY, p);
+          curSz = THREE.MathUtils.lerp(a.startScaleZ, a.endScaleZ, p);
+          remaining.push(a);
+        }
+
+        this.dummyObj.position.set(curX, curY, curZ);
+        this.dummyObj.rotation.order = 'YXZ';
+        this.dummyObj.rotation.set(curRotX, curRotY, 0);
+        this.dummyObj.scale.set(curSx, curSy, curSz);
+        this.dummyObj.updateMatrix();
+        this.flatFaceInstanced.setMatrixAt(a.instanceIndex, this.dummyObj.matrix);
+        flatFaceMatrixDirty = true;
+
+        if (this.latestDiscardAnchor && this.latestDiscardAnchor.instanceIndex === a.instanceIndex) {
+          this.latestDiscardAnchor.curX = curX;
+          this.latestDiscardAnchor.curY = curY + (TILE_THICKNESS * curSy) * 0.5;
+          this.latestDiscardAnchor.curZ = curZ;
+        }
+      }
+      this.discardSettleAnims = remaining;
+    }
+
     if (this.latestDiscardFrame.visible) {
       this.latestDiscardFrameMat.opacity = this.reducedMotion
         ? 0.78
@@ -2725,117 +2901,72 @@ export class Table3DEngine {
     }
     if (this.latestDiscardPin.visible && this.latestDiscardAnchor) {
       const anc = this.latestDiscardAnchor;
-      const trackMesh = anc.mesh.visible ? anc.mesh : null;
-      const px = trackMesh ? trackMesh.position.x : anc.x;
-      const pz = trackMesh ? trackMesh.position.z : anc.z;
-      const baseTopY = trackMesh ? trackMesh.position.y + (TILE_THICKNESS * trackMesh.scale.y) * 0.5 : anc.y;
       const bob = this.reducedMotion ? 0 : Math.sin(t * 4.4) * 0.068;
-      this.latestDiscardPin.position.set(px, baseTopY + 0.24 + bob, pz);
+      this.latestDiscardPin.position.set(anc.curX, anc.curY + 0.24 + bob, anc.curZ);
       this.latestDiscardPin.rotation.y = this.reducedMotion ? 0.45 : t * 1.9;
     }
 
-    // 6. Smooth spotlight -> discard river settle glides (felt skid-stop + bounce + front-edge micro-pitch)
-    if (this.discardSettleAnims.length > 0) {
-      const remaining: DiscardSettleAnim[] = [];
-      for (const a of this.discardSettleAnims) {
-        a.elapsed += dt;
-        const raw = Math.min(1, a.elapsed / a.duration);
-        const p = easeOutCubic(raw);
-        if (!a.mesh.visible) continue;
-        if (raw >= 1) {
-          a.mesh.position.copy(a.endPos);
-          a.mesh.rotation.set(0, a.endRotY, 0);
-          a.mesh.scale.set(a.endScaleX, a.endScaleY, a.endScaleZ);
-          continue;
-        }
-        const xzT = easeOutCubic(Math.min(1, raw / 0.84));
-        let yPos: number;
-        let bouncePitch = 0;
-        if (raw <= 0.82) {
-          const flightT = raw / 0.82;
-          const flightP = easeOutCubic(flightT);
-          yPos =
-            THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, flightP) +
-            Math.sin(flightT * Math.PI) * 0.48;
-        } else {
-          const bp = (raw - 0.82) / 0.18;
-          yPos = a.endPos.y + Math.max(0, 0.068 * Math.sin(bp * Math.PI) * (1 - bp * 0.35));
-          bouncePitch = -0.055 * Math.sin(bp * Math.PI);
-        }
-        a.mesh.position.set(
-          THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, xzT),
-          yPos,
-          THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, xzT),
-        );
-        a.mesh.rotation.set(
-          THREE.MathUtils.lerp(a.startRotX, 0, xzT) + bouncePitch,
-          THREE.MathUtils.lerp(a.startRotY, a.endRotY, xzT),
-          0,
-        );
-        a.mesh.scale.set(
-          THREE.MathUtils.lerp(a.startScaleX, a.endScaleX, p),
-          THREE.MathUtils.lerp(a.startScaleY, a.endScaleY, p),
-          THREE.MathUtils.lerp(a.startScaleZ, a.endScaleZ, p),
-        );
-        remaining.push(a);
-      }
-      this.discardSettleAnims = remaining;
-    }
-
-    // 7. Highlighted matching tiles emissive pulse & micro-lift
+    // 7. Highlighted matching tiles emissive pulse & micro-lift (batched flatFaceInstanced!)
     if (this.highlightKind !== null || (this.handController?.isEnabled() ?? false)) {
       this.textures.updateHighlightPulse(t, this.reducedMotion);
-      if (this.highlightKind !== null && !this.reducedMotion) {
+      if (this.highlightKind !== null && !this.reducedMotion && this.highlightEntries.length > 0) {
         const liftPulse = 0.048 + 0.014 * Math.sin(t * 5.2);
         for (const entry of this.highlightEntries) {
-          if (entry.mesh.visible) {
-            entry.mesh.position.y = entry.baseY + liftPulse;
-          }
+          if (entry.instanceIndex >= this.flatFaceInstanced.count) continue;
+          this.dummyObj.position.set(entry.x, entry.baseY + liftPulse, entry.z);
+          this.dummyObj.rotation.order = 'YXZ';
+          this.dummyObj.rotation.set(0, entry.rotY, 0);
+          this.dummyObj.scale.set(entry.sx, entry.sy, entry.sz);
+          this.dummyObj.updateMatrix();
+          this.flatFaceInstanced.setMatrixAt(entry.instanceIndex, this.dummyObj.matrix);
+          flatFaceMatrixDirty = true;
         }
       }
     }
 
-    // 7b. Staggered 3D physical slam animations for newly formed meld tiles (reuses meldPool, +0 DC!)
+    // 7b. Staggered 3D physical slam animations for newly formed meld tiles (batched flatFaceInstanced, +0 DC!)
     if (this.meldSlamAnims.length > 0) {
       const remainingSlams: MeldSlamAnim[] = [];
       for (const a of this.meldSlamAnims) {
-        if (!a.mesh.visible) continue;
+        if (a.instanceIndex >= this.flatFaceInstanced.count) continue;
         a.elapsed += dt;
+        let slamY = a.baseY;
+        let slamRotX = 0;
+        let sc = 1.0;
         if (a.elapsed < 0) {
-          a.mesh.position.y = a.baseY + 0.54;
-          a.mesh.rotation.x = 0;
-          a.mesh.scale.set(a.baseScaleX * 1.06, a.baseScaleY * 1.06, a.baseScaleZ * 1.06);
+          slamY = a.baseY + 0.54;
+          sc = 1.06;
           remainingSlams.push(a);
-          continue;
-        }
-        const raw = Math.min(1, a.elapsed / a.duration);
-        if (raw >= 1) {
-          a.mesh.position.y = a.baseY;
-          a.mesh.rotation.x = 0;
-          a.mesh.scale.set(a.baseScaleX, a.baseScaleY, a.baseScaleZ);
-          continue;
-        }
-        if (raw <= 0.52) {
-          const ft = raw / 0.52;
-          const drop = ft * ft * ft;
-          const sc = 1 + 0.06 * (1 - drop);
-          a.mesh.position.y = a.baseY + 0.54 * (1 - drop);
-          a.mesh.rotation.x = 0;
-          a.mesh.scale.set(a.baseScaleX * sc, a.baseScaleY * sc, a.baseScaleZ * sc);
-        } else if (raw <= 0.82) {
-          const bp = (raw - 0.52) / 0.30;
-          const sinB = Math.sin(bp * Math.PI);
-          a.mesh.position.y = a.baseY + 0.042 * sinB;
-          a.mesh.rotation.x = -0.048 * sinB;
-          a.mesh.scale.set(a.baseScaleX, a.baseScaleY, a.baseScaleZ);
         } else {
-          a.mesh.position.y = a.baseY;
-          a.mesh.rotation.x = 0;
-          a.mesh.scale.set(a.baseScaleX, a.baseScaleY, a.baseScaleZ);
+          const raw = Math.min(1, a.elapsed / a.duration);
+          if (raw < 1) {
+            if (raw <= 0.52) {
+              const ft = raw / 0.52;
+              const drop = ft * ft * ft;
+              sc = 1 + 0.06 * (1 - drop);
+              slamY = a.baseY + 0.54 * (1 - drop);
+            } else if (raw <= 0.82) {
+              const bp = (raw - 0.52) / 0.30;
+              const sinB = Math.sin(bp * Math.PI);
+              slamY = a.baseY + 0.042 * sinB;
+              slamRotX = -0.048 * sinB;
+            }
+            remainingSlams.push(a);
+          }
         }
-        remainingSlams.push(a);
+        this.dummyObj.position.set(a.x, slamY, a.z);
+        this.dummyObj.rotation.order = 'YXZ';
+        this.dummyObj.rotation.set(slamRotX, a.rotY, 0);
+        this.dummyObj.scale.set(a.baseScaleX * sc, a.baseScaleY * sc, a.baseScaleZ * sc);
+        this.dummyObj.updateMatrix();
+        this.flatFaceInstanced.setMatrixAt(a.instanceIndex, this.dummyObj.matrix);
+        flatFaceMatrixDirty = true;
       }
       this.meldSlamAnims = remainingSlams;
+    }
+
+    if (flatFaceMatrixDirty) {
+      this.flatFaceInstanced.instanceMatrix.needsUpdate = true;
     }
 
     // 8. Expanding pure antique molten-gold shockwave rings (NormalBlending, 0% mint cast!)
@@ -2972,6 +3103,7 @@ export class Table3DEngine {
     this.ownedInstancedMeshes.length = 0;
     this.backShadowInstanced?.dispose();
     this.deckBodyInstanced?.dispose();
+    this.flatFaceInstanced?.dispose();
     this.meldTrayInstanced?.dispose();
     this.contactShadowInstanced?.dispose();
     this.goldCoinsInstanced?.dispose();
@@ -2996,8 +3128,6 @@ export class Table3DEngine {
       this.renderer = null;
     }
 
-    this.meldPool.length = 0;
-    for (const pool of this.discardPools) pool.length = 0;
     this.shockwaves.length = 0;
     this.goldCoins.length = 0;
     this.highlightEntries.length = 0;

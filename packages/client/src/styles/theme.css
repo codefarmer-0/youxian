@@ -285,6 +285,7 @@ select {
 .btn-gold {
   position: relative;
   overflow: hidden;
+  contain: layout paint;
   background: linear-gradient(180deg, #ffefa8 0%, #ebb43a 52%, #b2720f 100%);
   color: #2b1004;
   font-weight: 800;
@@ -1751,6 +1752,7 @@ select {
 .claimable-sheen-card {
   position: relative;
   overflow: hidden;
+  contain: layout paint;
 }
 .claimable-sheen-card::after {
   content: "";

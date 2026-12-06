@@ -60,9 +60,10 @@ const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七
 export const RoundResultModal: React.FC<{
   result: RoundSettlementVM;
   mySeat: number;
+  baseScore?: number;
   onNextRound: () => void;
   onLeave: () => void;
-}> = ({ result, mySeat, onNextRound, onLeave }) => {
+}> = ({ result, mySeat, baseScore, onNextRound, onLeave }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -130,9 +131,22 @@ export const RoundResultModal: React.FC<{
           {/* Imperial Silk Ribbon Victory / Lose / Draw Header Banner */}
           <SettlementRibbonBanner
             variant={result.isDraw ? 'draw' : isMeWin ? 'win' : 'lose'}
-            title={result.isDraw ? '黄庄流局' : isMeWin ? '金榜题名 · 恭喜胡牌！' : `${result.winnerName} 胡牌`}
+            compactTitle={vp.isNarrowPortrait}
+            title={
+              result.isDraw ? (
+                '黄庄流局'
+              ) : isMeWin ? (
+                <>
+                  金榜题名 · 恭喜<span style={{ whiteSpace: 'nowrap' }}>胡牌</span>！
+                </>
+              ) : (
+                <>
+                  {result.winnerName} <span style={{ whiteSpace: 'nowrap' }}>胡牌</span>
+                </>
+              )
+            }
             badgeText={!result.isDraw ? `${result.winType} · ${result.totalFan}番` : undefined}
-            rightText={`第 ${result.roundNumber} / ${result.totalRounds} 局`}
+            rightText={`${baseScore ? `底分${baseScore} · ` : ''}第 ${result.roundNumber} / ${result.totalRounds} 局`}
           />
 
           {/* Body */}
@@ -232,7 +246,7 @@ export const RoundResultModal: React.FC<{
                           style={{
                             fontSize: 8.5,
                             fontWeight: 800,
-                            marginBottom: 2,
+                            marginBottom: 4,
                             padding: '0 5px',
                             borderRadius: 999,
                             lineHeight: '13px',
@@ -241,7 +255,7 @@ export const RoundResultModal: React.FC<{
                         >
                           {meldText}
                         </span>
-                        <div style={{ display: 'flex', gap: 2 }}>
+                        <div style={{ display: 'flex', gap: 2, paddingTop: 6 }}>
                           {m.tiles.map((t, ti) => {
                             const isWinTile = result.winTile?.id === t.id;
                             const seqIdx = revealTileCounter++;

@@ -226,9 +226,13 @@ export class OfflinePracticeSession {
     if (this.pendingFinalState) {
       this.state = this.pendingFinalState;
       this.pendingFinalState = null;
+      this.recordRoundSettlementIfNeeded();
     }
     if (preserveSave && !isMatchOver(this.state)) {
       this.persistSnapshot();
+    } else if (isMatchOver(this.state)) {
+      clearOfflineMatchSnapshot();
+      this.cb.onSaveChanged?.();
     }
   }
 
@@ -397,7 +401,7 @@ export class OfflinePracticeSession {
     }
   }
 
-  private finalizeExecutedState() {
+  private recordRoundSettlementIfNeeded() {
     if (isRoundOver(this.state) && !this.roundRecorded && this.state.roundResult) {
       this.roundRecorded = true;
       const res = this.state.roundResult;
@@ -427,7 +431,10 @@ export class OfflinePracticeSession {
         this.cb.onRoundGoldDelta?.(0, res.winnerSeat === 0);
       }
     }
+  }
 
+  private finalizeExecutedState() {
+    this.recordRoundSettlementIfNeeded();
     this.persistSnapshot();
     this.emit();
     this.scheduleLoop();
@@ -509,22 +516,27 @@ export class OfflinePracticeSession {
     }
 
     if (nextAiAction) {
+      const scheduledAction = nextAiAction;
       const aiDelayMs = getThemePrefs().aiThinkDelayMs;
       const delayMs =
-        nextAiAction.type === 'PASS' && humanNeedsAction ? Math.min(350, aiDelayMs) : aiDelayMs;
+        scheduledAction.type === 'PASS' && humanNeedsAction ? Math.min(350, aiDelayMs) : aiDelayMs;
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null;
-        if (!this.disposed && !this.isStepping && nextAiAction) {
-          this.execute(nextAiAction);
-        }
+        if (this.disposed || this.isStepping) return;
+        if (scheduledAction.seat === 0 && !this.hosted) return;
+        this.execute(scheduledAction);
       }, delayMs);
     }
   }
 
   toggleHosting() {
     this.hosted = !this.hosted;
+    if (!this.hosted && this.aiTimer !== null) {
+      window.clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
     this.emit();
-    if (this.hosted && !this.isStepping) {
+    if (!this.isStepping) {
       this.scheduleLoop();
     }
   }

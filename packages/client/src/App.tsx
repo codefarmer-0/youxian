@@ -194,6 +194,11 @@ export const App: React.FC = () => {
 
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
+  useEffect(() => {
+    if (modal !== null) {
+      setGlobalToast(null);
+    }
+  }, [modal]);
   const [onlineRequiredFeature, setOnlineRequiredFeature] = useState<string>('联机功能');
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -407,7 +412,9 @@ export const App: React.FC = () => {
           setMatchingState(null);
           setOnlineRoom(msg.room);
           if (msg.room.turnDeadlineAt) setTurnDeadlineAt(msg.room.turnDeadlineAt);
-          setModal(null);
+          setModal((prev) =>
+            prev === 'createRoom' || prev === 'joinRoom' || prev === 'teahouse' ? null : prev,
+          );
           setJoinError(null);
           break;
         case 'GAME_STATE': {
@@ -1319,7 +1326,7 @@ export const App: React.FC = () => {
             top: 14,
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 180,
+            zIndex: 79,
             background: 'rgba(28, 12, 7, 0.94)',
             border: '1.5px solid #f5cb5c',
             borderRadius: 999,
@@ -1424,6 +1431,7 @@ export const App: React.FC = () => {
             <RoundResultModal
               result={activeTable.roundResult}
               mySeat={activeTable.mySeat}
+              baseScore={activeTable.config.baseScore}
               onNextRound={() => {
                 if (appMode === 'offline' && offlineRef.current) {
                   offlineRef.current.nextRound();
@@ -1659,6 +1667,12 @@ export const App: React.FC = () => {
         <SettingsModal
           audio={audio}
           onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+          roomAiSpeedMs={
+            appMode === 'online' && onlineRoom
+              ? (onlineRoom.config.aiActionDelayMs ?? 2000)
+              : undefined
+          }
+          isOnlineRoomMember={Boolean(appMode === 'online' && onlineRoom)}
           onSyncOnlineAiSpeed={canSyncOnlineAiSpeed ? handleSyncOnlineAiSpeed : undefined}
           onClose={() => setModal(null)}
           onCheckUpdate={handleManualCheckUpdate}

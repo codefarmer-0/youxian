@@ -20,6 +20,7 @@ import {
   createMatchState,
   isMatchOver,
   isRoundOver,
+  sanitizeBaseScore,
   sanitizeStateForSeat,
   startNextRound,
   type ActionEffectPayload,
@@ -147,7 +148,6 @@ function validateVoiceMime(rawMime: string): string {
   return clean;
 }
 
-const ALLOWED_FRIEND_BASE_SCORES = new Set([1, 2, 5, 10]);
 const ALLOWED_FRIEND_SCORE_CAPS = new Set([0, 64, 128, 256]);
 const ALLOWED_XING_MODES = new Set<RoomConfig['xingMode']>(['NONE', 'FAN_XING', 'GEN_XING']);
 
@@ -322,6 +322,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
     room.players[seat]!.nickname = user.nickname;
     room.players[seat]!.avatar = user.avatar;
+    room.players[seat]!.gold = user.gold;
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
   }
 
@@ -373,10 +374,7 @@ export class RoomManager implements RoomApiHooks {
     const rawCfg = options.config ?? {};
     const sanitizedTotalRounds: 4 | 8 | 16 =
       rawCfg.totalRounds === 4 || rawCfg.totalRounds === 16 ? rawCfg.totalRounds : 8;
-    const sanitizedBaseScore =
-      typeof rawCfg.baseScore === 'number' && ALLOWED_FRIEND_BASE_SCORES.has(rawCfg.baseScore)
-        ? rawCfg.baseScore
-        : 1;
+    const sanitizedBaseScore = sanitizeBaseScore(rawCfg.baseScore, 1);
     const sanitizedScoreCap =
       typeof rawCfg.scoreCap === 'number' && ALLOWED_FRIEND_SCORE_CAPS.has(rawCfg.scoreCap)
         ? rawCfg.scoreCap
@@ -901,7 +899,11 @@ export class RoomManager implements RoomApiHooks {
       isOnline: room.players[seat]!.isOnline,
       isAutoPlay: enabled,
     });
-    if (enabled && room.status === 'PLAYING' && room.gameState && !room.isStepping) {
+    if (!enabled && room.aiTimer) {
+      clearTimeout(room.aiTimer);
+      room.aiTimer = null;
+    }
+    if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
       this.schedulePendingAiActions(room);
     }
   }
@@ -1461,9 +1463,8 @@ export class RoomManager implements RoomApiHooks {
     });
 
     // Unit tests run with aiActionDelayMs < 100 (e.g. 5ms) -> instant 0ms commit;
-    // Live online play broadcasts each intermediate draw/meld frame in sync with room AI speed
-    const stepDelayMs = this.getEffectiveStepDelayMs(room);
-    if (frames.length <= 1 || stepDelayMs <= 0) {
+    // Live online play reads stepDelayMs dynamically per frame so mid-chain speed changes take effect immediately
+    if (frames.length <= 1 || this.getEffectiveStepDelayMs(room) <= 0) {
       this.commitFinalGameState(room, prevState, finalState);
       return;
     }
@@ -1500,7 +1501,8 @@ export class RoomManager implements RoomApiHooks {
 
       prevBroadcastState = frame;
       idx += 1;
-      room.stepTimer = setTimeout(playNextFrame, stepDelayMs);
+      const nextStepDelayMs = this.getEffectiveStepDelayMs(room);
+      room.stepTimer = setTimeout(playNextFrame, nextStepDelayMs);
     };
 
     playNextFrame();
@@ -1696,7 +1698,7 @@ export class RoomManager implements RoomApiHooks {
     // Preview AI decision: silent PASS while other seats are still pending uses short delay
     // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
     // SAO/PAO/TI/HU or solo PASS advancing deck draw) strictly use the room's configured AI delay.
-    const previewDecision = chooseAiAction(state, aiReadySeat);
+    const previewDecision = chooseAiAction(state, aiReadySeat, 'HARD');
     if (!previewDecision) return;
     const effectiveAiDelay = this.getEffectiveAiDelayMs(room);
     const isSilentPass =
@@ -1709,8 +1711,14 @@ export class RoomManager implements RoomApiHooks {
 
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
-      if (!room.gameState || room.status !== 'PLAYING' || isRoundOver(room.gameState)) return;
-      const decision = chooseAiAction(room.gameState, aiReadySeat);
+      if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) return;
+      const actor = room.players[aiReadySeat];
+      if (!actor || (!actor.isAi && !actor.isAutoPlay && actor.isOnline)) {
+        // Human cancelled auto-play before timer fired; reschedule only if another AI/auto seat is waiting
+        this.schedulePendingAiActions(room);
+        return;
+      }
+      const decision = chooseAiAction(room.gameState, aiReadySeat, 'HARD');
       if (decision) {
         try {
           this.applyAuthoritativeAction(room, decision);

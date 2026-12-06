@@ -2180,14 +2180,23 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     flashArrangeToast(nextCam === 'top3d' ? '已切换高俯视 3D 视角' : '已切换经典 3D 视角');
   };
 
+  const effectiveAiSpeedMs =
+    state.mode === 'online'
+      ? (state.config.aiActionDelayMs ?? 2000)
+      : themePrefs.aiThinkDelayMs;
+  const isNonOwnerOnline = state.mode === 'online' && state.isOwner === false;
+
   const handleCycleAiSpeed = () => {
     soundEngine.playClick();
-    const curMs = themePrefs.aiThinkDelayMs;
-    const curIdx = AI_SPEED_PRESETS.findIndex((p) => p.ms === curMs);
+    if (isNonOwnerOnline) {
+      flashArrangeToast(`当前房间 AI 速度由房主控制（${(effectiveAiSpeedMs / 1000).toFixed(1)}s）`);
+      return;
+    }
+    const curIdx = AI_SPEED_PRESETS.findIndex((p) => p.ms === effectiveAiSpeedMs);
     const next =
       curIdx !== -1
         ? AI_SPEED_PRESETS[(curIdx + 1) % AI_SPEED_PRESETS.length]
-        : AI_SPEED_PRESETS.find((p) => p.ms > curMs) || AI_SPEED_PRESETS[0];
+        : AI_SPEED_PRESETS.find((p) => p.ms > effectiveAiSpeedMs) || AI_SPEED_PRESETS[0];
     setThemePrefs({ aiThinkDelayMs: next.ms });
     if (state.mode === 'online' && state.isOwner !== false) {
       onSyncOnlineAiSpeed?.(next.ms);
@@ -2195,9 +2204,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     flashArrangeToast(`AI 思考速度：${next.short}（${next.label}）`);
   };
 
-  const ruleSummary = `${state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'}${
-    state.config.zhongZhuang ? '·连中' : ''
-  }${state.config.maxCap ? `·${state.config.maxCap}封顶` : ''}`;
+  const ruleSummary = `底分${state.config.baseScore || 1}·${
+    state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'
+  }${state.config.zhongZhuang ? '·连中' : ''}${state.config.biHu ? '·必胡' : ''}${
+    state.config.maxCap ? `·${state.config.maxCap}封顶` : ''
+  }`;
 
   // Adaptive single-upright tile sizing (46:61 aspect) across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
@@ -2500,6 +2511,27 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1', fontVariantNumeric: 'tabular-nums' }}>
             第{state.roundNumber}/{state.totalRounds}局
           </span>
+          {(state.config.baseScore || 1) > 1 && (vp.isNarrowPortrait || vp.height <= 450 || vp.width <= 900) && (
+            <span
+              style={{
+                whiteSpace: 'nowrap',
+                fontWeight: 900,
+                fontSize: 9.5,
+                lineHeight: '14px',
+                color: '#fef08a',
+                background: 'linear-gradient(180deg, rgba(164, 96, 18, 0.78), rgba(92, 42, 8, 0.9))',
+                border: '1px solid rgba(253, 224, 71, 0.65)',
+                borderRadius: 999,
+                padding: '0 6px',
+                fontVariantNumeric: 'tabular-nums',
+                boxShadow: 'inset 0 1px 0 rgba(255, 248, 205, 0.3)',
+                flexShrink: 0,
+              }}
+              title={`当前房间底分：${state.config.baseScore} 分`}
+            >
+              底{state.config.baseScore}
+            </span>
+          )}
           {state.phase === 'playing' && !vp.isNarrowPortrait && vp.width > 740 && (
             <span
               className={state.deckRemaining <= 8 ? 'deck-low-pulse' : undefined}
@@ -2528,7 +2560,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <MiniDeckStackIcon />余{state.deckRemaining}张
             </span>
           )}
-          {!vp.isNarrowPortrait && (
+          {!vp.isNarrowPortrait && vp.width > 900 && (
             <span className="compact-hide-sm" style={{ color: '#a7f3d0', whiteSpace: 'nowrap', fontSize: 10 }}>
               {ruleSummary}
             </span>
@@ -2698,9 +2730,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   whiteSpace: 'nowrap',
                   fontVariantNumeric: 'tabular-nums',
                 }}
-                title="点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）"
+                title={
+                  isNonOwnerOnline
+                    ? `当前房间 AI 速度由房主控制（${(effectiveAiSpeedMs / 1000).toFixed(1)}s）`
+                    : '点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）'
+                }
               >
-                AI {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)}s
+                AI {(effectiveAiSpeedMs / 1000).toFixed(1)}s
               </button>
               <button
                 type="button"
@@ -2948,10 +2984,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 justifyContent: 'space-between',
                 fontVariantNumeric: 'tabular-nums',
               }}
-              title="点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）"
+              title={
+                isNonOwnerOnline
+                  ? `当前房间 AI 速度由房主控制（${(effectiveAiSpeedMs / 1000).toFixed(1)}s）`
+                  : '点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）'
+              }
             >
-              <span>AI 速度 · {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)}s</span>
-              <span style={{ color: '#a7f3d0', fontSize: 11.5 }}>↻</span>
+              <span>AI 速度 · {(effectiveAiSpeedMs / 1000).toFixed(1)}s</span>
+              <span style={{ color: isNonOwnerOnline ? '#cbb78e' : '#a7f3d0', fontSize: 11 }}>
+                {isNonOwnerOnline ? '房主控' : '↻'}
+              </span>
             </button>
 
             <div style={{ display: 'flex', gap: 5 }}>
@@ -3089,10 +3131,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-start',
-            justifyContent: !isTrue3D && vp.height <= 420 ? 'flex-start' : 'center',
+            justifyContent:
+              (isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait) || (!isTrue3D && vp.height <= 420)
+                ? 'flex-start'
+                : 'center',
             gap: !isTrue3D && vp.height <= 420 ? 2 : 4,
             overflow: 'visible',
             marginTop: !isTrue3D ? (vp.height <= 420 ? -24 : -10) : 0,
+            paddingTop: isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait ? 24 : 0,
             paddingBottom: !isTrue3D ? 12 : 0,
           }}
         >
@@ -3209,8 +3255,23 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             >
               <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
-                  房间号 <span style={{ fontSize: 18, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>{state.roomCode}</span>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <span>
+                    房间号 <span style={{ fontSize: 18, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>{state.roomCode}</span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      color: '#fef08a',
+                      background: 'rgba(146, 64, 14, 0.45)',
+                      border: '1px solid rgba(253, 224, 71, 0.48)',
+                      borderRadius: 999,
+                      padding: '1px 8px',
+                    }}
+                  >
+                    底分{state.config.baseScore || 1} · {state.totalRounds}局
+                  </span>
                 </div>
                 <div style={{ fontSize: 11, color: '#d1fae5', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                   {emptyCount > 0
@@ -3479,10 +3540,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-end',
-            justifyContent: !isTrue3D && vp.height <= 420 ? 'flex-start' : 'center',
+            justifyContent:
+              (isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait) || (!isTrue3D && vp.height <= 420)
+                ? 'flex-start'
+                : 'center',
             gap: !isTrue3D && vp.height <= 420 ? 2 : 4,
             overflow: 'visible',
             marginTop: !isTrue3D && vp.height <= 420 ? -24 : 0,
+            paddingTop: isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait ? 24 : 0,
             paddingBottom: !isTrue3D ? 12 : 0,
           }}
         >

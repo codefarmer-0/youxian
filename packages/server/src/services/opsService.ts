@@ -9,9 +9,55 @@ import type {
   RoundResult,
   SeatIndex,
 } from '@youxian/shared';
-import type { AppDatabase } from '../db/database.js';
-import { randomId } from '../utils/crypto.js';
+import type { AppDatabase, UserRow } from '../db/database.js';
+import { hashPassword, randomId } from '../utils/crypto.js';
 import { HttpError } from '../utils/http.js';
+
+const MAX_RESOURCE_BALANCE = 9_999_999_999;
+
+export interface AdminUserView {
+  id: string;
+  username: string | null;
+  nickname: string;
+  avatar: string;
+  loginType: string;
+  phone: string | null;
+  gold: number;
+  diamonds: number;
+  role: string;
+  bannedUntil: number;
+  banReason: string | null;
+  isBanned: boolean;
+  realNameVerified: boolean;
+  totalGames: number;
+  totalWins: number;
+  totalScore: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function toAdminUserView(row: UserRow): AdminUserView {
+  return {
+    id: row.id,
+    username: row.username,
+    nickname: row.nickname,
+    avatar: row.avatar,
+    loginType: row.login_type,
+    phone: row.phone,
+    gold: row.gold,
+    diamonds: row.diamonds,
+    role: row.role,
+    bannedUntil: row.banned_until,
+    banReason: row.ban_reason,
+    isBanned: row.banned_until > Date.now(),
+    realNameVerified: row.real_name_verified === 1,
+    totalGames: row.total_games,
+    totalWins: row.total_wins,
+    totalScore: row.total_score,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+  };
+}
 
 export interface SavedRoundReplayInput {
   roundIndex: number;
@@ -413,6 +459,13 @@ export class OpsService {
   }
 
   public banUser(actorId: string, targetUserId: string, durationMinutes: number, reason: string) {
+    if (actorId === targetUserId) {
+      throw new HttpError(
+        400,
+        'CANNOT_MODIFY_SELF_ACCESS',
+        '禁止对当前登录管理员账号执行封禁或降权操作'
+      );
+    }
     const user = this.db.db.prepare('SELECT id FROM users WHERE id = ?').get(targetUserId);
     if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
 
@@ -439,12 +492,386 @@ export class OpsService {
     return { userId: targetUserId, bannedUntil: 0 };
   }
 
+  public listAllAnnouncementsAdmin() {
+    const rows = this.db.db
+      .prepare(
+        `SELECT id, title, content, level, active, starts_at, ends_at, created_by, created_at
+         FROM announcements
+         ORDER BY created_at DESC LIMIT 100`
+      )
+      .all() as Array<{
+      id: string;
+      title: string;
+      content: string;
+      level: string;
+      active: number;
+      starts_at: number;
+      ends_at: number;
+      created_by: string;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      level: r.level,
+      priority: r.level === 'warning' ? 3 : r.level === 'highlight' ? 2 : 1,
+      active: r.active === 1,
+      startsAt: new Date(r.starts_at).toISOString(),
+      endsAt: new Date(r.ends_at).toISOString(),
+      createdBy: r.created_by,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+  }
+
+  public listAdminUsers(params: {
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    role?: string;
+    status?: string;
+  }) {
+    const page = Math.max(1, Math.floor(Number(params.page) || 1));
+    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(params.pageSize) || 20)));
+    const offset = (page - 1) * pageSize;
+    const now = Date.now();
+
+    const clauses: string[] = [];
+    const bind: Array<string | number> = [];
+
+    const q = (params.q ?? '').trim();
+    if (q) {
+      const pattern = `%${q}%`;
+      clauses.push('(id LIKE ? OR username LIKE ? OR nickname LIKE ? OR phone LIKE ?)');
+      bind.push(pattern, pattern, pattern, pattern);
+    }
+
+    const role = (params.role ?? '').trim();
+    if (role === 'player' || role === 'admin') {
+      clauses.push('role = ?');
+      bind.push(role);
+    }
+
+    const status = (params.status ?? 'all').trim();
+    if (status === 'banned') {
+      clauses.push('banned_until > ?');
+      bind.push(now);
+    } else if (status === 'active') {
+      clauses.push('banned_until <= ?');
+      bind.push(now);
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const totalRow = this.db.db
+      .prepare(`SELECT COUNT(*) AS cnt FROM users ${whereSql}`)
+      .get(...bind) as { cnt: number };
+
+    const rows = this.db.db
+      .prepare(
+        `SELECT id, username, nickname, avatar, login_type, phone, gold, diamonds, role,
+                banned_until, ban_reason, real_name_verified, total_games, total_wins, total_score,
+                created_at, updated_at
+         FROM users
+         ${whereSql}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...bind, pageSize, offset) as unknown as UserRow[];
+
+    return {
+      items: rows.map(toAdminUserView),
+      total: totalRow.cnt,
+      page,
+      pageSize,
+    };
+  }
+
+  public adjustUserResources(
+    actorId: string,
+    targetUserId: string,
+    input: {
+      mode?: unknown;
+      goldDelta?: unknown;
+      diamondsDelta?: unknown;
+      gold?: unknown;
+      diamonds?: unknown;
+      reason?: unknown;
+    }
+  ): { view: AdminUserView; row: UserRow } {
+    const mode = input.mode === 'set' ? 'set' : input.mode === 'delta' ? 'delta' : null;
+    if (!mode) {
+      throw new HttpError(400, 'INVALID_MODE', "mode must be 'delta' or 'set'");
+    }
+
+    const parseOptInt = (val: unknown, field: string): number | undefined => {
+      if (val === undefined || val === null || val === '') return undefined;
+      if (typeof val !== 'number' || !Number.isSafeInteger(val)) {
+        throw new HttpError(400, 'INVALID_AMOUNT', `${field} must be a safe integer`);
+      }
+      return val;
+    };
+
+    const reasonText =
+      typeof input.reason === 'string' && input.reason.trim().length > 0
+        ? input.reason.trim().slice(0, 120)
+        : '后台运营调整';
+
+    const goldParam =
+      mode === 'delta'
+        ? parseOptInt(input.goldDelta, 'goldDelta')
+        : parseOptInt(input.gold, 'gold');
+    const diamondsParam =
+      mode === 'delta'
+        ? parseOptInt(input.diamondsDelta, 'diamondsDelta')
+        : parseOptInt(input.diamonds, 'diamonds');
+
+    if (goldParam === undefined && diamondsParam === undefined) {
+      throw new HttpError(400, 'EMPTY_RESOURCE_UPDATE', 'Provide gold or diamonds amount to adjust');
+    }
+
+    return this.db.transaction(() => {
+      const current = this.db.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(targetUserId) as UserRow | undefined;
+      if (!current) {
+        throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
+      }
+
+      const nextGold =
+        goldParam === undefined ? current.gold : mode === 'delta' ? current.gold + goldParam : goldParam;
+      const nextDiamonds =
+        diamondsParam === undefined
+          ? current.diamonds
+          : mode === 'delta'
+            ? current.diamonds + diamondsParam
+            : diamondsParam;
+
+      if (
+        !Number.isSafeInteger(nextGold) ||
+        nextGold < 0 ||
+        nextGold > MAX_RESOURCE_BALANCE
+      ) {
+        throw new HttpError(
+          400,
+          'INVALID_BALANCE',
+          `Resulting gold balance (${nextGold}) must be between 0 and ${MAX_RESOURCE_BALANCE}`
+        );
+      }
+      if (
+        !Number.isSafeInteger(nextDiamonds) ||
+        nextDiamonds < 0 ||
+        nextDiamonds > MAX_RESOURCE_BALANCE
+      ) {
+        throw new HttpError(
+          400,
+          'INVALID_BALANCE',
+          `Resulting diamonds balance (${nextDiamonds}) must be between 0 and ${MAX_RESOURCE_BALANCE}`
+        );
+      }
+
+      const goldDelta = nextGold - current.gold;
+      const diamondsDelta = nextDiamonds - current.diamonds;
+      const now = Date.now();
+
+      this.db.db
+        .prepare('UPDATE users SET gold = ?, diamonds = ?, updated_at = ? WHERE id = ?')
+        .run(nextGold, nextDiamonds, now, targetUserId);
+
+      const insertLedger = this.db.db.prepare(
+        `INSERT INTO ledger_entries
+         (id, idempotency_key, user_id, currency, delta, balance_after, reason, ref_id, meta_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      if (goldDelta !== 0) {
+        insertLedger.run(
+          randomId('ldg'),
+          randomId('adm_gold'),
+          targetUserId,
+          'gold',
+          goldDelta,
+          nextGold,
+          'admin_adjust',
+          actorId,
+          JSON.stringify({ mode, reason: reasonText, actorId }),
+          now
+        );
+      }
+      if (diamondsDelta !== 0) {
+        insertLedger.run(
+          randomId('ldg'),
+          randomId('adm_dia'),
+          targetUserId,
+          'diamonds',
+          diamondsDelta,
+          nextDiamonds,
+          'admin_adjust',
+          actorId,
+          JSON.stringify({ mode, reason: reasonText, actorId }),
+          now
+        );
+      }
+
+      this.logAudit(actorId, 'user.resources.adjust', targetUserId, {
+        mode,
+        beforeGold: current.gold,
+        afterGold: nextGold,
+        goldDelta,
+        beforeDiamonds: current.diamonds,
+        afterDiamonds: nextDiamonds,
+        diamondsDelta,
+        reason: reasonText,
+      });
+
+      const updated = this.db.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(targetUserId) as unknown as UserRow;
+      return { view: toAdminUserView(updated), row: updated };
+    });
+  }
+
+  public updateUserProfileAdmin(
+    actorId: string,
+    targetUserId: string,
+    input: {
+      nickname?: unknown;
+      role?: unknown;
+      realNameVerified?: unknown;
+      newPassword?: unknown;
+    }
+  ): { view: AdminUserView; row: UserRow } {
+    return this.db.transaction(() => {
+      const current = this.db.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(targetUserId) as UserRow | undefined;
+      if (!current) {
+        throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
+      }
+
+      let nextNickname = current.nickname;
+      let nextRole = current.role;
+      let nextVerified = current.real_name_verified;
+      let nextAgeGroup = current.age_group;
+      let nextHash = current.password_hash;
+      let nextSalt = current.password_salt;
+      let passwordReset = false;
+      const changedFields: string[] = [];
+
+      if (input.nickname !== undefined) {
+        if (typeof input.nickname !== 'string') {
+          throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be a string');
+        }
+        const cleaned = input.nickname.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+        if (cleaned.length < 1 || cleaned.length > 20) {
+          throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be 1-20 characters');
+        }
+        nextNickname = cleaned;
+        changedFields.push('nickname');
+      }
+
+      if (input.role !== undefined) {
+        if (input.role !== 'player' && input.role !== 'admin') {
+          throw new HttpError(400, 'INVALID_ROLE', "role must be 'player' or 'admin'");
+        }
+        if (actorId === targetUserId && input.role !== 'admin') {
+          throw new HttpError(
+            400,
+            'CANNOT_MODIFY_SELF_ACCESS',
+            '禁止对当前登录管理员账号执行封禁或降权操作'
+          );
+        }
+        nextRole = input.role;
+        changedFields.push('role');
+      }
+
+      if (input.realNameVerified !== undefined) {
+        if (typeof input.realNameVerified !== 'boolean') {
+          throw new HttpError(400, 'INVALID_REAL_NAME_FLAG', 'realNameVerified must be a boolean');
+        }
+        nextVerified = input.realNameVerified ? 1 : 0;
+        nextAgeGroup = input.realNameVerified
+          ? current.age_group === 'unverified'
+            ? 'adult'
+            : current.age_group
+          : 'unverified';
+        changedFields.push('realNameVerified');
+      }
+
+      if (input.newPassword !== undefined && input.newPassword !== '') {
+        if (
+          typeof input.newPassword !== 'string' ||
+          input.newPassword.length < 6 ||
+          input.newPassword.length > 64
+        ) {
+          throw new HttpError(400, 'INVALID_PASSWORD', 'newPassword must be 6-64 characters');
+        }
+        const hashed = hashPassword(input.newPassword);
+        nextHash = hashed.hash;
+        nextSalt = hashed.salt;
+        passwordReset = true;
+        changedFields.push('password');
+      }
+
+      if (changedFields.length === 0) {
+        throw new HttpError(400, 'EMPTY_PROFILE_UPDATE', 'No valid profile fields provided');
+      }
+
+      const now = Date.now();
+      this.db.db
+        .prepare(
+          `UPDATE users
+           SET nickname = ?, role = ?, real_name_verified = ?, age_group = ?,
+               password_hash = ?, password_salt = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(
+          nextNickname,
+          nextRole,
+          nextVerified,
+          nextAgeGroup,
+          nextHash,
+          nextSalt,
+          now,
+          targetUserId
+        );
+
+      if (passwordReset) {
+        this.db.db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?').run(targetUserId);
+      }
+
+      this.logAudit(actorId, 'user.profile.update', targetUserId, {
+        changedFields,
+        nickname: nextNickname,
+        role: nextRole,
+        realNameVerified: nextVerified === 1,
+        passwordReset,
+      });
+
+      const updated = this.db.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(targetUserId) as unknown as UserRow;
+      return { view: toAdminUserView(updated), row: updated };
+    });
+  }
+
   public getAdminStats(runtimeStats: {
     onlineConnections: number;
     activeRooms: number;
     matchmakingQueued: number;
   }) {
-    const users = this.db.db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number };
+    const users = this.db.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt,
+                COALESCE(SUM(gold), 0) AS total_gold,
+                COALESCE(SUM(diamonds), 0) AS total_diamonds,
+                SUM(CASE WHEN banned_until > ? THEN 1 ELSE 0 END) AS banned_cnt
+         FROM users`
+      )
+      .get(Date.now()) as {
+      cnt: number;
+      total_gold: number;
+      total_diamonds: number;
+      banned_cnt: number | null;
+    };
     const matches = this.db.db.prepare('SELECT COUNT(*) AS cnt FROM match_records').get() as {
       cnt: number;
     };
@@ -460,6 +887,9 @@ export class OpsService {
     return {
       ...runtimeStats,
       totalUsers: users.cnt,
+      bannedUsers: users.banned_cnt ?? 0,
+      totalGold: users.total_gold,
+      totalDiamonds: users.total_diamonds,
       totalMatches: matches.cnt,
       totalClubs: clubs.cnt,
       paidOrders: rev.paid_orders,

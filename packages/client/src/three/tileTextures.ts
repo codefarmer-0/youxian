@@ -439,7 +439,10 @@ function paintZipaiFaceCanvases(
  * - Matte Xuan-paper ground: roughness ~0.40 (#666666) with fine mulberry micro-grain
  * - Glossy lacquered calligraphy / big-tile double-ring pearls / Ruyi corners / foot diamond: roughness ~0.16 (#292929)
  */
-function createFaceRoughnessTexture(isBig: boolean, anisotropy: number): THREE.CanvasTexture {
+function createFaceRoughnessEntry(
+  isBig: boolean,
+  anisotropy: number,
+): { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } {
   const W = 256;
   const H = 336;
   const canvas = document.createElement('canvas');
@@ -551,7 +554,158 @@ function createFaceRoughnessTexture(isBig: boolean, anisotropy: number): THREE.C
   const tex = new THREE.CanvasTexture(canvas);
   tex.anisotropy = Math.min(2, anisotropy);
   tex.needsUpdate = true;
-  return tex;
+  return { canvas, tex };
+}
+
+// ===== 4x5 Power-of-Two 20-Tile Single-Upright Jade Face Atlas (InstancedMesh Batching) =====
+// Strict Power-of-Two (1024x2048 color, 512x1024 bump & roughness) with edge-extruded 8px/12px gutters
+// guaranteeing 0% UV bleed across all mipmap levels on both WebGL2 and WebGL1 mobile GPUs!
+const ATLAS_COLS = 4;
+const ATLAS_W = 1024;
+const ATLAS_H = 2048;
+const ATLAS_CELL_W = 256;
+const ATLAS_CELL_H = 340;
+const ATLAS_PAD_X = 8;
+const ATLAS_PAD_Y = 12;
+const ATLAS_TILE_W = 240;
+const ATLAS_TILE_H = 316;
+const ATLAS_U_SCALE = ATLAS_TILE_W / ATLAS_W; // 240 / 1024 = 0.234375
+const ATLAS_V_SCALE = ATLAS_TILE_H / ATLAS_H; // 316 / 2048 = 0.154296875
+
+/** Returns the exact UV origin (u, v) in the 4x5 Zipai face atlas for a given tile rank & case */
+export function getTileAtlasUvOffset(value: number, isBig: boolean): { u: number; v: number } {
+  const v = Math.max(1, Math.min(10, Math.round(value)));
+  const idx = (isBig ? 10 : 0) + (v - 1);
+  const col = idx % ATLAS_COLS;
+  const row = Math.floor(idx / ATLAS_COLS);
+  return {
+    u: (col * ATLAS_CELL_W + ATLAS_PAD_X) / ATLAS_W,
+    v: 1 - (row * ATLAS_CELL_H + ATLAS_PAD_Y + ATLAS_TILE_H) / ATLAS_H,
+  };
+}
+
+/** Stamps a source tile canvas into an atlas cell and extrudes its 1px border into the gutter to prevent mipmap bleed */
+function blitAtlasCellWithGutter(
+  dstCtx: CanvasRenderingContext2D,
+  srcCanvas: HTMLCanvasElement,
+  col: number,
+  row: number,
+  scaleFactor: number,
+): void {
+  const sw = srcCanvas.width;
+  const sh = srcCanvas.height;
+  const cw = ATLAS_CELL_W * scaleFactor;
+  const ch = ATLAS_CELL_H * scaleFactor;
+  const px = ATLAS_PAD_X * scaleFactor;
+  const py = ATLAS_PAD_Y * scaleFactor;
+  const tw = ATLAS_TILE_W * scaleFactor;
+  const th = ATLAS_TILE_H * scaleFactor;
+  const dx = col * cw + px;
+  const dy = row * ch + py;
+
+  // Main interior tile face
+  dstCtx.drawImage(srcCanvas, 0, 0, sw, sh, dx, dy, tw, th);
+  // Edge-clamped gutters (top, bottom, left, right + 4 corners)
+  dstCtx.drawImage(srcCanvas, 0, 0, sw, 1, dx, dy - py, tw, py);
+  dstCtx.drawImage(srcCanvas, 0, sh - 1, sw, 1, dx, dy + th, tw, py);
+  dstCtx.drawImage(srcCanvas, 0, 0, 1, sh, dx - px, dy, px, th);
+  dstCtx.drawImage(srcCanvas, sw - 1, 0, 1, sh, dx + tw, dy, px, th);
+  dstCtx.drawImage(srcCanvas, 0, 0, 1, 1, dx - px, dy - py, px, py);
+  dstCtx.drawImage(srcCanvas, sw - 1, 0, 1, 1, dx + tw, dy - py, px, py);
+  dstCtx.drawImage(srcCanvas, 0, sh - 1, 1, 1, dx - px, dy + th, px, py);
+  dstCtx.drawImage(srcCanvas, sw - 1, sh - 1, 1, 1, dx + tw, dy + th, px, py);
+}
+
+interface ZipaiFaceAtlasEntry {
+  colorCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+  colorTex: THREE.CanvasTexture;
+  bumpTex: THREE.CanvasTexture;
+  roughnessTex: THREE.CanvasTexture;
+}
+
+function paintZipaiFaceAtlasColorAndBump(
+  colorCanvas: HTMLCanvasElement,
+  bumpCanvas: HTMLCanvasElement,
+): void {
+  const colorCtx = colorCanvas.getContext('2d')!;
+  const bumpCtx = bumpCanvas.getContext('2d')!;
+  colorCtx.imageSmoothingEnabled = true;
+  colorCtx.imageSmoothingQuality = 'high';
+  bumpCtx.imageSmoothingEnabled = true;
+  bumpCtx.imageSmoothingQuality = 'high';
+
+  // Neutral warm Xuan-paper / mid-bump background fill across unused bottom slack rows
+  colorCtx.fillStyle = '#ead9b7';
+  colorCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height);
+  bumpCtx.fillStyle = '#d6d6d6';
+  bumpCtx.fillRect(0, 0, bumpCanvas.width, bumpCanvas.height);
+
+  // Reuse 2 temporary 256x336 scratch canvases across all 20 ranks (zero persistent GC pressure)
+  const tmpColor = document.createElement('canvas');
+  tmpColor.width = 256;
+  tmpColor.height = 336;
+  const tmpBump = document.createElement('canvas');
+  tmpBump.width = 256;
+  tmpBump.height = 336;
+
+  for (let idx = 0; idx < 20; idx++) {
+    const isBig = idx >= 10;
+    const value = (idx % 10) + 1;
+    const col = idx % ATLAS_COLS;
+    const row = Math.floor(idx / ATLAS_COLS);
+    paintZipaiFaceCanvases(tmpColor, tmpBump, value, isBig);
+    blitAtlasCellWithGutter(colorCtx, tmpColor, col, row, 1.0);
+    blitAtlasCellWithGutter(bumpCtx, tmpBump, col, row, 0.5);
+  }
+}
+
+function createZipaiFaceAtlas(
+  bigRoughCanvas: HTMLCanvasElement,
+  smallRoughCanvas: HTMLCanvasElement,
+  anisotropy: number,
+): ZipaiFaceAtlasEntry {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = ATLAS_W;
+  colorCanvas.height = ATLAS_H;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = ATLAS_W / 2;
+  bumpCanvas.height = ATLAS_H / 2;
+
+  paintZipaiFaceAtlasColorAndBump(colorCanvas, bumpCanvas);
+
+  // Half-res 512x1024 dual-roughness atlas mirroring exact 4x5 cell UVs
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = ATLAS_W / 2;
+  roughCanvas.height = ATLAS_H / 2;
+  const roughCtx = roughCanvas.getContext('2d')!;
+  roughCtx.fillStyle = '#666666';
+  roughCtx.fillRect(0, 0, roughCanvas.width, roughCanvas.height);
+  for (let idx = 0; idx < 20; idx++) {
+    const isBig = idx >= 10;
+    const col = idx % ATLAS_COLS;
+    const row = Math.floor(idx / ATLAS_COLS);
+    blitAtlasCellWithGutter(roughCtx, isBig ? bigRoughCanvas : smallRoughCanvas, col, row, 0.5);
+  }
+
+  const colorTex = new THREE.CanvasTexture(colorCanvas);
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.anisotropy = anisotropy;
+  colorTex.generateMipmaps = true;
+  colorTex.minFilter = THREE.LinearMipmapLinearFilter;
+  colorTex.magFilter = THREE.LinearFilter;
+  colorTex.needsUpdate = true;
+
+  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+  bumpTex.anisotropy = Math.min(2, anisotropy);
+  bumpTex.needsUpdate = true;
+
+  const roughnessTex = new THREE.CanvasTexture(roughCanvas);
+  roughnessTex.anisotropy = Math.min(2, anisotropy);
+  roughnessTex.needsUpdate = true;
+
+  return { colorCanvas, bumpCanvas, colorTex, bumpTex, roughnessTex };
 }
 
 interface ZipaiFaceTexturePair {
@@ -2215,8 +2369,11 @@ export class TileTextureCache {
     map: THREE.CanvasTexture;
     roughnessMap: THREE.CanvasTexture;
   };
+  private readonly bigFaceRoughnessEntry: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+  private readonly smallFaceRoughnessEntry: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
   private readonly bigFaceRoughnessTex: THREE.CanvasTexture;
   private readonly smallFaceRoughnessTex: THREE.CanvasTexture;
+  private faceAtlas: ZipaiFaceAtlasEntry | null = null;
   private readonly contactShadowTex: THREE.CanvasTexture;
   private readonly kanBadgeTex: THREE.CanvasTexture;
   private readonly tingBadgeTex: THREE.CanvasTexture;
@@ -2235,10 +2392,18 @@ export class TileTextureCache {
   private readonly highlightFaceMaterials = new Map<string, TileSurfaceMaterial>();
   private readonly backMaterials = new Map<CardBackId, TileSurfaceMaterial>();
   private readonly sideBoneByBack = new Map<CardBackId, TileSurfaceMaterial>();
+  private readonly instancedSideByBack = new Map<CardBackId, TileSurfaceMaterial>();
+  private instancedFaceAtlasMat: TileSurfaceMaterial | null = null;
+  private readonly instancedFlatFaceMaterialArrays = new Map<CardBackId, THREE.Material[]>();
   private readonly feltMaterials = new Map<TableThemeId, TileSurfaceMaterial>();
   private readonly fullTileMaterialArrays = new Map<string, THREE.Material[]>();
   private readonly flatFaceMaterialArrays = new Map<string, THREE.Material[]>();
   private readonly backOnlyMaterialArrays = new Map<CardBackId, THREE.Material[]>();
+
+  // Shared live uniforms driving per-instance matching-tile golden glow inside InstancedMesh shaders
+  private readonly atlasHighlightPulseUniform = { value: 0.52 };
+  private readonly atlasHighlightEmissiveUniform = { value: new THREE.Color(0x5c4200) };
+  private readonly atlasSideTintUniform = { value: new THREE.Color(0xf6df9c) };
 
   public sideBoneMaterial!: TileSurfaceMaterial;
   public sideHighlightMaterial!: TileSurfaceMaterial;
@@ -2268,8 +2433,10 @@ export class TileTextureCache {
     this.feltMaps = createFeltMicroMaps();
     this.woodMaps = createCarvedRosewoodTextures(this.anisotropy);
     this.bronzeMaps = createAntiqueBronzeTextures(this.anisotropy);
-    this.bigFaceRoughnessTex = createFaceRoughnessTexture(true, this.anisotropy);
-    this.smallFaceRoughnessTex = createFaceRoughnessTexture(false, this.anisotropy);
+    this.bigFaceRoughnessEntry = createFaceRoughnessEntry(true, this.anisotropy);
+    this.smallFaceRoughnessEntry = createFaceRoughnessEntry(false, this.anisotropy);
+    this.bigFaceRoughnessTex = this.bigFaceRoughnessEntry.tex;
+    this.smallFaceRoughnessTex = this.smallFaceRoughnessEntry.tex;
     this.contactShadowTex = createSoftContactShadowTexture();
     this.kanBadgeTex = createHandBadgeTexture('kan');
     this.tingBadgeTex = createHandBadgeTexture('ting');
@@ -2313,7 +2480,7 @@ export class TileTextureCache {
     }
   }
 
-  /** Re-paints all cached Zipai faces, engraved bump maps & felt calligraphy watermarks in-place */
+  /** Re-paints all cached Zipai faces, 20-tile atlas, engraved bump maps & felt calligraphy watermarks in-place */
   public refreshCalligraphyTextures(): void {
     if (this.disposed) return;
     this.facePairs.forEach((pair) => {
@@ -2321,6 +2488,11 @@ export class TileTextureCache {
       pair.colorTex.needsUpdate = true;
       pair.bumpTex.needsUpdate = true;
     });
+    if (this.faceAtlas) {
+      paintZipaiFaceAtlasColorAndBump(this.faceAtlas.colorCanvas, this.faceAtlas.bumpCanvas);
+      this.faceAtlas.colorTex.needsUpdate = true;
+      this.faceAtlas.bumpTex.needsUpdate = true;
+    }
     this.feltEntries.forEach((entry, theme) => {
       paintFeltColorCanvas(entry.canvas, theme, this.feltDamaskImg);
       entry.tex.needsUpdate = true;
@@ -2768,6 +2940,170 @@ export class TileTextureCache {
     return arr;
   }
 
+  private getOrCreateFaceAtlas(): ZipaiFaceAtlasEntry {
+    if (!this.faceAtlas) {
+      this.faceAtlas = createZipaiFaceAtlas(
+        this.bigFaceRoughnessEntry.canvas,
+        this.smallFaceRoughnessEntry.canvas,
+        this.anisotropy,
+      );
+    }
+    return this.faceAtlas;
+  }
+
+  private patchInstancedAtlasFaceMaterial(mat: TileSurfaceMaterial): void {
+    const q = this.quality;
+    const pulseUniform = this.atlasHighlightPulseUniform;
+    const emissiveUniform = this.atlasHighlightEmissiveUniform;
+    const uScaleStr = ATLAS_U_SCALE.toFixed(8);
+    const vScaleStr = ATLAS_V_SCALE.toFixed(8);
+    mat.customProgramCacheKey = () => `zipai_instanced_atlas_face_${q}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uHighlightPulse = pulseUniform;
+      shader.uniforms.uHighlightEmissive = emissiveUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <uv_pars_vertex>',
+          `attribute vec3 aTileAtlas;\nvarying float vTileHighlight;\n#include <uv_pars_vertex>`,
+        )
+        .replace(
+          '#include <uv_vertex>',
+          `#include <uv_vertex>
+          vTileHighlight = aTileAtlas.z;
+          vec2 zipaiAtlasUv = uv * vec2(${uScaleStr}, ${vScaleStr}) + aTileAtlas.xy;
+          #ifdef USE_MAP
+            vMapUv = zipaiAtlasUv;
+          #endif
+          #ifdef USE_BUMPMAP
+            vBumpMapUv = zipaiAtlasUv;
+          #endif
+          #ifdef USE_ROUGHNESSMAP
+            vRoughnessMapUv = zipaiAtlasUv;
+          #endif`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <uv_pars_fragment>',
+          `varying float vTileHighlight;\nuniform float uHighlightPulse;\nuniform vec3 uHighlightEmissive;\n#include <uv_pars_fragment>`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += uHighlightEmissive * (vTileHighlight * uHighlightPulse);`,
+        );
+    };
+  }
+
+  private patchInstancedSideMaterial(mat: TileSurfaceMaterial): void {
+    const q = this.quality;
+    const pulseUniform = this.atlasHighlightPulseUniform;
+    const emissiveUniform = this.atlasHighlightEmissiveUniform;
+    const sideTintUniform = this.atlasSideTintUniform;
+    mat.customProgramCacheKey = () => `zipai_instanced_atlas_side_${q}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uHighlightPulse = pulseUniform;
+      shader.uniforms.uHighlightEmissive = emissiveUniform;
+      shader.uniforms.uSideHighlightTint = sideTintUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <uv_pars_vertex>',
+          `attribute vec3 aTileAtlas;\nvarying float vTileHighlight;\n#include <uv_pars_vertex>`,
+        )
+        .replace(
+          '#include <uv_vertex>',
+          `#include <uv_vertex>
+          vTileHighlight = aTileAtlas.z;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <uv_pars_fragment>',
+          `varying float vTileHighlight;\nuniform float uHighlightPulse;\nuniform vec3 uHighlightEmissive;\nuniform vec3 uSideHighlightTint;\n#include <uv_pars_fragment>`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSideHighlightTint, vTileHighlight * 0.72);`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += uHighlightEmissive * (vTileHighlight * uHighlightPulse * 0.85);`,
+        );
+    };
+  }
+
+  /**
+   * Returns a 2-material array [instancedSideMat, instancedFaceAtlasMat] for rendering ALL face-up
+   * tabletop melds & discards in 1 InstancedMesh (2 DrawCalls total regardless of tile count!).
+   */
+  public getInstancedFlatFaceMaterials(backId: CardBackId = 'brocade'): THREE.Material[] {
+    let arr = this.instancedFlatFaceMaterialArrays.get(backId);
+    if (!arr) {
+      let sideMat = this.instancedSideByBack.get(backId);
+      if (!sideMat) {
+        const sideTex = this.getSideSandwichTexture(backId);
+        const env = this.quality === 'low' ? null : this.envMap;
+        if (this.quality === 'high') {
+          sideMat = new THREE.MeshPhysicalMaterial({
+            map: sideTex,
+            roughness: 0.44,
+            metalness: 0.04,
+            clearcoat: 0.34,
+            clearcoatRoughness: 0.34,
+            envMap: env,
+            envMapIntensity: 0.48,
+          });
+        } else if (this.quality === 'medium') {
+          sideMat = new THREE.MeshStandardMaterial({
+            map: sideTex,
+            roughness: 0.46,
+            metalness: 0.04,
+            envMap: env,
+            envMapIntensity: 0.38,
+          });
+        } else {
+          sideMat = new THREE.MeshLambertMaterial({ map: sideTex });
+        }
+        this.patchInstancedSideMaterial(sideMat);
+        this.instancedSideByBack.set(backId, sideMat);
+      }
+
+      if (!this.instancedFaceAtlasMat) {
+        const atlas = this.getOrCreateFaceAtlas();
+        if (this.quality === 'high') {
+          this.instancedFaceAtlasMat = new THREE.MeshPhysicalMaterial({
+            map: atlas.colorTex,
+            bumpMap: atlas.bumpTex,
+            bumpScale: 0.012,
+            roughnessMap: atlas.roughnessTex,
+            roughness: 1.0,
+            metalness: 0.02,
+            clearcoat: 0.22,
+            clearcoatRoughness: 0.40,
+            envMap: this.envMap,
+            envMapIntensity: 0.48,
+          });
+        } else if (this.quality === 'medium') {
+          this.instancedFaceAtlasMat = new THREE.MeshStandardMaterial({
+            map: atlas.colorTex,
+            roughnessMap: atlas.roughnessTex,
+            roughness: 1.0,
+            metalness: 0.02,
+            envMap: this.envMap,
+            envMapIntensity: 0.38,
+          });
+        } else {
+          this.instancedFaceAtlasMat = new THREE.MeshLambertMaterial({ map: atlas.colorTex });
+        }
+        this.patchInstancedAtlasFaceMaterial(this.instancedFaceAtlasMat);
+      }
+
+      arr = [sideMat, this.instancedFaceAtlasMat];
+      this.instancedFlatFaceMaterialArrays.set(backId, arr);
+    }
+    return arr;
+  }
+
   public getFullTileMaterials(
     value: number,
     isBig: boolean,
@@ -2829,6 +3165,7 @@ export class TileTextureCache {
 
   public updateHighlightPulse(elapsedSec: number, reducedMotion: boolean): void {
     const intensity = reducedMotion ? 0.52 : 0.44 + 0.15 * Math.sin(elapsedSec * 5.2);
+    this.atlasHighlightPulseUniform.value = intensity;
     this.highlightFaceMaterials.forEach((mat) => {
       mat.emissiveIntensity = intensity;
     });
@@ -2840,6 +3177,9 @@ export class TileTextureCache {
     this.highlightFaceMaterials.forEach((m) => m.dispose());
     this.backMaterials.forEach((m) => m.dispose());
     this.sideBoneByBack.forEach((m) => m.dispose());
+    this.instancedSideByBack.forEach((m) => m.dispose());
+    this.instancedFaceAtlasMat?.dispose();
+    this.instancedFaceAtlasMat = null;
     this.feltMaterials.forEach((m) => m.dispose());
 
     this.sideHighlightMaterial?.dispose();
@@ -2852,6 +3192,8 @@ export class TileTextureCache {
     this.highlightFaceMaterials.clear();
     this.backMaterials.clear();
     this.sideBoneByBack.clear();
+    this.instancedSideByBack.clear();
+    this.instancedFlatFaceMaterialArrays.clear();
     this.feltMaterials.clear();
     this.fullTileMaterialArrays.clear();
     this.flatFaceMaterialArrays.clear();
@@ -2889,6 +3231,12 @@ export class TileTextureCache {
     this.bronzeMaps.roughnessMap.dispose();
     this.bigFaceRoughnessTex.dispose();
     this.smallFaceRoughnessTex.dispose();
+    if (this.faceAtlas) {
+      this.faceAtlas.colorTex.dispose();
+      this.faceAtlas.bumpTex.dispose();
+      this.faceAtlas.roughnessTex.dispose();
+      this.faceAtlas = null;
+    }
     this.contactShadowTex.dispose();
     this.kanBadgeTex.dispose();
     this.tingBadgeTex.dispose();

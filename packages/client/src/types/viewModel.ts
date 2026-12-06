@@ -76,7 +76,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfigVM = {
   zhongZhuang: true,
   lianZhong: true,
   xingMode: 'fan',
-  biHu: false,
+  biHu: true,
   maxCap: 128,
   aiFill: true,
   payMode: 'host',

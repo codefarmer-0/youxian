@@ -714,11 +714,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
+              minHeight: 28,
               fontSize: 10.5,
               color: '#f0dec0',
               textShadow: '0 1px 3px rgba(0,0,0,0.9)',
               cursor: 'pointer',
-              padding: '2px 4px',
+              padding: '4px 8px',
             }}
           >
             <span

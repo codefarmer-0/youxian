@@ -23,6 +23,15 @@ export interface ThemePrefs {
   reducedMotion: boolean;
   /** Configurable AI thinking delay in milliseconds (500..5000, default 2000) */
   aiThinkDelayMs: number;
+  /** User's preferred custom room/offline base score (1/2/5/10/20/50/100) */
+  customBaseScore: number;
+}
+
+export const CUSTOM_BASE_SCORES = [1, 2, 5, 10, 20, 50, 100] as const;
+
+export function sanitizeCustomBaseScore(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return (CUSTOM_BASE_SCORES as readonly number[]).includes(n) ? n : 1;
 }
 
 export const AI_SPEED_PRESETS: readonly { ms: number; label: string; short: string }[] = [
@@ -74,6 +83,7 @@ const DEFAULT_PREFS: ThemePrefs = {
   lobby3DEnabled: true,
   reducedMotion: false,
   aiThinkDelayMs: 2000,
+  customBaseScore: 1,
 };
 
 let currentPrefs: ThemePrefs = loadPrefs();
@@ -97,6 +107,7 @@ function loadPrefs(): ThemePrefs {
         lobby3DEnabled: p.lobby3DEnabled !== undefined ? Boolean(p.lobby3DEnabled) : true,
         reducedMotion: Boolean(p.reducedMotion),
         aiThinkDelayMs: p.aiThinkDelayMs !== undefined ? clampAiThinkDelayMs(p.aiThinkDelayMs) : 2000,
+        customBaseScore: p.customBaseScore !== undefined ? sanitizeCustomBaseScore(p.customBaseScore) : 1,
       };
     }
   } catch {
@@ -132,10 +143,13 @@ export function subscribeThemePrefs(fn: (prefs: ThemePrefs) => void): () => void
 }
 
 export function updateThemePrefs(patch: Partial<ThemePrefs>) {
-  const normalizedPatch: Partial<ThemePrefs> =
-    patch.aiThinkDelayMs !== undefined
-      ? { ...patch, aiThinkDelayMs: clampAiThinkDelayMs(patch.aiThinkDelayMs) }
-      : patch;
+  const normalizedPatch: Partial<ThemePrefs> = { ...patch };
+  if (patch.aiThinkDelayMs !== undefined) {
+    normalizedPatch.aiThinkDelayMs = clampAiThinkDelayMs(patch.aiThinkDelayMs);
+  }
+  if (patch.customBaseScore !== undefined) {
+    normalizedPatch.customBaseScore = sanitizeCustomBaseScore(patch.customBaseScore);
+  }
   currentPrefs = { ...currentPrefs, ...normalizedPatch };
   applyToDom(currentPrefs);
   try {

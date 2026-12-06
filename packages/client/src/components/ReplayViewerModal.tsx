@@ -3,12 +3,16 @@ import { MatchRecordVM } from '../types/viewModel';
 import { ModalShell } from './Modals';
 import { TileSVG } from './TileSVG';
 import { soundEngine } from '../utils/audio';
+import { useViewport } from '../utils/fullscreen';
 
 export const ReplayViewerModal: React.FC<{
   records: MatchRecordVM[];
   onLoadReplay?: (recordId: string) => Promise<MatchRecordVM | null>;
   onClose: () => void;
 }> = ({ records, onLoadReplay, onClose }) => {
+  const vp = useViewport();
+  const isNarrowReplay = vp.width <= 720;
+  const isShortReplay = vp.height <= 420;
   const [selected, setSelected] = useState<MatchRecordVM | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -330,7 +334,7 @@ export const ReplayViewerModal: React.FC<{
               </div>
 
               {/* 4-player hands/melds snapshot */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: vp.width < 520 ? '1fr' : '1fr 1fr', gap: isShortReplay ? 5 : 6 }}>
                 {selected.players.map((p, seat) => (
                   <div
                     key={seat}
@@ -338,24 +342,24 @@ export const ReplayViewerModal: React.FC<{
                       background:
                         currentFrame.actorSeat === seat
                           ? 'rgba(180, 115, 22, 0.32)'
-                          : 'rgba(0,0,0,0.34)',
+                          : 'rgba(18, 6, 4, 0.54)',
                       border:
                         currentFrame.actorSeat === seat
                           ? '1px solid #fde047'
                           : '1px solid rgba(255,255,255,0.12)',
                       borderRadius: 8,
-                      padding: '5px 7px',
+                      padding: isShortReplay ? '4px 6px' : '5px 7px',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 3 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: isShortReplay ? 2 : 3 }}>
                       <strong style={{ color: '#fff6df' }}>{p.nickname}</strong>
                       <span style={{ color: '#fde047' }}>
                         分: {currentFrame.scores[seat] ?? p.score} · 手牌 {(currentFrame.hands[seat] || []).length}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-                      {(currentFrame.hands[seat] || []).slice(0, 14).map((t, ti) => (
-                        <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={20} />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: isNarrowReplay ? 1 : 2 }}>
+                      {(currentFrame.hands[seat] || []).slice(0, 15).map((t, ti) => (
+                        <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={isNarrowReplay ? 15 : 20} />
                       ))}
                     </div>
                   </div>

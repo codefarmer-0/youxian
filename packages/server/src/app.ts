@@ -30,6 +30,7 @@ export function createServerApp(overrides: Partial<ServerConfig> = {}): YouxianS
   const config = loadConfig(overrides);
   const db = new AppDatabase(config.dbPath, { testMaxAssets: config.testMaxAssets });
   const auth = new AuthService(db, config);
+  auth.ensureBootstrapAdmin();
   const economy = new EconomyService(db, config);
   const clubs = new ClubService(db, economy);
   const ops = new OpsService(db);

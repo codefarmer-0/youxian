@@ -394,7 +394,7 @@ export function buildTableStateVM(params: {
           zhongZhuang: true,
           lianZhong: true,
           xingMode: 'fan' as const,
-          biHu: false,
+          biHu: true,
           maxCap: 80,
           aiFill: true,
           payMode: 'host' as const,

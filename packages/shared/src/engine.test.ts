@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ALLOWED_BASE_SCORES,
   ALL_SEATS,
+  DEFAULT_ROOM_CONFIG,
   GAME_STATE_SCHEMA_VERSION,
   MASKED_TILE_ID,
   TOTAL_TILES,
@@ -24,6 +26,7 @@ import {
   isRedTile,
   isRoundOver,
   replayRoundFrames,
+  sanitizeBaseScore,
   sanitizeStateForSeat,
   scoreHuCandidate,
   serializeGameState,
@@ -1026,5 +1029,251 @@ describe('攸县碰胡 - 听牌提示（Ting Helper）准确性、防泄密与�
       avgMs < 5,
       `getDiscardTingHints 平均单次耗时应 < 5ms，实际 ${avgMs.toFixed(3)}ms`,
     );
+  });
+});
+
+describe('攸县碰胡 - 底分白名单校验与「有胡必胡 · 按顺位抢胡」全场景', () => {
+  it('ALLOWED_BASE_SCORES / sanitizeBaseScore 严守白名单且 DEFAULT_ROOM_CONFIG.mustHu 默认开启', () => {
+    assert.equal(DEFAULT_ROOM_CONFIG.mustHu, true);
+    assert.deepEqual([...ALLOWED_BASE_SCORES], [1, 2, 5, 10, 20, 50, 100]);
+    for (const v of ALLOWED_BASE_SCORES) {
+      assert.equal(sanitizeBaseScore(v), v);
+    }
+    assert.equal(sanitizeBaseScore(999999), 1);
+    assert.equal(sanitizeBaseScore(3), 1);
+    assert.equal(sanitizeBaseScore(0), 1);
+    assert.equal(sanitizeBaseScore(-10), 1);
+    assert.equal(sanitizeBaseScore(Number.NaN, 5), 5);
+  });
+
+  it('有胡必胡（mustHu=true）：出牌三胡/双胡顺位抢胡、翻底牌自摸截下家与下家截对家、天胡必胡禁 PASS', () => {
+    const base = createMatchState({
+      seed: 20260601,
+      config: { autoWinSpecialHand: false, mustHu: true, enableRedBlackHu: false, xingMode: 'NONE' },
+    });
+
+    // 4 副互不重叠的听「一(1)」14张手牌（分别使用副本 0, 1, 2, 3）
+    const waitCodes: TileCode[] = [2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16];
+    const handCopy = (copyIdx: 0 | 1 | 2 | 3): TileId[] =>
+      waitCodes.map((c) => (c - 1) * 4 + copyIdx);
+
+    const winOne: TileId = (1 - 1) * 4 + 0; // code 1 copy 0
+    // 构造不会听 code 1 的 14 张安全手牌（从剩余牌中拿 10/17/18/19/20 + 杂牌）
+    const buildPoolFor = (hands: TileId[][], extra: TileId[] = []): TileId[] =>
+      remainingDeckExcluding([...hands.flat(), ...extra]);
+
+    // 1) 出牌三胡：Seat 0 打出 winOne，Seat 1/2/3 同时可胡 -> 下家 Seat 1 顺位抢胡且必胡禁 PASS
+    {
+      const h1 = handCopy(0);
+      const h2 = handCopy(1);
+      const h3 = handCopy(2);
+      const pool = buildPoolFor([h1, h2, h3], [winOne]).filter((id) => tileIdToCode(id) !== 1);
+      const otherOnes = buildPoolFor([h1, h2, h3], [winOne]).filter((id) => tileIdToCode(id) === 1);
+      const h0 = [winOne, ...pool.slice(0, 14)];
+      const deck = [...otherOnes, ...pool.slice(14)];
+
+      const st: GameState = {
+        ...base,
+        phase: 'WAIT_DISCARD',
+        dealerSeat: 0,
+        currentTurnSeat: 0,
+        isDealerFirstDiscard: false,
+        activeTile: null,
+        pendingClaims: [],
+        openingHuSeat: null,
+        actionScoreLog: [],
+        players: [
+          { ...base.players[0], hand: h0, melds: [], discards: [] },
+          { ...base.players[1], hand: h1, melds: [], discards: [] },
+          { ...base.players[2], hand: h2, melds: [], discards: [] },
+          { ...base.players[3], hand: h3, melds: [], discards: [] },
+        ],
+        deck,
+      };
+      assertGameInvariants(st);
+
+      const claimed = applyAction(st, { seat: 0, type: 'DISCARD', tileId: winOne });
+      assert.equal(claimed.phase, 'WAIT_CLAIM');
+      assert.equal(claimed.pendingClaims.length, 1, 'mustHu 必胡时只应锁定最高顺位 1 家');
+      assert.equal(claimed.pendingClaims[0].seat, 1, '出牌三胡必须由下家 Seat 1 抢胡');
+      const s1Opts = getAvailableActions(claimed, 1);
+      assert.equal(s1Opts.length, 1);
+      assert.equal(s1Opts[0].type, 'HU');
+      assert.equal(s1Opts[0].forced, true);
+      assert.equal(getAvailableActions(claimed, 2).length, 0);
+      assert.equal(getAvailableActions(claimed, 3).length, 0);
+      assert.throws(() => applyAction(claimed, { seat: 1, type: 'PASS' }), /not allowed/);
+
+      const won = applyAction(claimed, { seat: 1, type: 'HU', tileId: winOne });
+      assertGameInvariants(won);
+      assert.equal(won.phase, 'ROUND_END');
+      assert.equal(won.roundResult?.winnerSeat, 1);
+    }
+
+    // 2) 出牌双胡：Seat 0 打出 winOne，仅 Seat 2（对家）与 Seat 3（上家）可胡 -> 对家 Seat 2 截上家 Seat 3
+    {
+      const h2 = handCopy(1);
+      const h3 = handCopy(2);
+      const nonOnes = buildPoolFor([h2, h3], [winOne]).filter((id) => tileIdToCode(id) !== 1);
+      const otherOnes = buildPoolFor([h2, h3], [winOne]).filter((id) => tileIdToCode(id) === 1);
+      // 给 Seat 1 凑一副绝不听 code 1 的杂牌（避开 2,3 搭子）
+      const h1 = nonOnes.filter((id) => tileIdToCode(id) !== 2 && tileIdToCode(id) !== 3).slice(0, 14);
+      const restNonOnes = nonOnes.filter((id) => !h1.includes(id));
+      const h0 = [winOne, ...restNonOnes.slice(0, 14)];
+      const deck = [...otherOnes, ...restNonOnes.slice(14)];
+
+      const st: GameState = {
+        ...base,
+        phase: 'WAIT_DISCARD',
+        dealerSeat: 0,
+        currentTurnSeat: 0,
+        isDealerFirstDiscard: false,
+        activeTile: null,
+        pendingClaims: [],
+        openingHuSeat: null,
+        actionScoreLog: [],
+        players: [
+          { ...base.players[0], hand: h0, melds: [], discards: [] },
+          { ...base.players[1], hand: h1, melds: [], discards: [] },
+          { ...base.players[2], hand: h2, melds: [], discards: [] },
+          { ...base.players[3], hand: h3, melds: [], discards: [] },
+        ],
+        deck,
+      };
+      assertGameInvariants(st);
+
+      const claimed = applyAction(st, { seat: 0, type: 'DISCARD', tileId: winOne });
+      assert.equal(claimed.phase, 'WAIT_CLAIM');
+      assert.equal(claimed.pendingClaims.length, 1);
+      assert.equal(claimed.pendingClaims[0].seat, 2, '出牌双胡必须由对家 Seat 2 截胡上家 Seat 3');
+      assert.throws(() => applyAction(claimed, { seat: 2, type: 'PASS' }), /not allowed/);
+      const won = applyAction(claimed, { seat: 2, type: 'HU', tileId: winOne });
+      assert.equal(won.roundResult?.winnerSeat, 2);
+    }
+
+    // 3) 翻底牌双胡（自摸截下家）：Seat 3 出安全废牌 -> Seat 0 翻出 winOne，Seat 0 与 Seat 1 均听 -> 自摸 Seat 0 截下家 Seat 1
+    {
+      const h0 = handCopy(3);
+      const h1 = handCopy(0);
+      const h2 = handCopy(1);
+      const rest = buildPoolFor([h0, h1, h2], [winOne]).filter((id) => tileIdToCode(id) !== 1);
+      const otherOnes = buildPoolFor([h0, h1, h2], [winOne]).filter((id) => tileIdToCode(id) === 1);
+      const h3 = rest.slice(0, 15);
+      const s3Discard = h3.find((id) => tileIdToCode(id) === 20) ?? h3[h3.length - 1];
+      const s3DiscardCode = tileIdToCode(s3Discard);
+      const deck = [winOne, ...otherOnes, ...rest.slice(15)];
+
+      const st: GameState = {
+        ...base,
+        phase: 'WAIT_DISCARD',
+        dealerSeat: 3,
+        currentTurnSeat: 3,
+        isDealerFirstDiscard: false,
+        activeTile: null,
+        pendingClaims: [],
+        openingHuSeat: null,
+        actionScoreLog: [],
+        players: [
+          { ...base.players[0], hand: h0, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[1], hand: h1, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[2], hand: h2, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[3], hand: h3, melds: [], discards: [] },
+        ],
+        deck,
+      };
+      assertGameInvariants(st);
+
+      const claimed = applyAction(st, { seat: 3, type: 'DISCARD', tileId: s3Discard });
+      assert.equal(claimed.phase, 'WAIT_CLAIM');
+      assert.equal(claimed.activeTile?.source, 'DECK');
+      assert.equal(claimed.activeTile?.fromSeat, 0);
+      assert.equal(claimed.pendingClaims.length, 1);
+      assert.equal(claimed.pendingClaims[0].seat, 0, '翻底牌双胡必须自摸 Seat 0 优先截下家 Seat 1');
+      assert.throws(() => applyAction(claimed, { seat: 0, type: 'PASS' }), /not allowed/);
+      const won = applyAction(claimed, { seat: 0, type: 'HU', tileId: winOne });
+      assert.equal(won.roundResult?.winnerSeat, 0);
+      assert.ok(won.roundResult?.huTypes.includes('ZI_MO'));
+    }
+
+    // 4) 翻底牌双胡（下家截对家）：Seat 0 翻出 winOne（Seat 0 不胡），Seat 1（下家）与 Seat 2（对家）均胡 -> 下家 Seat 1 截对家 Seat 2
+    {
+      const h1 = handCopy(0);
+      const h2 = handCopy(1);
+      const nonOnes = buildPoolFor([h1, h2], [winOne]).filter((id) => tileIdToCode(id) !== 1);
+      const otherOnes = buildPoolFor([h1, h2], [winOne]).filter((id) => tileIdToCode(id) === 1);
+      const h0 = nonOnes.filter((id) => tileIdToCode(id) !== 2 && tileIdToCode(id) !== 3).slice(0, 14);
+      const restNonOnes = nonOnes.filter((id) => !h0.includes(id));
+      const h3 = restNonOnes.slice(0, 15);
+      const s3Discard = h3.find((id) => tileIdToCode(id) === 20) ?? h3[h3.length - 1];
+      const s3DiscardCode = tileIdToCode(s3Discard);
+      const deck = [winOne, ...otherOnes, ...restNonOnes.slice(15)];
+
+      const st: GameState = {
+        ...base,
+        phase: 'WAIT_DISCARD',
+        dealerSeat: 3,
+        currentTurnSeat: 3,
+        isDealerFirstDiscard: false,
+        activeTile: null,
+        pendingClaims: [],
+        openingHuSeat: null,
+        actionScoreLog: [],
+        players: [
+          { ...base.players[0], hand: h0, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[1], hand: h1, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[2], hand: h2, melds: [], discards: [], passedChi: [s3DiscardCode], passedPeng: [s3DiscardCode] },
+          { ...base.players[3], hand: h3, melds: [], discards: [] },
+        ],
+        deck,
+      };
+      assertGameInvariants(st);
+
+      const claimed = applyAction(st, { seat: 3, type: 'DISCARD', tileId: s3Discard });
+      assert.equal(claimed.phase, 'WAIT_CLAIM');
+      assert.equal(claimed.activeTile?.source, 'DECK');
+      assert.equal(claimed.activeTile?.fromSeat, 0);
+      assert.equal(claimed.pendingClaims.length, 1);
+      assert.equal(claimed.pendingClaims[0].seat, 1, '翻底牌双胡必须由下家 Seat 1 截对家 Seat 2');
+      assert.throws(() => applyAction(claimed, { seat: 1, type: 'PASS' }), /not allowed/);
+      const won = applyAction(claimed, { seat: 1, type: 'HU', tileId: winOne });
+      assert.equal(won.roundResult?.winnerSeat, 1);
+    }
+
+    // 5) 天胡必胡且禁止 PASS
+    {
+      const dealerWinHand = [winOne, ...handCopy(0)]; // 15 张直接成胡
+      const pool = remainingDeckExcluding(dealerWinHand);
+      const tianState: GameState = {
+        ...base,
+        phase: 'WAIT_CLAIM',
+        dealerSeat: 0,
+        currentTurnSeat: 0,
+        openingHuSeat: 0,
+        activeTile: null,
+        pendingClaims: [
+          {
+            seat: 0,
+            options: [{ type: 'HU', forced: true }],
+            chosen: null,
+          },
+        ],
+        actionScoreLog: [],
+        players: [
+          { ...base.players[0], hand: dealerWinHand, melds: [], discards: [] },
+          { ...base.players[1], hand: pool.slice(0, 14), melds: [], discards: [] },
+          { ...base.players[2], hand: pool.slice(14, 28), melds: [], discards: [] },
+          { ...base.players[3], hand: pool.slice(28, 42), melds: [], discards: [] },
+        ],
+        deck: pool.slice(42),
+      };
+      assertGameInvariants(tianState);
+
+      assert.throws(() => applyAction(tianState, { seat: 0, type: 'PASS' }), /not allowed/);
+      const won = applyAction(tianState, { seat: 0, type: 'HU' });
+      assertGameInvariants(won);
+      assert.equal(won.phase, 'ROUND_END');
+      assert.equal(won.roundResult?.winnerSeat, 0);
+      assert.ok(won.roundResult?.huTypes.includes('TIAN_HU'));
+    }
   });
 });

@@ -18,6 +18,8 @@ export interface ServerConfig {
   jwtAccessTtlSec: number;
   jwtRefreshTtlSec: number;
   adminApiKey: string;
+  adminUsername: string;
+  adminPassword: string;
   corsOrigin: string;
   sandboxPayment: boolean;
   testMaxAssets: boolean;
@@ -76,6 +78,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     jwtAccessTtlSec: envInt('JWT_ACCESS_TTL_SEC', 7200),
     jwtRefreshTtlSec: envInt('JWT_REFRESH_TTL_SEC', 86400 * 14),
     adminApiKey: process.env.ADMIN_API_KEY ?? 'youxian-admin-dev-key-change-in-prod',
+    adminUsername: (process.env.ADMIN_USERNAME ?? '').trim(),
+    adminPassword: process.env.ADMIN_PASSWORD ?? '',
     corsOrigin: process.env.CORS_ORIGIN ?? '*',
     sandboxPayment: envBool('SANDBOX_PAYMENT', nodeEnv !== 'production'),
     testMaxAssets: defaultTestMaxAssets,

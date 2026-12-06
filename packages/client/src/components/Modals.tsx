@@ -11,6 +11,7 @@ import {
   AI_SPEED_PRESETS,
   CARD_BACKS,
   computeStepDelayMs,
+  CUSTOM_BASE_SCORES,
   TABLE_THEMES,
   useThemePrefs,
 } from '../utils/themePrefs';
@@ -62,7 +63,8 @@ export const ModalShell: React.FC<{
   children: React.ReactNode;
 }> = ({ title, subtitle, onClose, hideClose = false, width = 560, ornament, footer, children }) => {
   const vp = useViewport();
-  const isShort = vp.height <= 420;
+  const isShort = vp.height <= 430;
+  const isNarrowW = vp.width <= 430;
 
   useEffect(() => {
     if (hideClose) return;
@@ -129,7 +131,8 @@ export const ModalShell: React.FC<{
             alignSelf: 'center',
             marginTop: isShort ? -16 : -20,
             marginBottom: subtitle ? 1 : 2,
-            padding: isShort ? '3px 18px' : '5px 24px',
+            padding: isNarrowW ? '4px 12px' : isShort ? '3px 18px' : '5px 24px',
+            maxWidth: isNarrowW ? 'calc(100% - 76px)' : 'calc(100% - 84px)',
             borderRadius: 999,
             background: 'linear-gradient(180deg, #b81d18 0%, #7f1010 60%, #4d0808 100%)',
             border: '2px solid #fde047',
@@ -137,7 +140,7 @@ export const ModalShell: React.FC<{
               '0 4px 0 #380505, 0 8px 18px rgba(0,0,0,0.68), inset 0 1px 2px rgba(255,248,210,0.58)',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 8,
+            gap: isNarrowW ? 5 : 8,
             flexShrink: 0,
             zIndex: 5,
           }}
@@ -153,21 +156,24 @@ export const ModalShell: React.FC<{
               flexShrink: 0,
             }}
           />
-          <RuyiCloudEndSVG />
+          {!isNarrowW && <RuyiCloudEndSVG />}
           <div
             className="gold-text"
             style={{
               fontFamily: 'var(--font-serif)',
-              fontSize: isShort ? 16.5 : 19,
+              fontSize: isNarrowW ? 14 : isShort ? 16 : 19,
               fontWeight: 900,
-              letterSpacing: 2.2,
+              letterSpacing: isNarrowW ? 0.8 : 2.2,
               lineHeight: 1.15,
               whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              minWidth: 0,
             }}
           >
             {title}
           </div>
-          <RuyiCloudEndSVG flip />
+          {!isNarrowW && <RuyiCloudEndSVG flip />}
           <span
             aria-hidden="true"
             style={{
@@ -285,10 +291,11 @@ export const CreateRoomModal: React.FC<{
   const [themePrefs, setThemePrefs] = useThemePrefs();
   const [cfg, setCfg] = useState<RoomConfigVM>({
     ...initial,
+    baseScore: initial === DEFAULT_ROOM_CONFIG ? themePrefs.customBaseScore : (initial.baseScore || themePrefs.customBaseScore),
     aiActionDelayMs: initial.aiActionDelayMs ?? themePrefs.aiThinkDelayMs,
   });
   const vp = useViewport();
-  const isCompactH = vp.height <= 400;
+  const isCompactH = vp.height <= 430;
   const isPortrait = vp.isNarrowPortrait;
 
   const OptionBtn: React.FC<{ active: boolean; label: string; onClick: () => void }> = ({
@@ -303,10 +310,10 @@ export const CreateRoomModal: React.FC<{
         onClick();
       }}
       style={{
-        padding: isCompactH ? '4.5px 10px' : '7px 12px',
-        minHeight: isCompactH ? 28 : 30,
+        padding: isCompactH ? '2.5px 8px' : '6px 11px',
+        minHeight: isCompactH ? 25 : 29,
         borderRadius: 8,
-        fontSize: isCompactH ? 11.5 : 12,
+        fontSize: isCompactH ? 11 : 12,
         fontWeight: 700,
         border: active ? '1.5px solid #ffe48a' : '1px solid rgba(230,182,71,0.35)',
         background: active
@@ -314,6 +321,7 @@ export const CreateRoomModal: React.FC<{
           : 'rgba(18, 6, 4, 0.54)',
         boxShadow: active ? undefined : 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
         color: active ? '#2b1005' : '#f0dec0',
+        whiteSpace: 'nowrap',
       }}
     >
       {label}
@@ -335,8 +343,9 @@ export const CreateRoomModal: React.FC<{
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 6,
-        padding: isCompactH ? '4px 6px' : '6px 8px',
+        gap: 5,
+        padding: isCompactH ? '3px 6px' : '5px 8px',
+        minHeight: isCompactH ? 26 : 30,
         borderRadius: 8,
         border: checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.28)',
         background: checked
@@ -349,8 +358,8 @@ export const CreateRoomModal: React.FC<{
     >
       <span
         style={{
-          width: 15,
-          height: 15,
+          width: 14,
+          height: 14,
           borderRadius: 4,
           flexShrink: 0,
           background: checked
@@ -361,7 +370,7 @@ export const CreateRoomModal: React.FC<{
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: 900,
           boxShadow: checked ? '0 0 6px rgba(250,204,21,0.4)' : 'none',
         }}
@@ -369,8 +378,8 @@ export const CreateRoomModal: React.FC<{
         {checked ? '✓' : ''}
       </span>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap' }}>{label}</div>
-        {desc && (
+        <div style={{ fontSize: isCompactH ? 11 : 11.5, fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap' }}>{label}</div>
+        {desc && !isCompactH && (
           <div style={{ fontSize: 9.5, color: '#cbb78e', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {desc}
           </div>
@@ -384,10 +393,10 @@ export const CreateRoomModal: React.FC<{
       title="创建攸县碰胡房间"
       subtitle={isCompactH ? undefined : '正宗湖南攸县四人碰胡 · 自由定制房规'}
       onClose={onClose}
-      width={580}
+      width={590}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '5px 16px' : '7px 18px', fontSize: 13 }}>
+          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', fontSize: 12.5 }}>
             取消
           </button>
           <button
@@ -398,35 +407,35 @@ export const CreateRoomModal: React.FC<{
               onCreate(cfg);
             }}
             className="btn-gold"
-            style={{ padding: isCompactH ? '5px 22px' : '7px 26px', fontSize: 13.5 }}
+            style={{ padding: isCompactH ? '4px 20px' : '7px 26px', fontSize: 13 }}
           >
             {creating ? '正在创建...' : '立即创建房间'}
           </button>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 9 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>局数人数</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>局数人数</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
             <OptionBtn active={cfg.rounds === 4} label="4人 · 4局 (快速)" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
             <OptionBtn active={cfg.rounds === 8} label="4人 · 8局 (1元宝)" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
             <OptionBtn active={cfg.rounds === 16} label="4人 · 16局 (2元宝)" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>醒牌玩法</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>醒牌玩法</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
             <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒 (下张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
             <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒 (同张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
             <OptionBtn active={cfg.xingMode === 'none'} label="无醒" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
             {[64, 128, 256, 0].map((cap) => (
               <OptionBtn
                 key={cap}
@@ -438,13 +447,36 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>特色选项</span>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>底分设置</span>
+          <div
+            style={
+              vp.width <= 430
+                ? { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }
+                : { display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 4 : 6 }
+            }
+          >
+            {CUSTOM_BASE_SCORES.map((bs) => (
+              <OptionBtn
+                key={bs}
+                active={cfg.baseScore === bs}
+                label={`${bs}分`}
+                onClick={() => {
+                  setCfg({ ...cfg, baseScore: bs });
+                  setThemePrefs({ customBaseScore: bs });
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>特色选项</span>
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: isPortrait ? 'repeat(auto-fit, minmax(112px, 1fr))' : 'repeat(3, minmax(0, 1fr))',
-              gap: isCompactH ? 5 : 6,
+              gap: isCompactH ? 4 : 6,
             }}
           >
             <TogglePill
@@ -456,7 +488,7 @@ export const CreateRoomModal: React.FC<{
             <TogglePill
               checked={cfg.biHu}
               label="有胡必胡"
-              desc="可胡自动必胡"
+              desc="可胡不可过·按序抢胡"
               onToggle={() => setCfg({ ...cfg, biHu: !cfg.biHu })}
             />
             <TogglePill
@@ -468,9 +500,9 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 4 : 6 }}>
             {AI_SPEED_PRESETS.map((p) => {
               const curMs = cfg.aiActionDelayMs ?? themePrefs.aiThinkDelayMs;
               return (
@@ -488,9 +520,9 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>房费支付</span>
-          <div style={{ display: 'flex', gap: isCompactH ? 6 : 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>房费支付</span>
+          <div style={{ display: 'flex', gap: isCompactH ? 5 : 7 }}>
             <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
             <OptionBtn active={cfg.payMode === 'aa'} label="AA均摊" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
           </div>
@@ -513,13 +545,34 @@ export const JoinRoomModal: React.FC<{
 
   const pushDigit = (d: string) => {
     soundEngine.playClick();
-    if (digits.length >= 6) return;
-    const next = digits + d;
-    setDigits(next);
-    if (next.length === 6) {
-      onJoin(next);
-    }
+    setDigits((prev) => {
+      if (prev.length >= 6) return prev;
+      const next = prev + d;
+      if (next.length === 6) {
+        onJoin(next);
+      }
+      return next;
+    });
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (joining) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        pushDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        soundEngine.playClick();
+        setDigits((s) => s.slice(0, -1));
+      } else if (e.key === 'Enter' && digits.length === 6) {
+        e.preventDefault();
+        onJoin(digits);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [joining, digits, onJoin]);
 
   return (
     <ModalShell title="加入好友房间" subtitle={isCompactH ? undefined : '请输入 6 位数字房间号'} onClose={onClose} width={380}>
@@ -632,6 +685,8 @@ export const JoinRoomModal: React.FC<{
 export const SettingsModal: React.FC<{
   audio: AudioSettings;
   onUpdateAudio: (patch: Partial<AudioSettings>) => void;
+  roomAiSpeedMs?: number;
+  isOnlineRoomMember?: boolean;
   onSyncOnlineAiSpeed?: (ms: number) => void;
   onClose: () => void;
   onCheckUpdate?: () => Promise<UpdateCheckResult>;
@@ -642,6 +697,8 @@ export const SettingsModal: React.FC<{
 }> = ({
   audio,
   onUpdateAudio,
+  roomAiSpeedMs,
+  isOnlineRoomMember = false,
   onSyncOnlineAiSpeed,
   onClose,
   onCheckUpdate,
@@ -658,23 +715,40 @@ export const SettingsModal: React.FC<{
   const [settingsTab, setSettingsTab] = useState<'audio' | 'visual' | 'system'>('audio');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const [speedLockHint, setSpeedLockHint] = useState<string | null>(null);
+
+  const isSpeedLockedByOwner = isOnlineRoomMember && !onSyncOnlineAiSpeed;
+  const effectiveAiSpeedMs =
+    isOnlineRoomMember && roomAiSpeedMs !== undefined
+      ? roomAiSpeedMs
+      : themePrefs.aiThinkDelayMs;
 
   const handleSetAiSpeed = (ms: number) => {
+    if (isSpeedLockedByOwner) {
+      setSpeedLockHint(`当前房间 AI 速度由房主控制（${(effectiveAiSpeedMs / 1000).toFixed(1)}s）`);
+      return;
+    }
+    setSpeedLockHint(null);
     setThemePrefs({ aiThinkDelayMs: ms });
     onSyncOnlineAiSpeed?.(ms);
   };
-  const stepDelayMs = computeStepDelayMs(themePrefs.aiThinkDelayMs);
+  const stepDelayMs = computeStepDelayMs(effectiveAiSpeedMs);
 
   return (
-    <ModalShell title="系统与影音设置" subtitle="影音播报 · 3D 画面牌桌 · 对局与系统" onClose={onClose} width={520}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 7 : 10 }}>
+    <ModalShell
+      title="系统与影音设置"
+      subtitle={isCompactH ? undefined : '影音播报 · 3D 画面牌桌 · 对局与系统'}
+      onClose={onClose}
+      width={520}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 10 }}>
         {/* 3 Guofeng Jade Segmented Tabs (zero thousand-pixel scrolling wall!) */}
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
             gap: 5,
-            padding: 3,
+            padding: isCompactH ? 2 : 3,
             borderRadius: 11,
             background: 'rgba(12, 5, 3, 0.62)',
             border: '1px solid rgba(236, 190, 82, 0.34)',
@@ -697,7 +771,8 @@ export const SettingsModal: React.FC<{
                   setSettingsTab(id);
                 }}
                 style={{
-                  padding: '6px 6px',
+                  padding: isCompactH ? '4px 6px' : '6px 6px',
+                  minHeight: 28,
                   borderRadius: 8,
                   fontSize: 12,
                   fontWeight: 800,
@@ -731,25 +806,25 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 1: 影音播报 */}
         {settingsTab === 'audio' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
             {/* Master Mute */}
             <div
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
                 borderRadius: 10,
-                padding: '7px 10px',
+                padding: isCompactH ? '4px 9px' : '7px 10px',
               }}
             >
-              <span style={{ fontSize: 12.5, fontWeight: 700 }}>总静音开关</span>
-              <div style={{ display: 'flex', gap: 7 }}>
+              <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700 }}>总静音开关</span>
+              <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   className="btn-wood"
-                  style={{ padding: '4px 11px', fontSize: 11.5 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 10px', minHeight: 28, fontSize: 11 }}
                   onClick={() => soundEngine.playAction('hu')}
                 >
                   试听胡牌音效
@@ -757,7 +832,7 @@ export const SettingsModal: React.FC<{
                 <button
                   type="button"
                   className={audio.muted ? 'btn-red' : 'btn-jade'}
-                  style={{ padding: '4px 14px', fontSize: 11.5 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 13px', minHeight: 28, fontSize: 11 }}
                   onClick={() => onUpdateAudio({ muted: !audio.muted })}
                 >
                   {audio.muted ? '已静音' : '已开启'}
@@ -768,29 +843,29 @@ export const SettingsModal: React.FC<{
             {/* BGM Toggle + Custom Gilded Slider */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '4px 9px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
+                gap: isCompactH ? 3 : 6,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <MusicIcon size={14} /> 国风背景音乐 (BGM)
+                <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <MusicIcon size={13} /> 国风背景音乐 (BGM)
                 </span>
                 <button
                   type="button"
                   className={audio.bgmEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 13px', minHeight: 28, fontSize: 11 }}
                   onClick={() => onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false })}
                 >
                   {audio.bgmEnabled && !audio.muted ? '开启' : '关闭'}
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: '#d7c094' }}>
                 <span>音量</span>
                 <input
                   type="range"
@@ -813,29 +888,29 @@ export const SettingsModal: React.FC<{
             {/* SFX Toggle + Custom Gilded Slider */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '4px 9px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
+                gap: isCompactH ? 3 : 6,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <SoundIcon size={14} /> 牌桌落牌音效
+                <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <SoundIcon size={13} /> 牌桌落牌音效
                 </span>
                 <button
                   type="button"
                   className={audio.sfxEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 13px', minHeight: 28, fontSize: 11 }}
                   onClick={() => onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false })}
                 >
                   {audio.sfxEnabled && !audio.muted ? '开启' : '关闭'}
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: '#d7c094' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: '#d7c094' }}>
                 <span>音量</span>
                 <input
                   type="range"
@@ -859,23 +934,23 @@ export const SettingsModal: React.FC<{
             {/* Voice Toggle + Pack Selector */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '4px 9px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 7,
+                gap: isCompactH ? 4 : 7,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <VoiceIcon size={14} /> 出牌与吃碰胡语音
+                <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <VoiceIcon size={13} /> 出牌与吃碰胡语音
                 </span>
                 <button
                   type="button"
                   className={audio.voiceEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}
-                  style={{ padding: '3px 14px', fontSize: 11.5 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 13px', minHeight: 28, fontSize: 11 }}
                   onClick={() => onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false })}
                 >
                   {audio.voiceEnabled && !audio.muted ? '开启' : '关闭'}
@@ -886,7 +961,7 @@ export const SettingsModal: React.FC<{
                   <button
                     type="button"
                     className={audio.voicePack === 'female' ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '3px 12px', fontSize: 11.5 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 11px', minHeight: 28, fontSize: 11 }}
                     onClick={() => {
                       onUpdateAudio({ voicePack: 'female', voiceEnabled: true, muted: false });
                       setTimeout(() => soundEngine.playTileVoice(7, true), 30);
@@ -898,7 +973,7 @@ export const SettingsModal: React.FC<{
                     <button
                       type="button"
                       className={audio.voicePack === 'male' ? 'btn-gold' : 'btn-wood'}
-                      style={{ padding: '3px 12px', fontSize: 11.5 }}
+                      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 11px', minHeight: 28, fontSize: 11 }}
                       onClick={() => {
                         onUpdateAudio({ voicePack: 'male', voiceEnabled: true, muted: false });
                         setTimeout(() => soundEngine.playTileVoice(7, true), 30);
@@ -911,7 +986,7 @@ export const SettingsModal: React.FC<{
                 <button
                   type="button"
                   className="btn-wood"
-                  style={{ padding: '3px 11px', fontSize: 11 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 10px', minHeight: 28, fontSize: 11 }}
                   onClick={() => soundEngine.playTileVoice(2, false)}
                 >
                   试听「小二」
@@ -1201,7 +1276,7 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 3: 对局与系统 */}
         {settingsTab === 'system' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 9 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
             {/* Configurable AI Thinking Speed Card (Live Effective + Persisted) */}
             <div
               style={{
@@ -1209,15 +1284,15 @@ export const SettingsModal: React.FC<{
                 border: '1px solid rgba(230, 182, 71, 0.34)',
                 boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.1)',
                 borderRadius: 10,
-                padding: isCompactH ? '6px 9px' : '9px 11px',
+                padding: isCompactH ? '4px 8px' : '9px 11px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: isCompactH ? 5 : 7,
+                gap: isCompactH ? 3 : 7,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe594' }}>AI 思考速度</span>
+                  <span style={{ fontSize: isCompactH ? 11.5 : 12.5, fontWeight: 800, color: '#ffe594' }}>AI 思考速度</span>
                   {onSyncOnlineAiSpeed && (
                     <span
                       style={{
@@ -1232,6 +1307,22 @@ export const SettingsModal: React.FC<{
                       }}
                     >
                       房主实时同步
+                    </span>
+                  )}
+                  {isSpeedLockedByOwner && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        color: '#fde68a',
+                        background: 'rgba(146, 64, 14, 0.56)',
+                        border: '1px solid rgba(253, 224, 71, 0.45)',
+                        borderRadius: 999,
+                        padding: '0 6px',
+                        lineHeight: '15px',
+                      }}
+                    >
+                      房主控制
                     </span>
                   )}
                 </div>
@@ -1251,28 +1342,31 @@ export const SettingsModal: React.FC<{
                       boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
                     }}
                   >
-                    {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)} 秒
+                    {(effectiveAiSpeedMs / 1000).toFixed(1)} 秒
                   </span>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }}>
                 {AI_SPEED_PRESETS.map((p) => {
-                  const active = themePrefs.aiThinkDelayMs === p.ms;
+                  const active = effectiveAiSpeedMs === p.ms;
                   return (
                     <button
                       key={p.ms}
                       type="button"
+                      aria-disabled={isSpeedLockedByOwner}
                       onClick={() => {
                         soundEngine.playClick();
                         handleSetAiSpeed(p.ms);
                       }}
                       style={{
                         padding: isCompactH ? '4px 3px' : '5px 4px',
+                        minHeight: 28,
                         borderRadius: 8,
                         fontSize: isCompactH ? 10.5 : 11,
                         fontWeight: 800,
                         whiteSpace: 'nowrap',
+                        opacity: isSpeedLockedByOwner && !active ? 0.55 : 1,
                         border: active ? '1.5px solid #fef08a' : '1px solid rgba(230, 182, 71, 0.3)',
                         background: active
                           ? 'linear-gradient(180deg, #fae298, #c28316)'
@@ -1296,15 +1390,21 @@ export const SettingsModal: React.FC<{
                   min={500}
                   max={5000}
                   step={100}
-                  value={themePrefs.aiThinkDelayMs}
+                  disabled={isSpeedLockedByOwner}
+                  value={effectiveAiSpeedMs}
                   onChange={(e) => handleSetAiSpeed(Number(e.target.value))}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, opacity: isSpeedLockedByOwner ? 0.55 : 1 }}
                 />
                 <span style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>5.0s</span>
               </div>
+              {speedLockHint && (
+                <div style={{ fontSize: 10.5, color: '#fde68a', fontWeight: 700 }}>
+                  {speedLockHint}
+                </div>
+              )}
             </div>
 
-            <ServerConfigControl />
+            <ServerConfigControl dense={isCompactH} />
 
             {/* Version & In-App Auto-Update Check */}
             <div
@@ -1313,31 +1413,31 @@ export const SettingsModal: React.FC<{
                 border: '1px solid rgba(230,182,71,0.28)',
                 boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '4px 8px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 5,
+                gap: isCompactH ? 3 : 5,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: isCompactH ? 6 : 8 }}>
                   <img
                     src="./art/dock_update.webp"
                     alt="版本更新宝匣"
                     draggable={false}
                     style={{
-                      width: 26,
-                      height: 26,
+                      width: isCompactH ? 22 : 26,
+                      height: isCompactH ? 22 : 26,
                       objectFit: 'contain',
                       flexShrink: 0,
                       filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.65))',
                     }}
                   />
                   <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <div style={{ fontSize: isCompactH ? 11.5 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       版本与检查更新 {hasAppUpdate && <span style={{ color: '#f87171' }}>● 有新版</span>}
                     </div>
-                    <div style={{ fontSize: 11, color: '#d7c094' }}>
+                    <div style={{ fontSize: isCompactH ? 10 : 11, color: '#d7c094' }}>
                       当前版本：v{APP_VERSION} (Build {APP_VERSION_CODE})
                     </div>
                   </div>
@@ -1364,7 +1464,7 @@ export const SettingsModal: React.FC<{
                       }
                     }}
                     className={hasAppUpdate ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '5px 14px', fontSize: 11.5 }}
+                    style={{ padding: isCompactH ? '3px 12px' : '5px 14px', fontSize: isCompactH ? 11 : 11.5 }}
                   >
                     {checkingUpdate ? '检查中...' : '检查更新'}
                   </button>
@@ -1383,17 +1483,17 @@ export const SettingsModal: React.FC<{
                   border: '1px solid rgba(230,182,71,0.26)',
                   boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                   borderRadius: 10,
-                  padding: '8px 10px',
+                  padding: isCompactH ? '4px 9px' : '8px 10px',
                 }}
               >
-                <span style={{ fontSize: 12.5, fontWeight: 700 }}>实名防沉迷认证</span>
+                <span style={{ fontSize: isCompactH ? 11.5 : 12.5, fontWeight: 700 }}>实名防沉迷认证</span>
                 {realNameVerified ? (
-                  <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名认证</span>
+                  <span style={{ fontSize: 11.5, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名认证</span>
                 ) : (
                   <button
                     type="button"
                     className="btn-gold"
-                    style={{ padding: '4px 14px', fontSize: 12 }}
+                    style={{ padding: isCompactH ? '3px 12px' : '4px 14px', fontSize: isCompactH ? 11 : 12 }}
                     onClick={() => {
                       soundEngine.playClick();
                       onOpenRealName();
@@ -1406,11 +1506,11 @@ export const SettingsModal: React.FC<{
             )}
 
             {onLogout && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: isCompactH ? 0 : 2 }}>
                 <button
                   type="button"
                   className="btn-red"
-                  style={{ padding: '7px 20px', fontSize: 12.5 }}
+                  style={{ padding: isCompactH ? '4px 16px' : '7px 20px', fontSize: isCompactH ? 11.5 : 12.5 }}
                   onClick={() => {
                     soundEngine.playClick();
                     onLogout();
@@ -1518,6 +1618,8 @@ export const RealNameModal: React.FC<{
 /* ===== Authentic Youxian Penghu Rules Guide Modal (3-Tab Illustrated Cards) ===== */
 export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [tab, setTab] = useState<'deck' | 'actions' | 'hu'>('deck');
+  const vp = useViewport();
+  const isNarrow = vp.width < 520;
 
   return (
     <ModalShell title="湖南攸县碰胡玩法说明" subtitle="正宗四人碰胡子规则图解" onClose={onClose} width={600}>
@@ -1568,7 +1670,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         {tab === 'deck' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(236,190,82,0.28)', padding: 10, borderRadius: 10 }}>
+            <div style={{ display: 'flex', flexDirection: isNarrow ? 'column' : 'row', alignItems: isNarrow ? 'flex-start' : 'center', gap: isNarrow ? 8 : 12, background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(236,190,82,0.28)', padding: 10, borderRadius: 10 }}>
               <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                 <TileSVG value={2} isBig={false} size="xs" />
                 <TileSVG value={7} isBig={false} size="xs" />
@@ -1582,13 +1684,13 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 小写「一~十」、大写「壹~拾」各 4 张。其中<strong style={{ color: '#fca5a5' }}>二、七、十 / 贰、柒、拾</strong>为朱砂红字，其余为墨黑字。
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : 'repeat(3, 1fr)', gap: 8 }}>
               {[
                 ['4 人发牌与起手分', '庄家起手 15 张（不示众）、闲家各 14 张，余 23 张底牌。起手每坎「起手摸」每人 2 倍，起手提每人 10 倍。'],
                 ['明暗展示规范', '手坎暗放不示众、暗偎全暗、亮偎「两暗一明」、提牌「三暗一明」、跑牌四张全明，严防信息泄露。'],
                 ['零胡息与五福报警', '无 15 胡息门槛；凑齐「四清」且手牌仅剩一对时自动触发「五福报警」，随后成胡按五福/跑双 40 倍大番！'],
               ].map(([t, d]) => (
-                <div key={t} style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px' }}>
+                <div key={t} style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px' }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{t}</div>
                   <div style={{ fontSize: 11, color: '#e6d3ad' }}>{d}</div>
                 </div>
@@ -1599,29 +1701,29 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         {tab === 'actions' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ background: 'rgba(16, 104, 68, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 9, padding: '6px 10px', fontSize: 12 }}>
-              <strong style={{ color: '#6ee7b7' }}>动作优先级：</strong>
-              胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃
+            <div style={{ background: 'rgba(16, 104, 68, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 9, padding: '6px 10px', fontSize: 11.5 }}>
+              <strong style={{ color: '#6ee7b7' }}>动作优先级与有胡必胡：</strong>
+              胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；<strong>有胡必胡（默认开启）</strong>：可胡时不可过，多家同胡按自摸 &gt; 下家 &gt; 对家 &gt; 上家顺位抢胡。
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', gap: 9, alignItems: 'center' }}>
-                <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 8 }}>
+              <div style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', flexDirection: isNarrow ? 'column' : 'row', gap: isNarrow ? 6 : 9, alignItems: isNarrow ? 'flex-start' : 'center' }}>
+                <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
                   <TileSVG value={2} isBig={true} size="xs" />
                   <TileSVG value={7} isBig={true} size="xs" />
                   <TileSVG value={10} isBig={true} size="xs" />
                 </div>
-                <div style={{ fontSize: 11 }}>
+                <div style={{ fontSize: 11.5, lineHeight: 1.55 }}>
                   <strong style={{ color: '#fde047' }}>基础喜分（摸 / 放）：</strong>碰 1/3 倍 · 偎(扫) 2 倍 · 跑 4/12 倍 · 提 8 倍 · 起手摸 2 倍 · 起手提 10 倍。吃牌同张须下比，过张成臭。
                 </div>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', gap: 9, alignItems: 'center' }}>
-                <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+              <div style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', flexDirection: isNarrow ? 'column' : 'row', gap: isNarrow ? 6 : 9, alignItems: isNarrow ? 'flex-start' : 'center' }}>
+                <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
                   <TileSVG value={5} isBig={false} size="xs" />
                   <TileSVG value={5} isBig={false} size="xs" />
                   <TileSVG value={5} isBig={false} size="xs" />
                   <TileSVG value={5} isBig={false} size="xs" />
                 </div>
-                <div style={{ fontSize: 11 }}>
+                <div style={{ fontSize: 11.5, lineHeight: 1.55 }}>
                   <strong style={{ color: '#fde047' }}>三大 &amp; 四清喜分：</strong>已有 2 组碰/偎/坎/跑/提再碰偎为<strong>三大</strong>（碰 5/15 倍 · 偎 6 倍）；已有 3 组为<strong>四清</strong>（碰 5/30 倍 · 偎 6 倍）！
                 </div>
               </div>
@@ -1630,17 +1732,17 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         )}
 
         {tab === 'hu' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 7 }}>
             {[
               ['常规胡型（自摸 / 放炮）', '平胡 4/12 · 碰胡 5/15 · 偎胡 6 · 跑/破跑胡 8/24 · 提胡 12'],
               ['三大 & 四清成胡', '碰三大胡 9/27 · 偎三大胡 10 · 碰四清胡 9/42（包付 42 倍！）· 偎四清胡 10'],
               ['天地胡 & 特级大番', '天胡 每人 20 倍（消起手龙/坎分）· 地胡 庄家包付 24 倍 · 小七对 / 双龙 / 五福 / 跑双 均 40 倍大番！'],
-              ['五福报警 & 加番规则', '四清剩 1 对触发五福报警，后续成胡或四清后再跑提计五福/跑双；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。'],
+              ['有胡必胡 & 顺位抢胡', '有胡必胡（默认开启：可胡时不可过，多家同胡按自摸 > 下家 > 对家 > 上家顺位抢胡）；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。'],
             ].map(([title, desc]) => (
               <div
                 key={title}
                 style={{
-                  background: 'rgba(0,0,0,0.3)',
+                  background: 'rgba(18, 6, 4, 0.56)',
                   border: '1px solid rgba(230,182,71,0.28)',
                   borderRadius: 9,
                   padding: '8px 10px',
@@ -1682,10 +1784,14 @@ export const OfflineSetupModal: React.FC<{
   const [difficulty, setDifficulty] = useState<AiDifficultyVM>(initialDifficulty);
   const [subMode, setSubMode] = useState<'gold' | 'custom'>(initialSubMode);
   const [tier, setTier] = useState<GoldTier>('BEGINNER');
-  const [cfg, setCfg] = useState<RoomConfigVM>({ ...DEFAULT_ROOM_CONFIG, mode: 'practice' });
   const [themePrefs, setThemePrefs] = useThemePrefs();
+  const [cfg, setCfg] = useState<RoomConfigVM>({
+    ...DEFAULT_ROOM_CONFIG,
+    baseScore: themePrefs.customBaseScore,
+    mode: 'practice',
+  });
   const vp = useViewport();
-  const isCompactH = vp.height <= 420;
+  const isCompactH = vp.height <= 430;
   const isPortrait = vp.isNarrowPortrait;
 
   const OptionBtn: React.FC<{ active: boolean; label: string; onClick: () => void }> = ({
@@ -1700,13 +1806,15 @@ export const OfflineSetupModal: React.FC<{
         onClick();
       }}
       style={{
-        padding: '5px 11px',
+        padding: isCompactH ? '2.5px 8px' : '5px 11px',
+        minHeight: isCompactH ? 25 : 28,
         borderRadius: 8,
-        fontSize: 12,
+        fontSize: isCompactH ? 11 : 12,
         fontWeight: 700,
         border: active ? '1.5px solid #ffe48a' : '1px solid rgba(230,182,71,0.35)',
-        background: active ? 'linear-gradient(180deg, #f3c85c, #ba7f19)' : 'rgba(0,0,0,0.34)',
+        background: active ? 'linear-gradient(180deg, #f3c85c, #ba7f19)' : 'rgba(18, 6, 4, 0.54)',
         color: active ? '#2b1005' : '#f0dec0',
+        whiteSpace: 'nowrap',
       }}
     >
       {label}
@@ -1741,34 +1849,34 @@ export const OfflineSetupModal: React.FC<{
   return (
     <ModalShell
       title="单机对局设置"
-      subtitle="100% 离线畅玩 · 自动保存进度随时续玩"
+      subtitle={isCompactH ? undefined : '100% 离线畅玩 · 自动保存进度随时续玩'}
       onClose={onClose}
       width={600}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: '7px 18px', fontSize: 13 }}>
+          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 16px' : '7px 18px', fontSize: 12.5 }}>
             取消
           </button>
-          <button type="button" onClick={handleLaunch} className="btn-jade" style={{ padding: '7px 26px', fontSize: 14 }}>
+          <button type="button" onClick={handleLaunch} className="btn-jade" style={{ padding: isCompactH ? '4px 20px' : '7px 26px', fontSize: 13 }}>
             立即开始单机对局
           </button>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
         {/* 1. AI Difficulty Selector */}
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700, marginBottom: isCompactH ? 3 : 5 }}>
             <img
               src="./art/emblem_folding_fan.webp"
               alt=""
               aria-hidden="true"
               draggable={false}
-              style={{ width: 22, height: 22, objectFit: 'contain', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.55))' }}
+              style={{ width: isCompactH ? 18 : 22, height: isCompactH ? 18 : 22, objectFit: 'contain', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.55))' }}
             />
             <span>AI 智能难度</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 5 : 8 }}>
             {(['EASY', 'NORMAL', 'HARD'] as const).map((d) => {
               const meta = AI_DIFFICULTY_META[d];
               const active = difficulty === d;
@@ -1781,17 +1889,25 @@ export const OfflineSetupModal: React.FC<{
                     setDifficulty(d);
                   }}
                   style={{
-                    padding: '8px 8px',
-                    borderRadius: 10,
+                    padding: isCompactH ? '4px 7px' : '7px 8px',
+                    borderRadius: 9,
                     textAlign: 'left',
                     border: active ? `1.5px solid ${meta.color}` : '1px solid rgba(230,182,71,0.28)',
                     background: active ? 'rgba(180, 115, 22, 0.28)' : 'rgba(18, 6, 4, 0.58)',
+                    display: isCompactH ? 'flex' : 'block',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 4,
                   }}
                 >
-                  <div style={{ fontSize: 13, fontWeight: 900, color: meta.color }}>{meta.label}</div>
-                  <div style={{ fontSize: 10, color: '#d8c5a0', marginTop: 2, lineHeight: 1.35 }}>
-                    {meta.desc}
-                  </div>
+                  <div style={{ fontSize: isCompactH ? 11.5 : 13, fontWeight: 900, color: meta.color, whiteSpace: 'nowrap' }}>{meta.label}</div>
+                  {isCompactH ? (
+                    <span style={{ fontSize: 9.5, color: '#cbb78e', whiteSpace: 'nowrap' }}>{meta.shortLabel}</span>
+                  ) : (
+                    <div style={{ fontSize: 10, color: '#d8c5a0', marginTop: 2, lineHeight: 1.35 }}>
+                      {meta.desc}
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -1799,9 +1915,9 @@ export const OfflineSetupModal: React.FC<{
         </div>
 
         {/* 1.5. AI Thinking Speed Quick Presets */}
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '80px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
-          <div style={{ display: 'flex', gap: isCompactH ? 5 : 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
+          <div style={{ display: 'flex', gap: isCompactH ? 4 : 6, flexWrap: 'wrap' }}>
             {AI_SPEED_PRESETS.map((p) => (
               <OptionBtn
                 key={p.ms}
@@ -1814,12 +1930,12 @@ export const OfflineSetupModal: React.FC<{
         </div>
 
         {/* 2. Sub-Mode: Gold vs Custom Rules */}
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '80px 1fr', alignItems: 'center', gap: isPortrait ? 4 : 8 }}>
-          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单机玩法</span>
-          <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>单机玩法</span>
+          <div style={{ display: 'flex', gap: isCompactH ? 5 : 8, flexWrap: 'wrap' }}>
             <OptionBtn
               active={subMode === 'custom'}
-              label="自由约局 (4/8/16局全房规)"
+              label="自由约局 (4/8/16局)"
               onClick={() => setSubMode('custom')}
             />
             <OptionBtn
@@ -1831,7 +1947,7 @@ export const OfflineSetupModal: React.FC<{
         </div>
 
         {subMode === 'gold' ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 6 : 8 }}>
             {(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((key) => {
               const t = GOLD_TIER_CONFIGS[key];
               const active = tier === key;
@@ -1844,15 +1960,15 @@ export const OfflineSetupModal: React.FC<{
                     setTier(key);
                   }}
                   style={{
-                    padding: '10px 8px',
+                    padding: isCompactH ? '7px 6px' : '10px 8px',
                     borderRadius: 10,
                     textAlign: 'center',
                     border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.3)',
-                    background: active ? 'rgba(168,28,28,0.45)' : 'rgba(0,0,0,0.34)',
+                    background: active ? 'rgba(168,28,28,0.45)' : 'rgba(18, 6, 4, 0.54)',
                   }}
                 >
-                  <div style={{ fontSize: 14, fontWeight: 900, color: '#fff6d6' }}>{t.name}</div>
-                  <div style={{ fontSize: 12, color: '#fde047', marginTop: 2 }}>底分 {t.baseScore}</div>
+                  <div style={{ fontSize: isCompactH ? 13 : 14, fontWeight: 900, color: '#fff6d6' }}>{t.name}</div>
+                  <div style={{ fontSize: 11.5, color: '#fde047', marginTop: 2 }}>底分 {t.baseScore}</div>
                   <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 2 }}>
                     建议 {t.minGold.toLocaleString()} 金币
                   </div>
@@ -1861,28 +1977,46 @@ export const OfflineSetupModal: React.FC<{
             })}
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>对局局数</span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <OptionBtn active={cfg.rounds === 4} label="4局 (快速)" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
-                <OptionBtn active={cfg.rounds === 8} label="8局 (经典)" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
-                <OptionBtn active={cfg.rounds === 16} label="16局 (长局)" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>醒牌玩法</span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>局数醒牌</span>
+              <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap', alignItems: 'center' }}>
+                <OptionBtn active={cfg.rounds === 4} label="4局" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
+                <OptionBtn active={cfg.rounds === 8} label="8局" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
+                <OptionBtn active={cfg.rounds === 16} label="16局" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
+                <span aria-hidden="true" style={{ width: 1, height: 14, background: 'rgba(245, 203, 92, 0.34)' }} />
                 <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
                 <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
                 <OptionBtn active={cfg.xingMode === 'none'} label="无醒" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>底分设置</span>
+              <div
+                style={
+                  vp.width <= 430
+                    ? { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }
+                    : { display: 'flex', gap: isCompactH ? 4 : 6, flexWrap: 'wrap' }
+                }
+              >
+                {CUSTOM_BASE_SCORES.map((bs) => (
+                  <OptionBtn
+                    key={bs}
+                    active={cfg.baseScore === bs}
+                    label={`${bs}分`}
+                    onClick={() => {
+                      setCfg({ ...cfg, baseScore: bs });
+                      setThemePrefs({ customBaseScore: bs });
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
+              <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap' }}>
                 {[64, 128, 256, 0].map((cap) => (
                   <OptionBtn
                     key={cap}
@@ -1894,9 +2028,9 @@ export const OfflineSetupModal: React.FC<{
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>特色规则</span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>特色规则</span>
+              <div style={{ display: 'flex', gap: isCompactH ? 5 : 8, flexWrap: 'wrap' }}>
                 {[
                   {
                     checked: cfg.zhongZhuang,
@@ -1905,7 +2039,7 @@ export const OfflineSetupModal: React.FC<{
                   },
                   {
                     checked: cfg.biHu,
-                    label: '有胡必胡',
+                    label: '有胡必胡（可胡不可过·按序抢胡）',
                     onToggle: () => setCfg({ ...cfg, biHu: !cfg.biHu }),
                   },
                 ].map((opt) => (
@@ -1919,15 +2053,16 @@ export const OfflineSetupModal: React.FC<{
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 6,
-                      padding: '5px 11px',
+                      gap: 5,
+                      padding: isCompactH ? '2.5px 9px' : '5px 11px',
+                      minHeight: isCompactH ? 25 : 28,
                       borderRadius: 8,
-                      fontSize: 12,
+                      fontSize: isCompactH ? 11 : 12,
                       fontWeight: 700,
                       border: opt.checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.3)',
                       background: opt.checked
                         ? 'linear-gradient(180deg, rgba(164, 96, 18, 0.36), rgba(74, 34, 8, 0.44))'
-                        : 'rgba(0,0,0,0.3)',
+                        : 'rgba(18, 6, 4, 0.54)',
                       color: '#fff6df',
                     }}
                   >
@@ -2040,7 +2175,7 @@ const SCORING_HU_ITEMS = [
 
 export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const vp = useViewport();
-  const isShort = vp.height <= 420;
+  const isShort = vp.height <= 430;
   const renderRow = ([name, val, highlight]: readonly [string, string, boolean]) => (
     <div
       key={name}
