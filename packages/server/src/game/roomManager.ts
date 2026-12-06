@@ -6,6 +6,7 @@ import {
   CHAT_VOICE_MAX_BYTES,
   CHAT_VOICE_MAX_DURATION_MS,
   CHAT_VOICE_MIN_DURATION_MS,
+  DEFAULT_AI_THINK_DELAY_MS,
   DEFAULT_ROOM_CONFIG,
   GOLD_TIER_CONFIGS,
   INTERACTIVE_PROPS,
@@ -14,6 +15,8 @@ import {
   applyActionWithTrace,
   buildMatchSummary,
   chooseAiAction,
+  clampAiThinkDelayMs,
+  computeStepDelayMs,
   createMatchState,
   isMatchOver,
   isRoundOver,
@@ -415,6 +418,10 @@ export class RoomManager implements RoomApiHooks {
           ? rawCfg.allowAiFill
           : DEFAULT_ROOM_CONFIG.allowAiFill,
       turnTimeoutSec: clampTurnTimeoutSec(rawCfg.turnTimeoutSec),
+      aiActionDelayMs:
+        rawCfg.aiActionDelayMs !== undefined
+          ? clampAiThinkDelayMs(rawCfg.aiActionDelayMs, this.getDefaultRoomAiDelayMs())
+          : this.getDefaultRoomAiDelayMs(),
       roomMode: options.clubId ? 'CLUB' : 'FRIEND',
       payMode: sanitizedPayMode,
       goldTier: undefined,
@@ -674,6 +681,29 @@ export class RoomManager implements RoomApiHooks {
 
     room.players[seat] = null;
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+  }
+
+  public setRoomAiSpeed(userId: string, delayMs: number): void {
+    const room = this.requireUserRoom(userId);
+    if (room.status === 'FINISHED') {
+      throw new HttpError(409, 'ROOM_FINISHED', '对局已结束');
+    }
+    if (room.ownerUserId !== userId) {
+      throw new HttpError(403, 'NOT_ROOM_OWNER', '仅房主可调节 AI 思考速度');
+    }
+    const clamped = clampAiThinkDelayMs(delayMs);
+    room.config.aiActionDelayMs = clamped;
+    if (room.gameState) {
+      room.gameState.config.aiActionDelayMs = clamped;
+    }
+    this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+
+    // If an AI timer is currently pending in PLAYING state, smoothly reschedule it with the new speed
+    if (room.status === 'PLAYING' && room.gameState && !room.isStepping && room.aiTimer) {
+      clearTimeout(room.aiTimer);
+      room.aiTimer = null;
+      this.schedulePendingAiActions(room);
+    }
   }
 
   public startGame(userId: string, fillAi = false): void {
@@ -1175,6 +1205,7 @@ export class RoomManager implements RoomApiHooks {
       baseScore: tierCfg.baseScore,
       allowAiFill: true,
       turnTimeoutSec: clampTurnTimeoutSec(Math.round(this.config.turnTimeoutMs / 1000)),
+      aiActionDelayMs: this.getDefaultRoomAiDelayMs(),
       roomMode: 'GOLD',
       goldTier: tier,
     };
@@ -1372,14 +1403,15 @@ export class RoomManager implements RoomApiHooks {
     }
 
     const seed = Math.floor(Math.random() * 0x7fffffff) || 1;
-    const state = createMatchState({ seed, config: room.config, dealerSeat: 0 });
+    const initialDealerSeat = Math.floor(Math.random() * 4) as SeatIndex;
+    const state = createMatchState({ seed, config: room.config, dealerSeat: initialDealerSeat });
 
     room.status = 'PLAYING';
     room.startedAt = Date.now();
     room.gameState = state;
     room.nextRoundReadySeats.clear();
     room.currentRoundSeed = seed;
-    room.currentRoundDealerSeat = 0;
+    room.currentRoundDealerSeat = initialDealerSeat;
     room.currentRoundDealerStreak = 0;
     room.currentRoundSteps = [];
 
@@ -1429,8 +1461,8 @@ export class RoomManager implements RoomApiHooks {
     });
 
     // Unit tests run with aiActionDelayMs < 100 (e.g. 5ms) -> instant 0ms commit;
-    // Live online play broadcasts each intermediate draw/meld frame at 1100ms cadence
-    const stepDelayMs = this.config.aiActionDelayMs < 100 ? 0 : 1100;
+    // Live online play broadcasts each intermediate draw/meld frame in sync with room AI speed
+    const stepDelayMs = this.getEffectiveStepDelayMs(room);
     if (frames.length <= 1 || stepDelayMs <= 0) {
       this.commitFinalGameState(room, prevState, finalState);
       return;
@@ -1628,6 +1660,26 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
+  private getDefaultRoomAiDelayMs(): number {
+    return this.config.aiActionDelayMs < 100
+      ? DEFAULT_AI_THINK_DELAY_MS
+      : clampAiThinkDelayMs(this.config.aiActionDelayMs);
+  }
+
+  private getEffectiveAiDelayMs(room: InternalRoom): number {
+    if (this.config.aiActionDelayMs < 100) {
+      return this.config.aiActionDelayMs;
+    }
+    return clampAiThinkDelayMs(room.config.aiActionDelayMs ?? this.config.aiActionDelayMs);
+  }
+
+  private getEffectiveStepDelayMs(room: InternalRoom): number {
+    if (this.config.aiActionDelayMs < 100) {
+      return 0;
+    }
+    return computeStepDelayMs(this.getEffectiveAiDelayMs(room));
+  }
+
   private schedulePendingAiActions(room: InternalRoom): void {
     const state = room.gameState;
     if (!state || room.isStepping || isRoundOver(state)) return;
@@ -1643,16 +1695,17 @@ export class RoomManager implements RoomApiHooks {
 
     // Preview AI decision: silent PASS while other seats are still pending uses short delay
     // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
-    // SAO/PAO/TI/HU or solo PASS advancing deck draw) strictly use full aiActionDelayMs (default 2000ms).
+    // SAO/PAO/TI/HU or solo PASS advancing deck draw) strictly use the room's configured AI delay.
     const previewDecision = chooseAiAction(state, aiReadySeat);
     if (!previewDecision) return;
+    const effectiveAiDelay = this.getEffectiveAiDelayMs(room);
     const isSilentPass =
       state.phase === 'WAIT_CLAIM' &&
       previewDecision.type === 'PASS' &&
       waiting.length > 1;
     const delayMs = isSilentPass
-      ? Math.min(350, this.config.aiActionDelayMs)
-      : this.config.aiActionDelayMs;
+      ? Math.min(350, effectiveAiDelay)
+      : effectiveAiDelay;
 
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;

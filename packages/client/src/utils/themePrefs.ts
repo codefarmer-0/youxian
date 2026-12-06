@@ -21,6 +21,25 @@ export interface ThemePrefs {
   lobby3DEnabled: boolean;
   /** Low-power / reduced 3D motion mode: disables dust, shake, Canvas particles & simplifies 3D flips */
   reducedMotion: boolean;
+  /** Configurable AI thinking delay in milliseconds (500..5000, default 2000) */
+  aiThinkDelayMs: number;
+}
+
+export const AI_SPEED_PRESETS: readonly { ms: number; label: string; short: string }[] = [
+  { ms: 800, label: '极速', short: '0.8s' },
+  { ms: 1500, label: '较快', short: '1.5s' },
+  { ms: 2000, label: '标准', short: '2.0s' },
+  { ms: 3000, label: '舒缓', short: '3.0s' },
+];
+
+export function clampAiThinkDelayMs(ms: unknown): number {
+  const n = typeof ms === 'number' ? ms : Number(ms);
+  if (!Number.isFinite(n)) return 2000;
+  return Math.round(Math.max(500, Math.min(5000, n)));
+}
+
+export function computeStepDelayMs(aiDelayMs: number): number {
+  return Math.round(Math.max(450, Math.min(2200, clampAiThinkDelayMs(aiDelayMs) * 0.55)));
 }
 
 export const TABLE_THEMES: readonly {
@@ -54,6 +73,7 @@ const DEFAULT_PREFS: ThemePrefs = {
   hand3DEnabled: true,
   lobby3DEnabled: true,
   reducedMotion: false,
+  aiThinkDelayMs: 2000,
 };
 
 let currentPrefs: ThemePrefs = loadPrefs();
@@ -76,6 +96,7 @@ function loadPrefs(): ThemePrefs {
         hand3DEnabled: p.hand3DEnabled !== undefined ? Boolean(p.hand3DEnabled) : true,
         lobby3DEnabled: p.lobby3DEnabled !== undefined ? Boolean(p.lobby3DEnabled) : true,
         reducedMotion: Boolean(p.reducedMotion),
+        aiThinkDelayMs: p.aiThinkDelayMs !== undefined ? clampAiThinkDelayMs(p.aiThinkDelayMs) : 2000,
       };
     }
   } catch {
@@ -94,6 +115,7 @@ function applyToDom(p: ThemePrefs) {
   document.documentElement.setAttribute('data-hand-3d', p.hand3DEnabled ? 'true' : 'false');
   document.documentElement.setAttribute('data-lobby-3d', p.lobby3DEnabled ? 'true' : 'false');
   document.documentElement.setAttribute('data-reduced-motion', p.reducedMotion ? 'true' : 'false');
+  document.documentElement.setAttribute('data-ai-speed', String(p.aiThinkDelayMs));
 }
 
 applyToDom(currentPrefs);
@@ -102,8 +124,19 @@ export function getThemePrefs(): ThemePrefs {
   return { ...currentPrefs };
 }
 
+export function subscribeThemePrefs(fn: (prefs: ThemePrefs) => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 export function updateThemePrefs(patch: Partial<ThemePrefs>) {
-  currentPrefs = { ...currentPrefs, ...patch };
+  const normalizedPatch: Partial<ThemePrefs> =
+    patch.aiThinkDelayMs !== undefined
+      ? { ...patch, aiThinkDelayMs: clampAiThinkDelayMs(patch.aiThinkDelayMs) }
+      : patch;
+  currentPrefs = { ...currentPrefs, ...normalizedPatch };
   applyToDom(currentPrefs);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(currentPrefs));

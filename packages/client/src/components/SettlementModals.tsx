@@ -511,24 +511,53 @@ export const RoundResultModal: React.FC<{
           {/* Footer actions */}
           <div
             style={{
-              padding: '10px 16px',
+              padding: isCompactH ? '7px 12px' : '10px 16px',
               borderTop: '1px solid rgba(230,182,71,0.3)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 8,
               flexWrap: 'wrap',
             }}
           >
-            <button
-              type="button"
-              onClick={handleCopyReport}
-              className="btn-wood"
-              style={{ padding: '7px 14px', fontSize: 12 }}
-            >
-              {copiedToast ? '✓ 战报已复制' : '复制战报'}
-            </button>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
+              <button
+                type="button"
+                onClick={handleCopyReport}
+                className="btn-wood"
+                style={{ padding: isCompactH ? '5px 11px' : '7px 14px', fontSize: 12, flexShrink: 0 }}
+              >
+                {copiedToast ? '✓ 战报已复制' : '复制战报'}
+              </button>
+              {result.roundNumber < result.totalRounds && (() => {
+                const nextDealer = result.playerDeltas.find((p) => p.isDealer);
+                if (!nextDealer) return null;
+                return (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: isCompactH ? '3px 9px' : '4px 10px',
+                      borderRadius: 999,
+                      background: 'rgba(146, 64, 14, 0.42)',
+                      border: '1px solid rgba(253, 224, 71, 0.56)',
+                      color: '#fef08a',
+                      fontSize: isCompactH ? 11 : 11.5,
+                      fontWeight: 800,
+                      maxWidth: isUltraNarrowW ? 148 : 200,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={`下局由 ${nextDealer.nickname} 坐庄`}
+                  >
+                    下局坐庄：{nextDealer.nickname}
+                  </span>
+                );
+              })()}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => {
@@ -536,7 +565,7 @@ export const RoundResultModal: React.FC<{
                   onLeave();
                 }}
                 className="btn-wood"
-                style={{ padding: '8px 18px', fontSize: 13 }}
+                style={{ padding: isCompactH ? '6px 14px' : '8px 18px', fontSize: isCompactH ? 12.5 : 13 }}
               >
                 返回大厅
               </button>
@@ -547,7 +576,7 @@ export const RoundResultModal: React.FC<{
                   onNextRound();
                 }}
                 className="btn-gold"
-                style={{ padding: '8px 28px', fontSize: 14 }}
+                style={{ padding: isCompactH ? '6px 20px' : '8px 28px', fontSize: isCompactH ? 13 : 14 }}
               >
                 {result.roundNumber >= result.totalRounds ? '查看总结算' : '准备下一局'}
               </button>

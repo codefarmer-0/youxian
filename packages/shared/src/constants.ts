@@ -159,6 +159,28 @@ export const HU_TYPE_LABELS: Record<string, string> = {
   GEN_XING: '跟醒',
 };
 
+export const MIN_AI_THINK_DELAY_MS = 500;
+export const MAX_AI_THINK_DELAY_MS = 5000;
+export const DEFAULT_AI_THINK_DELAY_MS = 2000;
+
+/** 将 AI 思考延时规范钳位到 [500, 5000] 毫秒区间 */
+export function clampAiThinkDelayMs(
+  ms: unknown,
+  fallback = DEFAULT_AI_THINK_DELAY_MS,
+): number {
+  const n = typeof ms === 'number' ? ms : Number(ms);
+  if (!Number.isFinite(n)) {
+    return Math.min(MAX_AI_THINK_DELAY_MS, Math.max(MIN_AI_THINK_DELAY_MS, Math.round(fallback)));
+  }
+  return Math.min(MAX_AI_THINK_DELAY_MS, Math.max(MIN_AI_THINK_DELAY_MS, Math.round(n)));
+}
+
+/** 按 AI 思考速度联动计算翻牌逐拍间隔（保证 2000ms -> 1100ms，范围 [450, 2200]ms） */
+export function computeStepDelayMs(aiDelayMs: number): number {
+  const clamped = clampAiThinkDelayMs(aiDelayMs);
+  return Math.round(Math.max(450, Math.min(2200, clamped * 0.55)));
+}
+
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   maxPlayers: 4,
   totalRounds: 8,
@@ -173,6 +195,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   huangZhuangKeepActionScore: true,
   allowAiFill: true,
   turnTimeoutSec: 15,
+  aiActionDelayMs: DEFAULT_AI_THINK_DELAY_MS,
   roomMode: 'FRIEND',
   payMode: 'owner',
 };

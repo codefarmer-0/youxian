@@ -154,6 +154,9 @@ export function attachWebSocketServer(params: {
           case 'REMOVE_AI':
             rooms.removeAiFromRoom(user.id, msg.seat);
             break;
+          case 'SET_AI_SPEED':
+            rooms.setRoomAiSpeed(user.id, msg.aiActionDelayMs);
+            break;
           case 'GAME_ACTION':
             rooms.handleGameAction(user.id, msg.action);
             break;

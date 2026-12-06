@@ -64,6 +64,7 @@ export interface RoomConfigVM {
   maxCap: number; // 封顶 (0 = 不封顶, 64, 128, 256)
   aiFill: boolean; // 允许AI补位
   payMode: 'host' | 'aa'; // 房主付 / AA付
+  aiActionDelayMs?: number; // AI 思考延时 (500..5000ms)
   mode?: 'friend' | 'gold' | 'practice' | 'club';
   tierId?: string;
 }

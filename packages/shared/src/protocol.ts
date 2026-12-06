@@ -27,6 +27,7 @@ export type ClientMessage =
   | { type: 'START_GAME'; fillAi?: boolean }
   | { type: 'ADD_AI'; seat?: SeatIndex }
   | { type: 'REMOVE_AI'; seat: SeatIndex }
+  | { type: 'SET_AI_SPEED'; aiActionDelayMs: number }
   | { type: 'GAME_ACTION'; action: Omit<PlayerActionInput, 'seat'> }
   | { type: 'NEXT_ROUND' }
   | { type: 'REQUEST_DISSOLVE' }

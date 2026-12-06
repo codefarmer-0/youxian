@@ -66,7 +66,7 @@ import {
 } from './components/CommercialModals';
 import { FinalResultModal, RoundResultModal } from './components/SettlementModals';
 import { WinCelebration3D } from './components/WinCelebration3D';
-import { useThemePrefs } from './utils/themePrefs';
+import { getThemePrefs, useThemePrefs } from './utils/themePrefs';
 import { useViewport } from './utils/fullscreen';
 import { ReplayViewerModal } from './components/ReplayViewerModal';
 import { api, clearTokens, getSavedToken, saveTokens } from './services/api';
@@ -666,6 +666,7 @@ export const App: React.FC = () => {
         difficulty: opts.difficulty,
         subMode: opts.subMode,
         tierLabel,
+        initialDealerSeat: opts.initialDealerSeat,
       },
       createOfflineCallbacks(),
     );
@@ -857,8 +858,25 @@ export const App: React.FC = () => {
       showToast('请先连接联机服务器');
       return;
     }
-    gameWs.send({ type: 'CREATE_ROOM', config: roomConfigToShared(cfg) });
+    const aiActionDelayMs = cfg.aiActionDelayMs ?? getThemePrefs().aiThinkDelayMs;
+    gameWs.send({ type: 'CREATE_ROOM', config: roomConfigToShared({ ...cfg, aiActionDelayMs }) });
   };
+
+  const canSyncOnlineAiSpeed = Boolean(
+    appMode === 'online' &&
+      wsStatus === 'connected' &&
+      onlineRoom &&
+      onlineUser &&
+      onlineRoom.ownerUserId === onlineUser.id,
+  );
+
+  const handleSyncOnlineAiSpeed = useCallback(
+    (aiActionDelayMs: number) => {
+      if (!canSyncOnlineAiSpeed) return;
+      gameWs.send({ type: 'SET_AI_SPEED', aiActionDelayMs });
+    },
+    [canSyncOnlineAiSpeed],
+  );
 
   const handleJoinRoom = (code: string) => {
     if (appMode !== 'online' || wsStatus !== 'connected') {
@@ -1389,6 +1407,7 @@ export const App: React.FC = () => {
             onOpenQuickScoring={() => setModal('scoringQuick')}
             onOpenRules={() => setModal('rules')}
             onOpenSettings={() => setModal('settings')}
+            onSyncOnlineAiSpeed={canSyncOnlineAiSpeed ? handleSyncOnlineAiSpeed : undefined}
           />
 
           {activeTable.roundResult && shouldShowHuCelebration && (
@@ -1423,11 +1442,13 @@ export const App: React.FC = () => {
               onPlayAgain={() => {
                 if (appMode === 'offline' && offlineRef.current) {
                   const meta = offlineRef.current.getLaunchMeta();
+                  const lastWinnerSeat = offlineRef.current.getLastRoundWinnerSeat();
                   launchOfflineMatch({
                     difficulty: meta.difficulty,
                     subMode: meta.subMode,
                     tier: meta.config.tierId ? tierIdToGoldTier(meta.config.tierId) : 'BEGINNER',
                     config: meta.config,
+                    initialDealerSeat: lastWinnerSeat ?? undefined,
                   });
                 } else {
                   const cfg = activeTable.config;
@@ -1544,7 +1565,11 @@ export const App: React.FC = () => {
             gameWs.send({
               type: 'CREATE_ROOM',
               clubId: club.id,
-              config: { roomMode: 'CLUB', allowAiFill: true },
+              config: {
+                roomMode: 'CLUB',
+                allowAiFill: true,
+                aiActionDelayMs: getThemePrefs().aiThinkDelayMs,
+              },
             });
           }}
           onJoinTable={(roomCode) => handleJoinRoom(roomCode)}
@@ -1634,6 +1659,7 @@ export const App: React.FC = () => {
         <SettingsModal
           audio={audio}
           onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+          onSyncOnlineAiSpeed={canSyncOnlineAiSpeed ? handleSyncOnlineAiSpeed : undefined}
           onClose={() => setModal(null)}
           onCheckUpdate={handleManualCheckUpdate}
           hasAppUpdate={Boolean(updateInfo?.hasUpdate)}

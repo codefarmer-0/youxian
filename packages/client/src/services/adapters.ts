@@ -138,6 +138,7 @@ export function roomConfigFromShared(c: RoomConfig): RoomConfigVM {
     maxCap: c.scoreCap,
     aiFill: c.allowAiFill,
     payMode: c.payMode === 'aa' ? 'aa' : 'host',
+    aiActionDelayMs: c.aiActionDelayMs,
     mode:
       c.roomMode === 'GOLD'
         ? 'gold'
@@ -162,6 +163,7 @@ export function roomConfigToShared(cfg: RoomConfigVM): Partial<RoomConfig> {
     scoreCap: cfg.maxCap,
     allowAiFill: cfg.aiFill,
     payMode: cfg.payMode === 'aa' ? 'aa' : 'owner',
+    aiActionDelayMs: cfg.aiActionDelayMs,
     roomMode:
       cfg.mode === 'gold'
         ? 'GOLD'
@@ -356,7 +358,7 @@ export function buildTableStateVM(params: {
       actionScore: gp?.actionScore ?? 0,
       wufuAlarm: gp?.wufuAlarm ?? false,
       coins: rp?.gold,
-      isDealer: game ? game.dealerSeat === seatIdx : seatIdx === 0,
+      isDealer: game ? game.dealerSeat === seatIdx : false,
       dealerStreak: game && game.dealerSeat === seatIdx ? game.dealerStreak : 0,
       handCount: gp?.handCount ?? 0,
       melds: (gp?.melds || []).map((m) => meldToVM(m)),

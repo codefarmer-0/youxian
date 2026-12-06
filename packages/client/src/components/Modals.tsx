@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GOLD_TIER_CONFIGS, type GoldTier } from '@youxian/shared';
+import { GOLD_TIER_CONFIGS, type GoldTier, type SeatIndex } from '@youxian/shared';
 import {
   AI_DIFFICULTY_META,
   DEFAULT_ROOM_CONFIG,
@@ -7,7 +7,13 @@ import {
   type RoomConfigVM,
 } from '../types/viewModel';
 import { AudioSettings, soundEngine } from '../utils/audio';
-import { CARD_BACKS, TABLE_THEMES, useThemePrefs } from '../utils/themePrefs';
+import {
+  AI_SPEED_PRESETS,
+  CARD_BACKS,
+  computeStepDelayMs,
+  TABLE_THEMES,
+  useThemePrefs,
+} from '../utils/themePrefs';
 import { useViewport } from '../utils/fullscreen';
 import { APP_VERSION, APP_VERSION_CODE, type UpdateCheckResult } from '../services/updater';
 import { formatAssetAmount } from './CurrencyUI';
@@ -276,7 +282,11 @@ export const CreateRoomModal: React.FC<{
   onCreate: (cfg: RoomConfigVM) => void;
   creating?: boolean;
 }> = ({ initial = DEFAULT_ROOM_CONFIG, onClose, onCreate, creating = false }) => {
-  const [cfg, setCfg] = useState<RoomConfigVM>({ ...initial });
+  const [themePrefs, setThemePrefs] = useThemePrefs();
+  const [cfg, setCfg] = useState<RoomConfigVM>({
+    ...initial,
+    aiActionDelayMs: initial.aiActionDelayMs ?? themePrefs.aiThinkDelayMs,
+  });
   const vp = useViewport();
   const isCompactH = vp.height <= 400;
   const isPortrait = vp.isNarrowPortrait;
@@ -459,6 +469,26 @@ export const CreateRoomModal: React.FC<{
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
+          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 6 }}>
+            {AI_SPEED_PRESETS.map((p) => {
+              const curMs = cfg.aiActionDelayMs ?? themePrefs.aiThinkDelayMs;
+              return (
+                <OptionBtn
+                  key={p.ms}
+                  active={curMs === p.ms}
+                  label={`${p.short} ${p.label}`}
+                  onClick={() => {
+                    setCfg({ ...cfg, aiActionDelayMs: p.ms });
+                    setThemePrefs({ aiThinkDelayMs: p.ms });
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>房费支付</span>
           <div style={{ display: 'flex', gap: isCompactH ? 6 : 8 }}>
             <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
@@ -602,6 +632,7 @@ export const JoinRoomModal: React.FC<{
 export const SettingsModal: React.FC<{
   audio: AudioSettings;
   onUpdateAudio: (patch: Partial<AudioSettings>) => void;
+  onSyncOnlineAiSpeed?: (ms: number) => void;
   onClose: () => void;
   onCheckUpdate?: () => Promise<UpdateCheckResult>;
   hasAppUpdate?: boolean;
@@ -611,6 +642,7 @@ export const SettingsModal: React.FC<{
 }> = ({
   audio,
   onUpdateAudio,
+  onSyncOnlineAiSpeed,
   onClose,
   onCheckUpdate,
   hasAppUpdate = false,
@@ -627,9 +659,15 @@ export const SettingsModal: React.FC<{
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
 
+  const handleSetAiSpeed = (ms: number) => {
+    setThemePrefs({ aiThinkDelayMs: ms });
+    onSyncOnlineAiSpeed?.(ms);
+  };
+  const stepDelayMs = computeStepDelayMs(themePrefs.aiThinkDelayMs);
+
   return (
-    <ModalShell title="系统与影音设置" subtitle="影音播报 · 3D 画面牌桌 · 系统与账号" onClose={onClose} width={520}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <ModalShell title="系统与影音设置" subtitle="影音播报 · 3D 画面牌桌 · 对局与系统" onClose={onClose} width={520}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 7 : 10 }}>
         {/* 3 Guofeng Jade Segmented Tabs (zero thousand-pixel scrolling wall!) */}
         <div
           style={{
@@ -646,7 +684,7 @@ export const SettingsModal: React.FC<{
             [
               ['audio', '影音播报'],
               ['visual', '画面与牌桌'],
-              ['system', '系统与账号'],
+              ['system', '对局与系统'],
             ] as const
           ).map(([id, label]) => {
             const active = settingsTab === id;
@@ -1161,9 +1199,111 @@ export const SettingsModal: React.FC<{
           </div>
         )}
 
-        {/* Tab 3: 系统与账号 */}
+        {/* Tab 3: 对局与系统 */}
         {settingsTab === 'system' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 9 }}>
+            {/* Configurable AI Thinking Speed Card (Live Effective + Persisted) */}
+            <div
+              style={{
+                background: 'rgba(18, 6, 4, 0.58)',
+                border: '1px solid rgba(230, 182, 71, 0.34)',
+                boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.1)',
+                borderRadius: 10,
+                padding: isCompactH ? '6px 9px' : '9px 11px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: isCompactH ? 5 : 7,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe594' }}>AI 思考速度</span>
+                  {onSyncOnlineAiSpeed && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        color: '#6ee7b7',
+                        background: 'rgba(6, 78, 59, 0.62)',
+                        border: '1px solid rgba(110, 231, 183, 0.45)',
+                        borderRadius: 999,
+                        padding: '0 6px',
+                        lineHeight: '15px',
+                      }}
+                    >
+                      房主实时同步
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 10, color: '#cbb78e', fontVariantNumeric: 'tabular-nums' }}>
+                    翻牌节奏 {(stepDelayMs / 1000).toFixed(1)}s
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 900,
+                      color: '#2b1004',
+                      background: 'linear-gradient(180deg, #fef08a, #d97706)',
+                      borderRadius: 999,
+                      padding: '1px 9px',
+                      fontVariantNumeric: 'tabular-nums',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                    }}
+                  >
+                    {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)} 秒
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }}>
+                {AI_SPEED_PRESETS.map((p) => {
+                  const active = themePrefs.aiThinkDelayMs === p.ms;
+                  return (
+                    <button
+                      key={p.ms}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        handleSetAiSpeed(p.ms);
+                      }}
+                      style={{
+                        padding: isCompactH ? '4px 3px' : '5px 4px',
+                        borderRadius: 8,
+                        fontSize: isCompactH ? 10.5 : 11,
+                        fontWeight: 800,
+                        whiteSpace: 'nowrap',
+                        border: active ? '1.5px solid #fef08a' : '1px solid rgba(230, 182, 71, 0.3)',
+                        background: active
+                          ? 'linear-gradient(180deg, #fae298, #c28316)'
+                          : 'rgba(12, 5, 3, 0.56)',
+                        color: active ? '#2b1004' : '#f0dec0',
+                        boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
+                      }}
+                    >
+                      {p.short} {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10.5, color: '#d7c094' }}>
+                <span style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>0.5s</span>
+                <input
+                  type="range"
+                  aria-label="AI 思考速度滑块"
+                  className="xiang-range"
+                  min={500}
+                  max={5000}
+                  step={100}
+                  value={themePrefs.aiThinkDelayMs}
+                  onChange={(e) => handleSetAiSpeed(Number(e.target.value))}
+                  style={{ flex: 1 }}
+                />
+                <span style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>5.0s</span>
+              </div>
+            </div>
+
             <ServerConfigControl />
 
             {/* Version & In-App Auto-Update Check */}
@@ -1523,6 +1663,7 @@ export interface OfflineLaunchOptions {
   subMode: 'gold' | 'custom';
   tier?: GoldTier;
   config: RoomConfigVM;
+  initialDealerSeat?: SeatIndex;
 }
 
 export const OfflineSetupModal: React.FC<{
@@ -1542,6 +1683,10 @@ export const OfflineSetupModal: React.FC<{
   const [subMode, setSubMode] = useState<'gold' | 'custom'>(initialSubMode);
   const [tier, setTier] = useState<GoldTier>('BEGINNER');
   const [cfg, setCfg] = useState<RoomConfigVM>({ ...DEFAULT_ROOM_CONFIG, mode: 'practice' });
+  const [themePrefs, setThemePrefs] = useThemePrefs();
+  const vp = useViewport();
+  const isCompactH = vp.height <= 420;
+  const isPortrait = vp.isNarrowPortrait;
 
   const OptionBtn: React.FC<{ active: boolean; label: string; onClick: () => void }> = ({
     active,
@@ -1653,8 +1798,23 @@ export const OfflineSetupModal: React.FC<{
           </div>
         </div>
 
+        {/* 1.5. AI Thinking Speed Quick Presets */}
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '80px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
+          <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>AI 速度</span>
+          <div style={{ display: 'flex', gap: isCompactH ? 5 : 6, flexWrap: 'wrap' }}>
+            {AI_SPEED_PRESETS.map((p) => (
+              <OptionBtn
+                key={p.ms}
+                active={themePrefs.aiThinkDelayMs === p.ms}
+                label={`${p.short} ${p.label}`}
+                onClick={() => setThemePrefs({ aiThinkDelayMs: p.ms })}
+              />
+            ))}
+          </div>
+        </div>
+
         {/* 2. Sub-Mode: Gold vs Custom Rules */}
-        <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '80px 1fr', alignItems: 'center', gap: isPortrait ? 4 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单机玩法</span>
           <div style={{ display: 'flex', gap: 8 }}>
             <OptionBtn

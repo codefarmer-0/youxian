@@ -48,6 +48,7 @@ import {
   type PersistedOfflineMatch,
 } from './offlineStorage';
 import { soundEngine } from '../utils/audio';
+import { computeStepDelayMs, getThemePrefs, subscribeThemePrefs } from '../utils/themePrefs';
 
 export interface OfflineCallbacks {
   onState: (state: TableStateVM) => void;
@@ -64,6 +65,7 @@ export interface OfflineSessionOptions {
   difficulty: AiDifficultyVM;
   subMode: 'gold' | 'custom';
   tierLabel?: string;
+  initialDealerSeat?: SeatIndex;
 }
 
 export const UNIFIED_AI_NAMES: readonly [string, string, string] = [
@@ -96,7 +98,8 @@ export class OfflinePracticeSession {
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
   private roundRecorded = false;
-  private static readonly STEP_FRAME_DELAY_MS = 1100;
+  private lastAiDelayMs = getThemePrefs().aiThinkDelayMs;
+  private unsubPrefs: (() => void) | null = null;
 
   private constructor(params: {
     cb: OfflineCallbacks;
@@ -124,6 +127,13 @@ export class OfflinePracticeSession {
     this.state = params.state;
     this.replayFrames = params.replayFrames;
     this.roundRecorded = params.roundRecorded;
+    this.unsubPrefs = subscribeThemePrefs((prefs) => {
+      if (prefs.aiThinkDelayMs === this.lastAiDelayMs) return;
+      this.lastAiDelayMs = prefs.aiThinkDelayMs;
+      if (!this.disposed && !this.isStepping && this.aiTimer !== null) {
+        this.scheduleLoop();
+      }
+    });
   }
 
   static startNew(opts: OfflineSessionOptions, cb: OfflineCallbacks): OfflinePracticeSession {
@@ -135,10 +145,11 @@ export class OfflinePracticeSession {
       roomMode: opts.subMode === 'gold' ? 'GOLD' : 'PRACTICE',
     };
 
+    const initialDealer = (opts.initialDealerSeat ?? Math.floor(Math.random() * 4)) as SeatIndex;
     const state = createMatchState({
       seed: Date.now() & 0x7fffffff,
       config: sharedCfg,
-      dealerSeat: 0,
+      dealerSeat: initialDealer,
     });
 
     const session = new OfflinePracticeSession({
@@ -207,6 +218,10 @@ export class OfflinePracticeSession {
   dispose(preserveSave = true) {
     this.disposed = true;
     this.clearTimers();
+    if (this.unsubPrefs) {
+      this.unsubPrefs();
+      this.unsubPrefs = null;
+    }
     this.isStepping = false;
     if (this.pendingFinalState) {
       this.state = this.pendingFinalState;
@@ -215,6 +230,16 @@ export class OfflinePracticeSession {
     if (preserveSave && !isMatchOver(this.state)) {
       this.persistSnapshot();
     }
+  }
+
+  getLastRoundWinnerSeat(): SeatIndex | null {
+    const latest =
+      this.state.roundResult ??
+      (this.state.roundHistory.length > 0
+        ? this.state.roundHistory[this.state.roundHistory.length - 1]
+        : null);
+    if (!latest || latest.isHuangZhuang || latest.winnerSeat === null) return null;
+    return latest.winnerSeat;
   }
 
   getLaunchMeta(): OfflineSessionOptions {
@@ -452,10 +477,11 @@ export class OfflinePracticeSession {
         this.finalizeExecutedState();
       } else {
         this.emit();
+        const stepDelayMs = computeStepDelayMs(getThemePrefs().aiThinkDelayMs);
         this.stepTimer = window.setTimeout(() => {
           this.stepTimer = null;
           playFrame(idx + 1);
-        }, OfflinePracticeSession.STEP_FRAME_DELAY_MS);
+        }, stepDelayMs);
       }
     };
 
@@ -483,7 +509,9 @@ export class OfflinePracticeSession {
     }
 
     if (nextAiAction) {
-      const delayMs = nextAiAction.type === 'PASS' && humanNeedsAction ? 350 : 2000;
+      const aiDelayMs = getThemePrefs().aiThinkDelayMs;
+      const delayMs =
+        nextAiAction.type === 'PASS' && humanNeedsAction ? Math.min(350, aiDelayMs) : aiDelayMs;
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null;
         if (!this.disposed && !this.isStepping && nextAiAction) {

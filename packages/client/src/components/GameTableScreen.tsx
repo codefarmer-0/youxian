@@ -52,7 +52,7 @@ import {
   syncManualColumns,
 } from '../utils/handSorter';
 import { AudioSettings, soundEngine } from '../utils/audio';
-import { useThemePrefs } from '../utils/themePrefs';
+import { AI_SPEED_PRESETS, useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
 import { DismissVoteModal, QuickChatDrawer, resolveEmojiArt, resolvePropArt } from './ChatAndVoteOverlays';
@@ -96,6 +96,7 @@ interface GameTableScreenProps {
   onOpenQuickScoring: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
+  onSyncOnlineAiSpeed?: (ms: number) => void;
 }
 
 const MELD_TAG: Record<string, string> = {
@@ -1354,6 +1355,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onOpenQuickScoring,
   onOpenRules,
   onOpenSettings,
+  onSyncOnlineAiSpeed,
 }) => {
   const [columns, setColumns] = useState<TileVM[][]>([]);
   const [sortMode, setSortMode] = useState<'smart' | 'face' | 'manual'>('smart');
@@ -2178,6 +2180,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     flashArrangeToast(nextCam === 'top3d' ? '已切换高俯视 3D 视角' : '已切换经典 3D 视角');
   };
 
+  const handleCycleAiSpeed = () => {
+    soundEngine.playClick();
+    const curMs = themePrefs.aiThinkDelayMs;
+    const curIdx = AI_SPEED_PRESETS.findIndex((p) => p.ms === curMs);
+    const next =
+      curIdx !== -1
+        ? AI_SPEED_PRESETS[(curIdx + 1) % AI_SPEED_PRESETS.length]
+        : AI_SPEED_PRESETS.find((p) => p.ms > curMs) || AI_SPEED_PRESETS[0];
+    setThemePrefs({ aiThinkDelayMs: next.ms });
+    if (state.mode === 'online' && state.isOwner !== false) {
+      onSyncOnlineAiSpeed?.(next.ms);
+    }
+    flashArrangeToast(`AI 思考速度：${next.short}（${next.label}）`);
+  };
+
   const ruleSummary = `${state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'}${
     state.config.zhongZhuang ? '·连中' : ''
   }${state.config.maxCap ? `·${state.config.maxCap}封顶` : ''}`;
@@ -2669,6 +2686,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               )}
               <button
                 type="button"
+                onClick={handleCycleAiSpeed}
+                className="game-hud-plaque"
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: '#fde68a',
+                  whiteSpace: 'nowrap',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title="点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）"
+              >
+                AI {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)}s
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   soundEngine.playClick();
                   onOpenQuickScoring();
@@ -2896,6 +2931,28 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <span>语音</span>
               </button>
             </div>
+
+            {/* Quick AI Thinking Speed Cycle Row */}
+            <button
+              type="button"
+              onClick={handleCycleAiSpeed}
+              className="btn-wood-tile"
+              style={{
+                width: '100%',
+                padding: '5px 8px',
+                fontSize: 11,
+                fontWeight: 800,
+                color: '#fef08a',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+              title="点击循环切换 AI 思考速度（0.8s / 1.5s / 2.0s / 3.0s）"
+            >
+              <span>AI 速度 · {(themePrefs.aiThinkDelayMs / 1000).toFixed(1)}s</span>
+              <span style={{ color: '#a7f3d0', fontSize: 11.5 }}>↻</span>
+            </button>
 
             <div style={{ display: 'flex', gap: 5 }}>
               {fs.supported && (

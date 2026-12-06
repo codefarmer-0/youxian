@@ -6,8 +6,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import {
+  DEFAULT_AI_THINK_DELAY_MS,
   MASKED_TILE_ID,
+  MAX_AI_THINK_DELAY_MS,
+  MIN_AI_THINK_DELAY_MS,
   chooseAiActionFromSanitized,
+  clampAiThinkDelayMs,
+  computeStepDelayMs,
   replayRoundFrames,
   type ClientMessage,
   type MatchHistoryItem,
@@ -951,22 +956,36 @@ test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
     const client = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(token)}`);
     await client.waitFor((m) => m.type === 'AUTH_OK');
 
-    // Start AI-filled room and do NOT act — server should trigger auto-play after 120ms and finish round 1!
-    client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    // Start AI-filled room and do NOT act — server should trigger auto-play after 120ms and finish round!
+    client.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, allowAiFill: true, autoWinSpecialHand: false },
+    });
     await client.waitFor((m) => m.type === 'ROOM_STATE');
     client.send({ type: 'START_GAME', fillAi: true });
 
-    const autoPresence = await client.waitFor<Extract<ServerMessage, { type: 'PLAYER_PRESENCE' }>>(
-      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === 0 && m.isAutoPlay === true,
-      3000
-    );
-    assert.equal(autoPresence.isAutoPlay, true);
-
-    const roundEnd = await client.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
-      (m) => m.type === 'ROUND_SETTLEMENT',
-      5000
-    );
-    assert.equal(roundEnd.result.roundIndex, 1);
+    // Even when round 1's random dealer is an AI, advance if an AI finishes round 1 before seat 0 gets a turn
+    let autoPlayTriggered = false;
+    let settledRound = false;
+    const deadline = Date.now() + 8000;
+    while ((!autoPlayTriggered || !settledRound) && Date.now() < deadline) {
+      const msg = await client.waitFor(
+        (m) =>
+          (m.type === 'PLAYER_PRESENCE' && m.seat === 0 && m.isAutoPlay === true) ||
+          m.type === 'ROUND_SETTLEMENT',
+        5000
+      );
+      if (msg.type === 'PLAYER_PRESENCE' && msg.seat === 0 && msg.isAutoPlay) {
+        autoPlayTriggered = true;
+      } else if (msg.type === 'ROUND_SETTLEMENT') {
+        settledRound = true;
+        if (!autoPlayTriggered && msg.result.roundIndex < 4) {
+          client.send({ type: 'NEXT_ROUND' });
+        }
+      }
+    }
+    assert.equal(autoPlayTriggered, true, 'Server must trigger auto-play trusteeship on human turn timeout');
+    assert.equal(settledRound, true, 'Round must complete after auto-play trusteeship');
 
     // Verify WS rate limiter triggers RATE_LIMITED on rapid ping burst
     for (let i = 0; i < 15; i += 1) {
@@ -2072,6 +2091,214 @@ test('v2.4.1 optional AI fill: ADD_AI / REMOVE_AI, human priority over AI, owner
     await c1.close();
     await c2.close();
     await c3.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('v2.5.1 configurable AI think speed: CREATE_ROOM clamping, owner SET_AI_SPEED live sync, and non-owner 403 block', async () => {
+  // 1. Verify shared helper constants & formulas
+  assert.equal(MIN_AI_THINK_DELAY_MS, 500);
+  assert.equal(MAX_AI_THINK_DELAY_MS, 5000);
+  assert.equal(DEFAULT_AI_THINK_DELAY_MS, 2000);
+  assert.equal(clampAiThinkDelayMs(99999), 5000);
+  assert.equal(clampAiThinkDelayMs(50), 500);
+  assert.equal(clampAiThinkDelayMs(Number.NaN), 2000);
+  assert.equal(computeStepDelayMs(2000), 1100);
+  assert.equal(computeStepDelayMs(800), 450);
+  assert.equal(computeStepDelayMs(3000), 1650);
+  assert.equal(computeStepDelayMs(5000), 2200);
+
+  const { app, baseUrl, wsUrl } = await startTestApp();
+  try {
+    const g1 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '调速房主' } }
+    );
+    const g2 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '普通房客' } }
+    );
+    assert.equal(g1.body.ok, true);
+    assert.equal(g2.body.ok, true);
+    if (!g1.body.ok || !g2.body.ok) return;
+
+    const c1 = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g1.body.data.tokens.accessToken)}`);
+    const c2 = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g2.body.data.tokens.accessToken)}`);
+    await c1.waitFor((m) => m.type === 'AUTH_OK');
+    await c2.waitFor((m) => m.type === 'AUTH_OK');
+
+    // 2. CREATE_ROOM clamping: 99999 -> 5000
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, aiActionDelayMs: 99999 } });
+    const highRoom = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    assert.equal(highRoom.room.config.aiActionDelayMs, 5000);
+    c1.send({ type: 'LEAVE_ROOM' });
+
+    // 3. CREATE_ROOM clamping: 50 -> 500
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, aiActionDelayMs: 50 } });
+    const lowRoom = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.roomCode !== highRoom.room.roomCode
+    );
+    assert.equal(lowRoom.room.config.aiActionDelayMs, 500);
+    c1.send({ type: 'LEAVE_ROOM' });
+
+    // 4. CREATE_ROOM custom 1500ms + friend joins
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, aiActionDelayMs: 1500 } });
+    const customRoom = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.aiActionDelayMs === 1500
+    );
+    assert.equal(customRoom.room.config.aiActionDelayMs, 1500);
+
+    c2.send({ type: 'JOIN_ROOM', roomCode: customRoom.room.roomCode });
+    await c2.waitFor(
+      (m) => m.type === 'ROOM_STATE' && m.room.roomCode === customRoom.room.roomCode
+    );
+
+    // 5. Owner calls SET_AI_SPEED in WAITING -> updates & broadcasts ROOM_STATE to BOTH humans
+    c1.send({ type: 'SET_AI_SPEED', aiActionDelayMs: 3000 });
+    const c1WaitUpdate = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.aiActionDelayMs === 3000
+    );
+    const c2WaitUpdate = await c2.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.aiActionDelayMs === 3000
+    );
+    assert.equal(c1WaitUpdate.room.config.aiActionDelayMs, 3000);
+    assert.equal(c2WaitUpdate.room.config.aiActionDelayMs, 3000);
+
+    // 6. Non-owner calls SET_AI_SPEED -> blocked with 403 NOT_ROOM_OWNER
+    c2.send({ type: 'SET_AI_SPEED', aiActionDelayMs: 800 });
+    const nonOwnerErr = await c2.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR'
+    );
+    assert.equal(nonOwnerErr.code, 'NOT_ROOM_OWNER');
+
+    // 7. Start game with AI fill, then owner updates SET_AI_SPEED live mid-match (with clamping 12345 -> 5000 & 800 -> 800)
+    c1.send({ type: 'START_GAME', fillAi: true });
+    await c1.waitFor((m) => m.type === 'GAME_STATE');
+    await c2.waitFor((m) => m.type === 'GAME_STATE');
+
+    c1.send({ type: 'SET_AI_SPEED', aiActionDelayMs: 12345 });
+    const clampedLive = await c2.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.aiActionDelayMs === 5000
+    );
+    assert.equal(clampedLive.room.config.aiActionDelayMs, 5000);
+
+    c1.send({ type: 'SET_AI_SPEED', aiActionDelayMs: 800 });
+    const fastLive = await c2.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.config.aiActionDelayMs === 800
+    );
+    assert.equal(fastLive.room.config.aiActionDelayMs, 800);
+
+    await c1.close();
+    await c2.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('v2.5.1 dealer assignment: randomized round-1 dealer and winner-becomes-dealer across rounds', async () => {
+  const { app, baseUrl, wsUrl } = await startTestApp();
+  try {
+    const g = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '定庄测试' } }
+    );
+    assert.equal(g.body.ok, true);
+    if (!g.body.ok) return;
+
+    const c = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g.body.data.tokens.accessToken)}`);
+    await c.waitFor((m) => m.type === 'AUTH_OK');
+
+    // 1. Open matches until we confirm initial round-1 dealer is randomized (covers non-zero seat)
+    const observedInitialDealers = new Set<number>();
+    for (let attempt = 0; attempt < 20 && observedInitialDealers.size < 2; attempt += 1) {
+      c.send({
+        type: 'CREATE_ROOM',
+        config: { totalRounds: 4, allowAiFill: true, autoWinSpecialHand: false },
+      });
+      await c.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING');
+      c.send({ type: 'START_GAME', fillAi: true });
+      const gs = await c.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+        (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 1
+      );
+      observedInitialDealers.add(gs.state.dealerSeat);
+
+      // Leave single-human AI room cleanly for next attempt
+      c.send({ type: 'LEAVE_ROOM' });
+      // Wait briefly for room destruction if needed (sync on server)
+    }
+    assert.ok(
+      [...observedInitialDealers].some((s) => s !== 0),
+      `Expected randomized initial dealer to include non-zero seat, got ${[...observedInitialDealers].join(',')}`
+    );
+
+    // 2. Play a full 4-round match and verify round r+1 dealerSeat === round r winnerSeat (or next seat on HuangZhuang)
+    c.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, allowAiFill: true, autoWinSpecialHand: false },
+    });
+    await c.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING');
+    c.send({ type: 'START_GAME', fillAi: true });
+    c.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+
+    let verifiedWinTransition = false;
+    let currentRoundDealer = (
+      await c.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+        (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 1
+      )
+    ).state.dealerSeat;
+
+    for (let round = 1; round <= 4; round += 1) {
+      const settlement = await c.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
+        (m) => m.type === 'ROUND_SETTLEMENT' && m.result.roundIndex === round,
+        8000
+      );
+      const res = settlement.result;
+      if (!res.isHuangZhuang && res.winnerSeat !== null) {
+        assert.equal(
+          res.nextDealerSeat,
+          res.winnerSeat,
+          `Round ${round} winner seat ${res.winnerSeat} must become next dealer`
+        );
+      } else {
+        assert.equal(
+          res.nextDealerSeat,
+          (currentRoundDealer + 1) % 4,
+          `Round ${round} HuangZhuang must rotate dealer to next seat`
+        );
+      }
+
+      if (round < 4) {
+        c.send({ type: 'NEXT_ROUND' });
+        const nextRoundGs = await c.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+          (m) => m.type === 'GAME_STATE' && m.state.roundIndex === round + 1,
+          5000
+        );
+        assert.equal(
+          nextRoundGs.state.dealerSeat,
+          res.nextDealerSeat,
+          `Round ${round + 1} actual dealerSeat must match Round ${round} nextDealerSeat`
+        );
+        if (!res.isHuangZhuang && res.winnerSeat !== null) {
+          assert.equal(nextRoundGs.state.dealerSeat, res.winnerSeat);
+          verifiedWinTransition = true;
+        }
+        currentRoundDealer = nextRoundGs.state.dealerSeat;
+      }
+    }
+
+    await c.waitFor((m) => m.type === 'MATCH_SETTLEMENT', 5000);
+    assert.ok(verifiedWinTransition, 'At least one non-HuangZhuang round transition verified winner-as-dealer');
+
+    await c.close();
   } finally {
     await app.stop();
   }

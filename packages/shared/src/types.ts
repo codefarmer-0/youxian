@@ -143,6 +143,8 @@ export interface RoomConfig {
   huangZhuangKeepActionScore: boolean;
   allowAiFill: boolean;
   turnTimeoutSec: number;
+  /** AI 思考延时（毫秒，允许范围 [500, 5000]，默认 2000） */
+  aiActionDelayMs?: number;
   roomMode: RoomMode;
   /** 好友房房卡支付方式：'owner' 房主支付（默认）| 'aa' AA 均摊 */
   payMode?: RoomPayMode;
