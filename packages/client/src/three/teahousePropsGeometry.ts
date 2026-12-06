@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 
+/**
+ * Dual-harmonic organic candle-flame flicker in [-1, 1] for teahouse lanterns & warm lamps.
+ * Restraint-tuned to avoid strobing while giving living warmth to wooden interiors.
+ */
+export function candleFlicker(t: number, phase = 0): number {
+  return 0.62 * Math.sin(t * 2.15 + phase) + 0.38 * Math.sin(t * 5.3 + phase * 1.73);
+}
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -1032,15 +1040,15 @@ export function createWispySmokeTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Compose 7 overlapping soft asymmetrical cloud lobes for realistic wispy smoke curl
+  // Compose 7 overlapping soft asymmetrical cloud lobes for realistic visible wispy smoke curl
   const lobes = [
-    { x: 0.48, y: 0.52, r: 0.30, a: 0.34 },
-    { x: 0.62, y: 0.42, r: 0.24, a: 0.28 },
-    { x: 0.36, y: 0.46, r: 0.22, a: 0.26 },
-    { x: 0.52, y: 0.32, r: 0.20, a: 0.24 },
-    { x: 0.42, y: 0.64, r: 0.21, a: 0.22 },
-    { x: 0.65, y: 0.58, r: 0.18, a: 0.18 },
-    { x: 0.32, y: 0.34, r: 0.16, a: 0.16 },
+    { x: 0.48, y: 0.52, r: 0.30, a: 0.58 },
+    { x: 0.62, y: 0.42, r: 0.24, a: 0.48 },
+    { x: 0.36, y: 0.46, r: 0.22, a: 0.44 },
+    { x: 0.52, y: 0.32, r: 0.20, a: 0.40 },
+    { x: 0.42, y: 0.64, r: 0.21, a: 0.36 },
+    { x: 0.65, y: 0.58, r: 0.18, a: 0.32 },
+    { x: 0.32, y: 0.34, r: 0.16, a: 0.28 },
   ];
 
   for (const l of lobes) {
@@ -1062,18 +1070,29 @@ export function createWispySmokeTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Custom lightweight ShaderMaterial for wispy curling tea steam & sandalwood incense smoke.
+ * Custom lightweight ShaderMaterial for wispy curling tea steam & sandalwood incense smoke (+0 DC).
+ * Upgraded in v2.4.0 with two-tone Gongbi wisp layering (warm-white core / soft celadon-mist rim),
+ * secondary low-frequency vortex UV swirl, and per-particle kind support (0 = tea, 1 = incense).
  * Uses per-vertex attributes:
  *  - aLife (0..1): tight & concentrated at birth -> swirling expansion mid-rise -> airy fade at crest
- *  - aPhase: per-wisp slow UV rotation so adjacent puffs never look stamped or bubbly
+ *  - aPhase: per-wisp slow UV rotation & vortex offset
  *  - aBaseSize: base world-scale size of each wisp
+ *  - aKind: 0.0 = celadon tea steam, 1.0 = Boshan sandalwood incense
  */
 export function createWispySmokeShaderMaterial(
   smokeTex: THREE.Texture,
-  options?: { color?: number; opacity?: number; pixelRatio?: number },
+  options?: {
+    color?: number;
+    opacity?: number;
+    incenseOpacity?: number;
+    swayAmp?: number;
+    pixelRatio?: number;
+  },
 ): THREE.ShaderMaterial {
   const col = new THREE.Color(options?.color ?? 0xfff5e2);
-  const opacity = options?.opacity ?? 0.36;
+  const opacity = options?.opacity ?? 0.56;
+  const incenseOpacity = options?.incenseOpacity ?? opacity;
+  const swayAmp = options?.swayAmp ?? 0.055;
   const dpr = options?.pixelRatio ?? (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1);
 
   return new THREE.ShaderMaterial({
@@ -1081,23 +1100,31 @@ export function createWispySmokeShaderMaterial(
       uMap: { value: smokeTex },
       uColor: { value: col },
       uOpacity: { value: opacity },
+      uIncenseOpacity: { value: incenseOpacity },
+      uSwayAmp: { value: swayAmp },
+      uTime: { value: 0 },
       uPixelRatio: { value: dpr },
     },
     vertexShader: /* glsl */ `
       attribute float aLife;
       attribute float aPhase;
       attribute float aBaseSize;
+      attribute float aKind;
       varying float vAlpha;
       varying float vAngle;
+      varying float vPhase;
+      varying float vKind;
       uniform float uPixelRatio;
 
       void main() {
         float life = clamp(aLife, 0.0, 1.0);
-        // Smooth rise fade-in then wide wispy dissolve at top
-        float fadeIn = smoothstep(0.0, 0.16, life);
-        float fadeOut = 1.0 - smoothstep(0.45, 1.0, life);
+        // Smooth rise fade-in then prolonged visible wispy curl before soft top dissolve
+        float fadeIn = smoothstep(0.0, 0.14, life);
+        float fadeOut = 1.0 - smoothstep(0.56, 1.0, life);
         vAlpha = fadeIn * fadeOut;
         vAngle = aPhase + life * 1.45;
+        vPhase = aPhase;
+        vKind = aKind;
 
         // Concentrate narrow ribbon at origin (0.42x), expand & billow upward (2.15x)
         float expand = mix(0.42, 2.15, pow(life, 0.78));
@@ -1111,8 +1138,13 @@ export function createWispySmokeShaderMaterial(
       uniform sampler2D uMap;
       uniform vec3 uColor;
       uniform float uOpacity;
+      uniform float uIncenseOpacity;
+      uniform float uSwayAmp;
+      uniform float uTime;
       varying float vAlpha;
       varying float vAngle;
+      varying float vPhase;
+      varying float vKind;
 
       void main() {
         if (vAlpha <= 0.004) discard;
@@ -1120,10 +1152,23 @@ export function createWispySmokeShaderMaterial(
         float c = cos(vAngle);
         float s = sin(vAngle);
         vec2 rotUv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c) + vec2(0.5);
-        vec4 tex = texture2D(uMap, rotUv);
-        float alpha = tex.a * vAlpha * uOpacity;
+
+        // Low-frequency secondary Gongbi curl vortex inside each smoke wisp
+        float swirlX = sin(rotUv.y * 5.2 - uTime * 1.15 + vPhase) * uSwayAmp;
+        float swirlY = cos(rotUv.x * 4.4 - uTime * 0.85 + vPhase * 1.3) * (uSwayAmp * 0.42);
+        vec2 sampleUv = clamp(rotUv + vec2(swirlX, swirlY), 0.01, 0.99);
+
+        vec4 tex = texture2D(uMap, sampleUv);
+        float kindOpacity = mix(uOpacity, uIncenseOpacity, vKind);
+        float alpha = tex.a * vAlpha * kindOpacity;
         if (alpha <= 0.004) discard;
-        gl_FragColor = vec4(uColor * tex.rgb, alpha);
+
+        // Two-tone Gongbi wisp layering: crisp cool celadon-gray edge vs luminous warm-ivory core
+        vec3 teaTint = mix(vec3(0.76, 0.85, 0.92), vec3(1.0, 0.98, 0.93), smoothstep(0.16, 0.72, tex.a));
+        vec3 incenseTint = mix(vec3(0.80, 0.81, 0.86), vec3(1.0, 0.95, 0.85), smoothstep(0.16, 0.72, tex.a));
+        vec3 tint = mix(teaTint, incenseTint, vKind);
+
+        gl_FragColor = vec4(uColor * tex.rgb * tint, alpha);
       }
     `,
     transparent: true,

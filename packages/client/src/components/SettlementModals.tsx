@@ -5,6 +5,7 @@ import { PlayerAvatar } from './Avatars';
 import { SettlementRibbonBanner } from './GuofengIcons';
 import { soundEngine } from '../utils/audio';
 import { useThemePrefs } from '../utils/themePrefs';
+import { useViewport } from '../utils/fullscreen';
 
 /** Smooth easeOutCubic rolling counter for score deltas (instant in reducedMotion) */
 function useRollingNumber(target: number, disabled: boolean, duration = 520): number {
@@ -64,6 +65,11 @@ export const RoundResultModal: React.FC<{
 }> = ({ result, mySeat, onNextRound, onLeave }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
+  const vp = useViewport();
+  const isCompactH = vp.height <= 430;
+  const isNarrowW = vp.width <= 900;
+  const isUltraNarrowW = vp.width <= 720;
+  const isPortraitW = vp.width < 600;
   const [copiedToast, setCopiedToast] = useState(false);
   let revealTileCounter = 0;
 
@@ -89,7 +95,12 @@ export const RoundResultModal: React.FC<{
 
   return (
     <div className="modal-backdrop">
-      <div style={{ position: 'relative', width: 'min(740px, 95vw)' }}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="单局结算"
+        style={{ position: 'relative', width: 'min(740px, 95vw)', marginTop: isCompactH ? 16 : 0 }}
+      >
         <img
           src={crestSrc}
           alt={crestAlt}
@@ -97,9 +108,9 @@ export const RoundResultModal: React.FC<{
           style={{
             position: 'absolute',
             left: '50%',
-            top: result.isDraw ? -30 : isMeWin ? -28 : -30,
+            top: isCompactH ? -21 : result.isDraw ? -30 : isMeWin ? -28 : -30,
             transform: 'translateX(-50%)',
-            height: result.isDraw || !isMeWin ? 48 : 44,
+            height: isCompactH ? 38 : result.isDraw || !isMeWin ? 48 : 44,
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
@@ -110,7 +121,7 @@ export const RoundResultModal: React.FC<{
           className="wood-panel animate-pop"
           style={{
             width: '100%',
-            maxHeight: '92dvh',
+            maxHeight: isCompactH ? 'calc(100dvh - 28px)' : '92dvh',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -125,7 +136,7 @@ export const RoundResultModal: React.FC<{
           />
 
           {/* Body */}
-          <div style={{ padding: '10px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ padding: isCompactH ? '7px 10px' : '10px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 8 }}>
             {result.isDraw ? (
               /* Zen Huangzhuang Draw Notice Card */
               <div
@@ -169,9 +180,39 @@ export const RoundResultModal: React.FC<{
                   gap: 7,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {result.winnerMelds.map((m, idx) => (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, paddingTop: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}>
+                    {result.winnerMelds.map((m, idx) => {
+                      const meldText = m.label || MELD_NAMES[m.type] || m.type;
+                      const mType = String(m.type).toUpperCase();
+                      const isTiPao = mType === 'TI' || mType === 'PAO' || /提|跑/.test(meldText);
+                      const isWeiKan =
+                        mType === 'SAO' || mType === 'CHOU_SAO' || mType === 'KAN' || mType === 'WEI' || /偎|坎|扫/.test(meldText);
+                      const isPeng = mType === 'PENG' || /碰/.test(meldText);
+                      const tagStyle = isTiPao
+                        ? {
+                            background: '#991b1b',
+                            color: '#fef08a',
+                            border: '1px solid rgba(254, 240, 138, 0.52)',
+                          }
+                        : isWeiKan
+                          ? {
+                              background: '#78350f',
+                              color: '#fde68a',
+                              border: '1px solid rgba(253, 230, 138, 0.45)',
+                            }
+                          : isPeng
+                            ? {
+                                background: '#065f46',
+                                color: '#a7f3d0',
+                                border: '1px solid rgba(110, 231, 183, 0.45)',
+                              }
+                            : {
+                                background: 'rgba(255, 245, 214, 0.10)',
+                                color: '#d7c094',
+                                border: '1px solid rgba(245, 203, 92, 0.22)',
+                              };
+                      return (
                       <div
                         key={idx}
                         style={{
@@ -179,14 +220,26 @@ export const RoundResultModal: React.FC<{
                           flexDirection: 'column',
                           alignItems: 'center',
                           background: 'rgba(18, 6, 4, 0.56)',
-                          padding: '2px 4px',
+                          padding: '3px 4px',
                           borderRadius: 7,
-                          border: '1px solid rgba(230,182,71,0.34)',
+                          border: isTiPao
+                            ? '1px solid rgba(254, 202, 202, 0.42)'
+                            : '1px solid rgba(230,182,71,0.34)',
                           boxShadow: 'inset 0 1px 0 rgba(255,240,196,0.12)',
                         }}
                       >
-                        <span style={{ fontSize: 9, color: '#f5cb5c', fontWeight: 700, marginBottom: 1 }}>
-                          {m.label || MELD_NAMES[m.type] || m.type}
+                        <span
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: 800,
+                            marginBottom: 2,
+                            padding: '0 5px',
+                            borderRadius: 999,
+                            lineHeight: '13px',
+                            ...tagStyle,
+                          }}
+                        >
+                          {meldText}
                         </span>
                         <div style={{ display: 'flex', gap: 2 }}>
                           {m.tiles.map((t, ti) => {
@@ -210,7 +263,8 @@ export const RoundResultModal: React.FC<{
                           })}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
 
                     {result.winnerMelds.length === 0 && result.winnerHand.length > 0 && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 2, paddingLeft: 4 }}>
@@ -290,11 +344,25 @@ export const RoundResultModal: React.FC<{
               </div>
             )}
 
-            {/* 4-Player Score Delta List (Warm Rosewood Lacquer Cards + 点炮/包付 Micro-Seal) */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+            {/* 4-Player Score Delta List (4-Col >=600px / 2-Col Portrait + Full-Width Nicknames + Corner 点炮/包付 Seal) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isPortraitW ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
+                gap: isUltraNarrowW ? 5 : isNarrowW ? 6 : 8,
+              }}
+            >
               {result.playerDeltas.map((p) => {
                 const positive = p.delta > 0;
                 const isPointLoser = !result.isDraw && result.loserSeat === p.seatIndex;
+                const isBaofu = result.fanBreakdown.some((f) => /包付|地胡|放炮包/.test(`${f.name}${f.detail || ''}`));
+                const loserTag = isBaofu ? '包付' : '点炮';
+                const deltaColor = positive ? '#6ee7b7' : p.delta < 0 ? '#fca5a5' : '#e2e8f0';
+                const deltaShadow = positive
+                  ? '0 0 12px rgba(52, 211, 153, 0.65), 0 1px 2px rgba(0,0,0,0.75)'
+                  : p.delta < 0
+                    ? '0 0 8px rgba(248, 113, 113, 0.45), 0 1px 2px rgba(0,0,0,0.75)'
+                    : 'none';
                 return (
                   <div
                     key={p.seatIndex}
@@ -302,8 +370,8 @@ export const RoundResultModal: React.FC<{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 8,
-                      padding: '8px 10px',
+                      gap: isUltraNarrowW ? 5 : isNarrowW ? 6 : 8,
+                      padding: isUltraNarrowW ? '5px 6px' : isNarrowW ? '7px 8px' : '8px 10px',
                       borderRadius: 10,
                       background:
                         p.seatIndex === result.winnerSeat
@@ -318,21 +386,22 @@ export const RoundResultModal: React.FC<{
                       boxShadow: 'inset 0 1px 0 rgba(255, 240, 196, 0.14)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: isUltraNarrowW ? 5 : isNarrowW ? 6 : 8, minWidth: 0, flex: 1 }}>
                       <div style={{ position: 'relative', flexShrink: 0 }}>
                         <PlayerAvatar
                           seed={p.avatar}
                           name={p.nickname}
-                          size={34}
+                          size={isUltraNarrowW ? 28 : isNarrowW ? 32 : 34}
                           isDealer={p.isDealer}
-                          isGrandWinner={p.seatIndex === result.winnerSeat}
+                          frameTier={p.seatIndex === result.winnerSeat || p.isDealer ? 'jade' : 'standard'}
                         />
                         {p.isDealer && (
                           <span
                             style={{
                               position: 'absolute',
                               top: -6,
-                              right: -8,
+                              right: isUltraNarrowW ? -2 : -8,
+                              zIndex: 5,
                               background:
                                 p.dealerStreak > 1
                                   ? 'linear-gradient(180deg, #ef4444, #991b1b)'
@@ -351,60 +420,88 @@ export const RoundResultModal: React.FC<{
                             {p.dealerStreak > 1 ? `连${p.dealerStreak}` : '庄'}
                           </span>
                         )}
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {isPointLoser && (
                           <span
                             style={{
-                              fontSize: 12,
-                              fontWeight: 800,
-                              color: '#fff8ea',
+                              position: 'absolute',
+                              ...(p.isDealer
+                                ? { bottom: -4, right: isUltraNarrowW ? -2 : -8 }
+                                : { top: -6, right: isUltraNarrowW ? -2 : -8 }),
+                              zIndex: 5,
+                              background: 'linear-gradient(180deg, #b91c1c, #7f1d1d)',
+                              color: '#fffbeb',
+                              border: '1px solid #fecaca',
+                              borderRadius: 999,
+                              fontSize: 7.5,
+                              fontWeight: 900,
+                              padding: '0 3.5px',
+                              lineHeight: '11px',
                               whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
+                              boxShadow: '0 1px 4px rgba(0,0,0,0.72)',
                             }}
                           >
-                            {p.nickname}
+                            {loserTag}
                           </span>
-                          {isPointLoser && (
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          title={p.nickname}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 800,
+                            color: '#fff8ea',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {p.nickname}
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'baseline',
+                            justifyContent: 'space-between',
+                            gap: 4,
+                            marginTop: 1,
+                          }}
+                        >
+                          <span style={{ fontSize: 10, color: '#cbb78e', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                            总分: {p.totalScore}
+                          </span>
+                          {isNarrowW && (
                             <span
                               style={{
-                                flexShrink: 0,
-                                fontSize: 8.5,
+                                fontSize: 15.5,
                                 fontWeight: 900,
-                                padding: '0 4px',
-                                lineHeight: '13px',
-                                borderRadius: 4,
-                                background: 'linear-gradient(180deg, #b91c1c, #7f1d1d)',
-                                border: '1px solid rgba(254, 202, 202, 0.72)',
-                                color: '#fffbeb',
+                                lineHeight: 1.05,
+                                flexShrink: 0,
+                                fontVariantNumeric: 'tabular-nums',
+                                color: deltaColor,
+                                textShadow: deltaShadow,
                               }}
                             >
-                              点炮/包付
+                              <RollingScoreText delta={p.delta} reducedMotion={themePrefs.reducedMotion} />
                             </span>
                           )}
                         </div>
-                        <div style={{ fontSize: 10.5, color: '#cbb78e', fontVariantNumeric: 'tabular-nums' }}>
-                          总分: {p.totalScore}
-                        </div>
                       </div>
                     </div>
-                    <div
-                      style={{
-                        fontSize: 20,
-                        fontWeight: 900,
-                        flexShrink: 0,
-                        fontVariantNumeric: 'tabular-nums',
-                        color: positive ? '#6ee7b7' : p.delta < 0 ? '#fca5a5' : '#e2e8f0',
-                        textShadow: positive
-                          ? '0 0 12px rgba(52, 211, 153, 0.65), 0 1px 2px rgba(0,0,0,0.75)'
-                          : p.delta < 0
-                            ? '0 0 8px rgba(248, 113, 113, 0.45), 0 1px 2px rgba(0,0,0,0.75)'
-                            : 'none',
-                      }}
-                    >
-                      <RollingScoreText delta={p.delta} reducedMotion={themePrefs.reducedMotion} />
-                    </div>
+                    {!isNarrowW && (
+                      <div
+                        style={{
+                          fontSize: 20,
+                          fontWeight: 900,
+                          flexShrink: 0,
+                          fontVariantNumeric: 'tabular-nums',
+                          color: deltaColor,
+                          textShadow: deltaShadow,
+                        }}
+                      >
+                        <RollingScoreText delta={p.delta} reducedMotion={themePrefs.reducedMotion} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -469,6 +566,11 @@ export const FinalResultModal: React.FC<{
   onBackLobby: () => void;
 }> = ({ summary, onPlayAgain, onBackLobby }) => {
   const [themePrefs] = useThemePrefs();
+  const vp = useViewport();
+  const isCompactH = vp.height <= 430;
+  const isNarrowW = vp.width <= 900;
+  const isUltraNarrowW = vp.width <= 720;
+  const isPortraitW = vp.width < 600;
   const [copiedToast, setCopiedToast] = useState(false);
 
   // Compute fun honorary titles (手气王 & 慈善财神) cleanly
@@ -504,7 +606,12 @@ export const FinalResultModal: React.FC<{
 
   return (
     <div className="modal-backdrop">
-      <div style={{ position: 'relative', width: 'min(720px, 95vw)' }}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="牌局总结算"
+        style={{ position: 'relative', width: 'min(720px, 95vw)', marginTop: isCompactH ? 18 : 0 }}
+      >
         <img
           src="./art/crest_grand_champion.webp"
           alt="御赐大赢家金冠龙凤头徽"
@@ -512,9 +619,9 @@ export const FinalResultModal: React.FC<{
           style={{
             position: 'absolute',
             left: '50%',
-            top: -36,
+            top: isCompactH ? -23 : -36,
             transform: 'translateX(-50%)',
-            height: 56,
+            height: isCompactH ? 42 : 56,
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
@@ -525,7 +632,7 @@ export const FinalResultModal: React.FC<{
           className="wood-panel animate-pop"
           style={{
             width: '100%',
-            maxHeight: '92dvh',
+            maxHeight: isCompactH ? 'calc(100dvh - 30px)' : '92dvh',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -539,10 +646,10 @@ export const FinalResultModal: React.FC<{
 
           <div
             style={{
-              padding: '24px 14px 14px',
+              padding: isUltraNarrowW ? '18px 8px 10px' : '24px 14px 14px',
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))',
-              gap: 10,
+              gridTemplateColumns: isPortraitW ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
+              gap: isUltraNarrowW ? 6 : 10,
               overflowY: 'auto',
             }}
           >
@@ -555,7 +662,7 @@ export const FinalResultModal: React.FC<{
                   style={{
                     position: 'relative',
                     borderRadius: 14,
-                    padding: '17px 10px 12px',
+                    padding: isUltraNarrowW ? '14px 6px 9px' : '17px 10px 12px',
                     textAlign: 'center',
                     transform: p.isBigWinner ? 'translateY(-5px)' : undefined,
                     background: p.isBigWinner
@@ -687,19 +794,34 @@ export const FinalResultModal: React.FC<{
                     </span>
                   )}
 
-                  <PlayerAvatar
-                    seed={p.avatar}
-                    name={p.nickname}
-                    size={46}
-                    isDealer={p.isBigWinner}
-                    isGrandWinner={p.isBigWinner}
-                  />
-                  <div style={{ fontSize: 14, fontWeight: 800, color: '#fff8ea', position: 'relative', zIndex: 2 }}>
+                  <div style={{ marginTop: p.isBigWinner ? 7 : 2, position: 'relative', zIndex: 2 }}>
+                    <PlayerAvatar
+                      seed={p.avatar}
+                      name={p.nickname}
+                      size={isUltraNarrowW ? 38 : 46}
+                      isDealer={p.isBigWinner}
+                      isGrandWinner={p.isBigWinner}
+                      frameTier={p.isBigWinner ? 'sovereign' : 'standard'}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      fontSize: isUltraNarrowW ? 12.5 : 14,
+                      fontWeight: 800,
+                      color: '#fff8ea',
+                      position: 'relative',
+                      zIndex: 2,
+                      maxWidth: '100%',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
                     {p.nickname}
                   </div>
                   <div
                     style={{
-                      fontSize: 26,
+                      fontSize: isUltraNarrowW ? 21 : 26,
                       fontWeight: 900,
                       fontVariantNumeric: 'tabular-nums',
                       position: 'relative',
@@ -713,9 +835,9 @@ export const FinalResultModal: React.FC<{
                   >
                     <RollingScoreText delta={p.totalScore} reducedMotion={themePrefs.reducedMotion} duration={600} />
                   </div>
-                  <div style={{ fontSize: 11, color: '#d7c094', lineHeight: 1.5, position: 'relative', zIndex: 2 }}>
+                  <div style={{ fontSize: isUltraNarrowW ? 10 : 11, color: '#d7c094', lineHeight: 1.45, position: 'relative', zIndex: 2 }}>
                     胡牌 {p.huCount} 次<br />
-                    单局最高 {p.maxFan >= 0 ? `+${p.maxFan}` : p.maxFan}分 · 自摸 {p.lianZhongCount} 次
+                    单局最高 {p.maxFan > 0 ? `+${p.maxFan}` : p.maxFan}分 · 自摸 {p.lianZhongCount} 次
                   </div>
                 </div>
               );

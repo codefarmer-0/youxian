@@ -64,7 +64,7 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
     <div
       style={{
         position: 'fixed',
-        top: '19%',
+        top: 'clamp(92px, 25%, 148px)',
         left: 0,
         right: 0,
         display: 'flex',

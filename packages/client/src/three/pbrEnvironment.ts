@@ -61,9 +61,9 @@ export function createTeahouseEnvMap(renderer: THREE.WebGLRenderer): TeahouseEnv
   // 2. Front-top soft warm skylight strip (illuminates upright 3D hand tiles with mutton-fat jade sheen)
   addPanel(12.0, 4.2, [0, 8.2, 10.5], [0, 0, 0], 0xfff2d8, 1.38);
 
-  // 3. Flanking warm palace lantern panels (#ffcf7a / #ffb74d -> warm gold rim glints)
-  addPanel(5.2, 6.0, [-11.5, 5.0, -3.5], [0, 0, 0], 0xffcf7a, 1.55);
-  addPanel(5.2, 6.0, [11.5, 5.0, -3.5], [0, 0, 0], 0xffb74d, 1.55);
+  // 3. Flanking warm palace lantern panels lowered to y=3.6 (#ffcf7a / #ffb74d -> rich antique lacquer rail reflections)
+  addPanel(5.2, 6.0, [-11.5, 3.6, -3.5], [0, 0, 0], 0xffcf7a, 1.72);
+  addPanel(5.2, 6.0, [11.5, 3.6, -3.5], [0, 0, 0], 0xffb74d, 1.72);
 
   // 4. Far carved lattice window warm tea-mist backlight
   addPanel(10.0, 4.5, [0, 4.2, -12.0], [0, 0, 0], 0xffd596, 1.05);

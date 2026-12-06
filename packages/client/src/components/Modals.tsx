@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GOLD_TIER_CONFIGS, type GoldTier } from '@youxian/shared';
 import {
   AI_DIFFICULTY_META,
@@ -16,8 +16,6 @@ import { ServerConfigControl } from './ServerConfigControl';
 import {
   BronzeCornerClasps,
   MusicIcon,
-  OnlineGlobeIcon,
-  PackageUpdateIcon,
   PaletteIcon,
   SoundIcon,
   VoiceIcon,
@@ -58,6 +56,16 @@ export const ModalShell: React.FC<{
 }> = ({ title, subtitle, onClose, hideClose = false, width = 560, footer, children }) => {
   const vp = useViewport();
   const isShort = vp.height <= 420;
+
+  useEffect(() => {
+    if (hideClose) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hideClose, onClose]);
+
   return (
     <div
       className="modal-backdrop"
@@ -65,6 +73,9 @@ export const ModalShell: React.FC<{
       style={{ padding: isShort ? '14px 10px 8px' : 12 }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="wood-panel animate-pop"
         style={{
           position: 'relative',
@@ -173,8 +184,8 @@ export const ModalShell: React.FC<{
               top: -11,
               right: -11,
               zIndex: 6,
-              width: isShort ? 30 : 34,
-              height: isShort ? 30 : 34,
+              width: isShort ? 32 : 34,
+              height: isShort ? 32 : 34,
               borderRadius: '50%',
               fontSize: isShort ? 13 : 15,
               fontWeight: 900,
@@ -244,6 +255,9 @@ export const CreateRoomModal: React.FC<{
   creating?: boolean;
 }> = ({ initial = DEFAULT_ROOM_CONFIG, onClose, onCreate, creating = false }) => {
   const [cfg, setCfg] = useState<RoomConfigVM>({ ...initial });
+  const vp = useViewport();
+  const isCompactH = vp.height <= 400;
+  const isPortrait = vp.isNarrowPortrait;
 
   const OptionBtn: React.FC<{ active: boolean; label: string; onClick: () => void }> = ({
     active,
@@ -257,14 +271,16 @@ export const CreateRoomModal: React.FC<{
         onClick();
       }}
       style={{
-        padding: '6px 12px',
+        padding: isCompactH ? '4.5px 10px' : '7px 12px',
+        minHeight: isCompactH ? 28 : 30,
         borderRadius: 8,
-        fontSize: 12,
+        fontSize: isCompactH ? 11.5 : 12,
         fontWeight: 700,
         border: active ? '1.5px solid #ffe48a' : '1px solid rgba(230,182,71,0.35)',
         background: active
           ? 'linear-gradient(180deg, #f3c85c, #ba7f19)'
-          : 'rgba(0,0,0,0.34)',
+          : 'rgba(18, 6, 4, 0.54)',
+        boxShadow: active ? undefined : 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
         color: active ? '#2b1005' : '#f0dec0',
       }}
     >
@@ -288,12 +304,13 @@ export const CreateRoomModal: React.FC<{
         display: 'flex',
         alignItems: 'center',
         gap: 6,
-        padding: '5px 7px',
+        padding: isCompactH ? '4px 6px' : '6px 8px',
         borderRadius: 8,
         border: checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.28)',
         background: checked
           ? 'linear-gradient(180deg, rgba(164, 96, 18, 0.36), rgba(74, 34, 8, 0.44))'
-          : 'rgba(0,0,0,0.3)',
+          : 'rgba(18, 6, 4, 0.54)',
+        boxShadow: checked ? undefined : 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
         textAlign: 'left',
         minWidth: 0,
       }}
@@ -333,12 +350,12 @@ export const CreateRoomModal: React.FC<{
   return (
     <ModalShell
       title="创建攸县碰胡房间"
-      subtitle="正宗湖南攸县四人碰胡 · 自由定制房规"
+      subtitle={isCompactH ? undefined : '正宗湖南攸县四人碰胡 · 自由定制房规'}
       onClose={onClose}
       width={580}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: '7px 18px', fontSize: 13 }}>
+          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '5px 16px' : '7px 18px', fontSize: 13 }}>
             取消
           </button>
           <button
@@ -349,35 +366,35 @@ export const CreateRoomModal: React.FC<{
               onCreate(cfg);
             }}
             className="btn-gold"
-            style={{ padding: '7px 26px', fontSize: 14 }}
+            style={{ padding: isCompactH ? '5px 22px' : '7px 26px', fontSize: 13.5 }}
           >
             {creating ? '正在创建...' : '立即创建房间'}
           </button>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 9 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>局数人数</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
             <OptionBtn active={cfg.rounds === 4} label="4人 · 4局 (快速)" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
             <OptionBtn active={cfg.rounds === 8} label="4人 · 8局 (1元宝)" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
             <OptionBtn active={cfg.rounds === 16} label="4人 · 16局 (2元宝)" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>醒牌玩法</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
             <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒 (下张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
             <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒 (同张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
             <OptionBtn active={cfg.xingMode === 'none'} label="无醒" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 6 : 8 }}>
             {[64, 128, 256, 0].map((cap) => (
               <OptionBtn
                 key={cap}
@@ -389,9 +406,15 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>特色选项</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isPortrait ? 'repeat(auto-fit, minmax(112px, 1fr))' : 'repeat(3, minmax(0, 1fr))',
+              gap: isCompactH ? 5 : 6,
+            }}
+          >
             <TogglePill
               checked={cfg.zhongZhuang}
               label="中庄 / 连中"
@@ -413,9 +436,9 @@ export const CreateRoomModal: React.FC<{
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '84px 1fr', alignItems: 'center', gap: isPortrait ? 4 : isCompactH ? 6 : 8 }}>
           <span style={{ fontSize: 12, color: '#e6b647', fontWeight: 700 }}>房费支付</span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: isCompactH ? 6 : 8 }}>
             <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
             <OptionBtn active={cfg.payMode === 'aa'} label="AA均摊" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
           </div>
@@ -433,6 +456,8 @@ export const JoinRoomModal: React.FC<{
   error?: string | null;
 }> = ({ onClose, onJoin, joining = false, error }) => {
   const [digits, setDigits] = useState('');
+  const vp = useViewport();
+  const isCompactH = vp.height <= 450;
 
   const pushDigit = (d: string) => {
     soundEngine.playClick();
@@ -445,33 +470,74 @@ export const JoinRoomModal: React.FC<{
   };
 
   return (
-    <ModalShell title="加入好友房间" subtitle="请输入 6 位数字房间号" onClose={onClose} width={380}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8, width: '100%' }}>
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div
-              key={idx}
-              style={{
-                height: 44,
-                borderRadius: 8,
-                border: digits[idx] ? '1.5px solid #f5cb5c' : '1px solid rgba(230,182,71,0.35)',
-                background: 'rgba(0,0,0,0.42)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 22,
-                fontWeight: 900,
-                color: '#ffe594',
-              }}
-            >
-              {digits[idx] || ''}
-            </div>
-          ))}
+    <ModalShell title="加入好友房间" subtitle={isCompactH ? undefined : '请输入 6 位数字房间号'} onClose={onClose} width={380}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: isCompactH ? 5 : 11 }}>
+        <img
+          src="./art/ui_teahouse_jade_plaque.webp"
+          alt="茶楼入座玉牌"
+          draggable={false}
+          style={{
+            height: isCompactH ? 36 : 54,
+            width: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+            filter: 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65))',
+          }}
+        />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: isCompactH ? 6 : 8, width: '100%' }}>
+          {Array.from({ length: 6 }).map((_, idx) => {
+            const isFilled = Boolean(digits[idx]);
+            const isActiveSlot = idx === digits.length && !joining;
+            return (
+              <div
+                key={idx}
+                style={{
+                  position: 'relative',
+                  height: isCompactH ? 34 : 44,
+                  borderRadius: 8,
+                  border: isFilled
+                    ? '1.5px solid #f5cb5c'
+                    : isActiveSlot
+                      ? '1.5px solid rgba(253, 224, 71, 0.85)'
+                      : '1px solid rgba(230,182,71,0.32)',
+                  background: 'rgba(18, 6, 4, 0.68)',
+                  boxShadow: isActiveSlot
+                    ? 'inset 0 2px 6px rgba(0, 0, 0, 0.75), 0 0 10px rgba(250, 204, 21, 0.28)'
+                    : 'inset 0 2px 6px rgba(0, 0, 0, 0.75)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: isCompactH ? 19 : 22,
+                  fontWeight: 900,
+                  color: '#ffe594',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {digits[idx] || ''}
+                {isActiveSlot && (
+                  <span
+                    className="join-slot-cursor"
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      bottom: isCompactH ? 3 : 5,
+                      left: '22%',
+                      right: '22%',
+                      height: 2.5,
+                      borderRadius: 999,
+                      background: 'linear-gradient(90deg, transparent, #fde047, transparent)',
+                      boxShadow: '0 0 6px rgba(253, 224, 71, 0.85)',
+                    }}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        {error && <div style={{ color: '#fca5a5', fontSize: 12 }}>{error}</div>}
+        {error && <div style={{ color: '#fca5a5', fontSize: 11.5 }}>{error}</div>}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, width: '100%' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 5 : 8, width: '100%' }}>
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '清空', '0', '退格'].map((k) => (
             <button
               key={k}
@@ -489,7 +555,7 @@ export const JoinRoomModal: React.FC<{
                 }
               }}
               className="btn-wood-tile"
-              style={{ height: 40, fontSize: k.length > 1 ? 13 : 18 }}
+              style={{ height: isCompactH ? 31 : 40, fontSize: k.length > 1 ? 12.5 : isCompactH ? 16 : 18 }}
             >
               {k}
             </button>
@@ -501,7 +567,7 @@ export const JoinRoomModal: React.FC<{
           disabled={joining || digits.length !== 6}
           onClick={() => onJoin(digits)}
           className="btn-gold"
-          style={{ width: '100%', height: 38, fontSize: 14 }}
+          style={{ width: '100%', height: isCompactH ? 32 : 38, fontSize: isCompactH ? 13 : 14 }}
         >
           {joining ? '正在加入...' : '确认加入'}
         </button>
@@ -532,6 +598,8 @@ export const SettingsModal: React.FC<{
 }) => {
   const packs = soundEngine.getAvailableVoicePacks();
   const hasMale = packs.includes('male');
+  const vp = useViewport();
+  const isCompactH = vp.height <= 450;
   const [themePrefs, setThemePrefs] = useThemePrefs();
   const [settingsTab, setSettingsTab] = useState<'audio' | 'visual' | 'system'>('audio');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -795,23 +863,24 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 2: 画面与牌桌 */}
         {settingsTab === 'visual' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 8 }}>
             {/* Table Skins & Card Backs with Real Artwork Thumbnails */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
+                boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '5px 8px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 7,
+                gap: isCompactH ? 4 : 7,
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <PaletteIcon size={14} /> 牌桌皮肤与字牌牌背
+              <div style={{ fontSize: isCompactH ? 11 : 12, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <PaletteIcon size={13} /> 牌桌皮肤与字牌牌背
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 5 : 6 }}>
                 {TABLE_THEMES.map((t) => {
                   const active = themePrefs.tableTheme === t.id;
                   const thumb =
@@ -832,12 +901,12 @@ export const SettingsModal: React.FC<{
                         display: 'flex',
                         alignItems: 'center',
                         gap: 6,
-                        padding: '4px 7px',
+                        padding: isCompactH ? '3px 6px' : '4px 7px',
                         borderRadius: 8,
                         fontSize: 11,
                         fontWeight: 700,
                         border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
-                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.3)',
+                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(18, 6, 4, 0.58)',
                         color: '#fff6df',
                       }}
                     >
@@ -845,14 +914,14 @@ export const SettingsModal: React.FC<{
                         src={thumb}
                         alt={t.name}
                         draggable={false}
-                        style={{ width: 28, height: 18, borderRadius: 4, objectFit: 'cover', border: '1px solid rgba(245,203,92,0.6)', flexShrink: 0 }}
+                        style={{ width: 26, height: 16, borderRadius: 4, objectFit: 'cover', border: '1px solid rgba(245,203,92,0.6)', flexShrink: 0 }}
                       />
                       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
                     </button>
                   );
                 })}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: isCompactH ? 5 : 6 }}>
                 {CARD_BACKS.map((b) => {
                   const active = themePrefs.cardBack === b.id;
                   const backThumb = b.id === 'celadon' ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp';
@@ -868,12 +937,12 @@ export const SettingsModal: React.FC<{
                         display: 'flex',
                         alignItems: 'center',
                         gap: 7,
-                        padding: '4px 8px',
+                        padding: isCompactH ? '2.5px 7px' : '4px 8px',
                         borderRadius: 8,
                         fontSize: 11,
                         fontWeight: 700,
                         border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
-                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.3)',
+                        background: active ? 'rgba(180,115,22,0.34)' : 'rgba(18, 6, 4, 0.58)',
                         color: '#fff6df',
                       }}
                     >
@@ -881,7 +950,7 @@ export const SettingsModal: React.FC<{
                         src={backThumb}
                         alt={b.name}
                         draggable={false}
-                        style={{ width: 14, height: 26, borderRadius: 3, objectFit: 'cover', border: '1px solid #f5cb5c', flexShrink: 0 }}
+                        style={{ width: 13, height: isCompactH ? 20 : 26, borderRadius: 3, objectFit: 'cover', border: '1px solid #f5cb5c', flexShrink: 0 }}
                       />
                       <span>{b.name}</span>
                     </button>
@@ -893,13 +962,14 @@ export const SettingsModal: React.FC<{
             {/* 3D Engine & Camera & Quality Tier */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.26)',
-                border: '1px solid rgba(230,182,71,0.22)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.24)',
+                boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                 borderRadius: 10,
-                padding: '8px 10px',
+                padding: isCompactH ? '5px 8px' : '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 7,
+                gap: isCompactH ? 4 : 7,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -1077,8 +1147,9 @@ export const SettingsModal: React.FC<{
             {/* Version & In-App Auto-Update Check */}
             <div
               style={{
-                background: 'rgba(0,0,0,0.28)',
-                border: '1px solid rgba(230,182,71,0.26)',
+                background: 'rgba(18, 6, 4, 0.54)',
+                border: '1px solid rgba(230,182,71,0.28)',
+                boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                 borderRadius: 10,
                 padding: '8px 10px',
                 display: 'flex',
@@ -1087,12 +1158,26 @@ export const SettingsModal: React.FC<{
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <PackageUpdateIcon size={14} /> 版本与检查更新 {hasAppUpdate && <span style={{ color: '#f87171' }}>● 有新版</span>}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#d7c094' }}>
-                    当前版本：v{APP_VERSION} (Build {APP_VERSION_CODE})
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <img
+                    src="./art/dock_update.webp"
+                    alt="版本更新宝匣"
+                    draggable={false}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      objectFit: 'contain',
+                      flexShrink: 0,
+                      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.65))',
+                    }}
+                  />
+                  <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      版本与检查更新 {hasAppUpdate && <span style={{ color: '#f87171' }}>● 有新版</span>}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#d7c094' }}>
+                      当前版本：v{APP_VERSION} (Build {APP_VERSION_CODE})
+                    </div>
                   </div>
                 </div>
                 {onCheckUpdate && (
@@ -1132,8 +1217,9 @@ export const SettingsModal: React.FC<{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  background: 'rgba(0,0,0,0.26)',
-                  border: '1px solid rgba(230,182,71,0.22)',
+                  background: 'rgba(18, 6, 4, 0.54)',
+                  border: '1px solid rgba(230,182,71,0.26)',
+                  boxShadow: 'inset 0 1px 0 rgba(255, 232, 178, 0.08)',
                   borderRadius: 10,
                   padding: '8px 10px',
                 }}
@@ -1214,6 +1300,20 @@ export const RealNameModal: React.FC<{
   return (
     <ModalShell title="实名认证 (合规防沉迷)" subtitle="依据国家新闻出版署规定，请完成实名信息登记" onClose={onClose} width={420}>
       <form onSubmit={handleGo} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 2 }}>
+          <img
+            src="./art/ui_imperial_scroll_seal.webp"
+            alt="御赐实名玉卷"
+            draggable={false}
+            style={{
+              height: 56,
+              width: 'auto',
+              objectFit: 'contain',
+              display: 'block',
+              filter: 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65))',
+            }}
+          />
+        </div>
         <input
           type="text"
           placeholder="真实姓名"
@@ -1223,7 +1323,8 @@ export const RealNameModal: React.FC<{
             height: 36,
             borderRadius: 8,
             border: '1px solid rgba(230,182,71,0.45)',
-            background: 'rgba(0,0,0,0.4)',
+            background: 'rgba(18, 6, 4, 0.58)',
+            boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.5)',
             color: '#fff',
             padding: '0 12px',
           }}
@@ -1237,7 +1338,8 @@ export const RealNameModal: React.FC<{
             height: 36,
             borderRadius: 8,
             border: '1px solid rgba(230,182,71,0.45)',
-            background: 'rgba(0,0,0,0.4)',
+            background: 'rgba(18, 6, 4, 0.58)',
+            boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.5)',
             color: '#fff',
             padding: '0 12px',
           }}
@@ -1678,11 +1780,22 @@ export const OnlineRequiredModal: React.FC<{
     title="联机专属功能"
     subtitle="当前处于离线单机模式"
     onClose={onCancel}
-    width={400}
+    width={436}
   >
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'center', padding: '4px 0' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'center', padding: '4px 0' }}>
       <div style={{ display: 'flex', justifyContent: 'center' }}>
-        <OnlineGlobeIcon size={36} />
+        <img
+          src="./art/ui_imperial_scroll_seal.webp"
+          alt="联机茶楼玉卷"
+          draggable={false}
+          style={{
+            height: 64,
+            width: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+            filter: 'drop-shadow(0 5px 12px rgba(0, 0, 0, 0.65))',
+          }}
+        />
       </div>
       <div style={{ fontSize: 13.5, color: '#f8e5b8', lineHeight: 1.6 }}>
         <strong style={{ color: '#fde047' }}>【{featureName}】</strong>需要连接联机服务器后方可使用。

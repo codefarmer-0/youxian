@@ -456,7 +456,7 @@ export const WinCelebration3D: React.FC<{
             name={result.winnerName}
             size={40}
             isDealer
-            isGrandWinner={isMeWin}
+            frameTier="jade"
           />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

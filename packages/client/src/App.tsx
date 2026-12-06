@@ -1432,6 +1432,12 @@ export const App: React.FC = () => {
           onOpenRealName={() => setModal('realName')}
           onOpenProfile={() => setModal('profile')}
           hasAppUpdate={Boolean(updateInfo?.hasUpdate)}
+          canSignInToday={appMode === 'offline' ? offlineSignIn.canClaimToday : onlineCanSignInToday}
+          canClaimRelief={
+            appMode === 'offline'
+              ? activeUser.coins < offlineRelief.threshold && offlineRelief.remainingToday > 0
+              : activeUser.coins < onlineReliefState.threshold && onlineReliefState.remainingToday > 0
+          }
         />
       )}
 

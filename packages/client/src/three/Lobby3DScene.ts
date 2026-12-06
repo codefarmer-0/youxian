@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CardBackId } from '../utils/themePrefs';
 import { createTeahouseEnvMap, type TeahouseEnvMapHandle } from './pbrEnvironment';
 import {
+  candleFlicker,
   createAmberTeaTexture,
   createAntiqueBronzeTextures,
   createBoshanCenserGeometry,
@@ -50,6 +51,35 @@ export interface Lobby3DSceneOptions {
 declare global {
   interface Window {
     __YOUXIAN_LOBBY_3D_DEBUG__?: Lobby3DDebugState;
+  }
+}
+
+let cachedLobbyWebGLSupport: boolean | null = null;
+
+/**
+ * Lightweight pre-flight WebGL probe with module-level boolean caching
+ * so repeated Lobby3D <-> Table3D transitions never allocate extra probe contexts.
+ */
+export function detectLobbyWebGLSupport(): boolean {
+  if (cachedLobbyWebGLSupport !== null) return cachedLobbyWebGLSupport;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext('experimental-webgl');
+    if (!gl) {
+      cachedLobbyWebGLSupport = false;
+      return false;
+    }
+    const loseExt = (gl as WebGLRenderingContext).getExtension?.('WEBGL_lose_context');
+    loseExt?.loseContext();
+    cachedLobbyWebGLSupport = true;
+    return true;
+  } catch {
+    cachedLobbyWebGLSupport = false;
+    return false;
   }
 }
 
@@ -256,6 +286,36 @@ function createLuxuryLobbyFloorTexture(): THREE.CanvasTexture {
   ctx.fillStyle = sunSpill;
   ctx.fillRect(0, 0, size, size);
 
+  // Baked 0-DC Contact AO beneath the Ming carved tea table & its 4 horse-hoof feet
+  // Floor plane is 18x12 at (0, -0.78, -1.2) -> px/u = (56.89, 85.33), table center (0, -0.58) -> (512, 565)
+  const drawFloorAO = (cx: number, cy: number, rxPx: number, ryPx: number, coreAlpha: number, midAlpha: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ryPx / rxPx);
+    const g = ctx.createRadialGradient(0, 0, rxPx * 0.12, 0, 0, rxPx);
+    g.addColorStop(0.0, `rgba(5, 2, 1, ${coreAlpha})`);
+    g.addColorStop(0.52, `rgba(6, 2, 1, ${midAlpha})`);
+    g.addColorStop(1.0, 'rgba(6, 2, 1, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxPx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Soft canopy ambient occlusion shadow under Ming tabletop (shifted gently opposite keyLight)
+  drawFloorAO(512 - 6, 565 + 5, 164, 112, 0.56, 0.32);
+  // 4 wider sun-shifted horse-hoof foot contact shadows at (+-1.265, -0.58 +- 0.525)
+  const footCoords: [number, number][] = [
+    [512 - 72 - 6, 565 - 45 + 5],
+    [512 + 72 - 6, 565 - 45 + 5],
+    [512 - 72 - 6, 565 + 45 + 5],
+    [512 + 72 - 6, 565 + 45 + 5],
+  ];
+  for (const [fx, fy] of footCoords) {
+    drawFloorAO(fx, fy, 30, 34, 0.78, 0.40);
+  }
+
   // Subtle edge vignette toward outer walls
   const vig = ctx.createRadialGradient(size / 2, size / 2, size * 0.28, size / 2, size / 2, size * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
@@ -319,6 +379,52 @@ function createTeaRunnerTexture(): THREE.CanvasTexture {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
+  // Baked 0-DC dual-layer Contact AO for all 5 sculpted vessels resting on the tea runner
+  // Runner is 2.42 x 0.92 at (0, -0.58) -> cx = (wx/2.42 + 0.5)*512, cy = ((wz + 0.58)/0.92 + 0.5)*256
+  const bakeVesselAO = (wx: number, wz: number, worldRadius: number, coreAlpha = 0.60) => {
+    const cx = (wx / 2.42 + 0.5) * w;
+    const cy = ((wz + 0.58) / 0.92 + 0.5) * h;
+    const rxOuter = worldRadius * 1.72 * (w / 2.42);
+    const ryOuter = worldRadius * 1.72 * (h / 0.92);
+    const rxCore = worldRadius * 0.98 * (w / 2.42);
+    const ryCore = worldRadius * 0.98 * (h / 0.92);
+
+    // Outer diffuse ambient shadow
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ryOuter / rxOuter);
+    const gOut = ctx.createRadialGradient(0, 0, rxOuter * 0.15, 0, 0, rxOuter);
+    gOut.addColorStop(0.0, 'rgba(12, 4, 2, 0.24)');
+    gOut.addColorStop(0.65, 'rgba(12, 4, 2, 0.09)');
+    gOut.addColorStop(1.0, 'rgba(12, 4, 2, 0)');
+    ctx.fillStyle = gOut;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxOuter, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Tight dark contact shadow directly under vessel foot ring
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ryCore / rxCore);
+    const gCore = ctx.createRadialGradient(0, 0, rxCore * 0.12, 0, 0, rxCore);
+    gCore.addColorStop(0.0, `rgba(10, 3, 1, ${coreAlpha})`);
+    gCore.addColorStop(0.58, 'rgba(12, 4, 2, 0.26)');
+    gCore.addColorStop(1.0, 'rgba(12, 4, 2, 0)');
+    ctx.fillStyle = gCore;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxCore, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // 1. Longquan celadon teapot, 2-4. Three gold-rimmed teacups (front cups 0.64), 5. Tripod Boshan censer (0.64)
+  bakeVesselAO(-0.78, -0.56, 0.24, 0.60);
+  bakeVesselAO(-0.36, -0.34, 0.12, 0.64);
+  bakeVesselAO(-1.08, -0.26, 0.12, 0.64);
+  bakeVesselAO(-0.12, -0.62, 0.115, 0.60);
+  bakeVesselAO(0.88, -0.44, 0.22, 0.64);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -337,11 +443,12 @@ function createGodRaysTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, w, h);
 
-  // Horizontal Gaussian-like soft rays across width
+  // 4 uneven slanted morning sunrise light shafts (主束 0.62 + 辅束 0.38/0.32/0.22)
   const shafts = [
-    { cx: 0.30, hw: 0.14, a: 0.34 },
-    { cx: 0.50, hw: 0.22, a: 0.52 },
-    { cx: 0.70, hw: 0.14, a: 0.32 },
+    { cx: 0.24, hw: 0.11, a: 0.38 },
+    { cx: 0.44, hw: 0.16, a: 0.62 },
+    { cx: 0.60, hw: 0.12, a: 0.32 },
+    { cx: 0.76, hw: 0.09, a: 0.22 },
   ];
   for (const s of shafts) {
     const g = ctx.createLinearGradient((s.cx - s.hw) * w, 0, (s.cx + s.hw) * w, 0);
@@ -645,13 +752,13 @@ function createMergedLobbyMahoganyGeometry(): THREE.BufferGeometry {
   return mergeStaticGeometries(parts);
 }
 
-/** Creates 3 layered slanted volumetric morning sunbeam planes merged into 1 DrawCall */
+/** Creates 3 layered diagonally slanted volumetric morning sunbeam planes merged into 1 DrawCall */
 function createVolumetricGodRaysGeometry(): THREE.BufferGeometry {
   const planes: THREE.BufferGeometry[] = [];
   const configs = [
-    { w: 3.1, h: 4.8, x: -0.15, y: 1.62, z: -1.35, rx: -0.44, ry: 0.12, rz: -0.10 },
-    { w: 2.6, h: 4.5, x: 0.22, y: 1.56, z: -0.95, rx: -0.46, ry: -0.14, rz: -0.06 },
-    { w: 2.2, h: 4.2, x: 0.0, y: 1.52, z: -0.52, rx: -0.48, ry: 0.0, rz: 0.04 },
+    { w: 3.6, h: 5.0, x: -0.18, y: 1.66, z: -1.35, rx: -0.44, ry: 0.12, rz: -0.26 },
+    { w: 3.0, h: 4.7, x: 0.20, y: 1.60, z: -0.95, rx: -0.46, ry: -0.12, rz: -0.22 },
+    { w: 2.6, h: 4.4, x: 0.04, y: 1.54, z: -0.52, rx: -0.48, ry: 0.0, rz: -0.18 },
   ];
   for (const c of configs) {
     const p = new THREE.PlaneGeometry(c.w, c.h);
@@ -696,7 +803,7 @@ interface OrbitDust {
   phase: number;
 }
 
-const SMOKE_COUNT = 22;
+const SMOKE_COUNT = 32;
 const ORBIT_DUST_COUNT = 34;
 
 const BASE_CAM_POS = new THREE.Vector3(0, 1.56, 7.65);
@@ -737,8 +844,11 @@ export class Lobby3DScene {
   private readonly ownedTextures: THREE.Texture[] = [];
   private readonly ownedInstanced: THREE.InstancedMesh[] = [];
   private readonly dummy = new THREE.Object3D();
+  private readonly tmpColor = new THREE.Color();
 
   // Dynamic scene references
+  private keyLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
   private backdropMat!: THREE.MeshBasicMaterial;
   private mahoganyArchMesh!: THREE.Mesh;
   private celadonMat!: THREE.MeshPhysicalMaterial;
@@ -816,6 +926,7 @@ export class Lobby3DScene {
 
   private readonly handleContextLost = (ev: Event) => {
     ev.preventDefault();
+    if (this.disposed) return;
     this.active = false;
     this.rendererKind = 'fallback';
     this.stopLoop();
@@ -969,13 +1080,13 @@ export class Lobby3DScene {
     hemi.position.set(0, 10, 0);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffe6b8, 1.50);
-    key.position.set(2.4, 5.4, 6.4);
-    this.scene.add(key);
+    this.keyLight = new THREE.DirectionalLight(0xffe6b8, 1.50);
+    this.keyLight.position.set(2.4, 5.4, 6.4);
+    this.scene.add(this.keyLight);
 
-    const rim = new THREE.DirectionalLight(0xffbe5e, 1.15);
-    rim.position.set(0.3, 3.8, -6.8);
-    this.scene.add(rim);
+    this.rimLight = new THREE.DirectionalLight(0xffbe5e, 1.15);
+    this.rimLight.position.set(0.3, 3.8, -6.8);
+    this.scene.add(this.rimLight);
   }
 
   private buildBackdropAndFloor(): void {
@@ -1298,9 +1409,9 @@ export class Lobby3DScene {
     const raysGeom = createVolumetricGodRaysGeometry();
     this.godRaysMat = new THREE.MeshBasicMaterial({
       map: raysTex,
-      color: 0xffdf8e,
+      color: 0xffd268,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.26,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1366,25 +1477,29 @@ export class Lobby3DScene {
     this.smokeLives = new Float32Array(SMOKE_COUNT);
     const smokePhases = new Float32Array(SMOKE_COUNT);
     const smokeBaseSizes = new Float32Array(SMOKE_COUNT);
+    const smokeKinds = new Float32Array(SMOKE_COUNT);
 
     for (let i = 0; i < SMOKE_COUNT; i++) {
-      const isTea = i >= 15;
-      const life = 2.8 + rand() * 1.5;
+      // 16 celadon teapot spout wisps + 16 Boshan censer sandalwood wisps (still 1 DC)
+      const isTea = i >= 16;
+      const life = 2.8 + rand() * 1.4;
       const phase = rand() * Math.PI * 2;
-      const baseSize = isTea ? 0.34 + rand() * 0.14 : 0.42 + rand() * 0.18;
+      const baseSize = isTea ? 0.38 + rand() * 0.14 : 0.44 + rand() * 0.18;
       this.smokeWisps.push({
         age: rand() * life,
         life,
-        speedY: isTea ? 0.24 + rand() * 0.10 : 0.36 + rand() * 0.14,
-        driftAmp: isTea ? 0.08 + rand() * 0.05 : 0.15 + rand() * 0.09,
+        speedY: isTea ? 0.26 + rand() * 0.11 : 0.36 + rand() * 0.14,
+        driftAmp: isTea ? 0.085 + rand() * 0.05 : 0.15 + rand() * 0.09,
         phase,
         baseSize,
-        originX: isTea ? -0.42 + (rand() - 0.5) * 0.16 : 0.88 + (rand() - 0.5) * 0.025,
-        originY: isTea ? 0.42 : 0.44,
-        originZ: isTea ? -0.42 + (rand() - 0.5) * 0.12 : -0.44 + (rand() - 0.5) * 0.025,
+        // Anchored precisely at Longquan teapot spout tip (-0.34, 0.44, -0.72) & Boshan censer lid (0.88, 0.44, -0.44)
+        originX: isTea ? -0.34 + (rand() - 0.5) * 0.04 : 0.88 + (rand() - 0.5) * 0.028,
+        originY: 0.44,
+        originZ: isTea ? -0.72 + (rand() - 0.5) * 0.04 : -0.44 + (rand() - 0.5) * 0.028,
       });
       smokePhases[i] = phase;
       smokeBaseSizes[i] = baseSize;
+      smokeKinds[i] = isTea ? 0.0 : 1.0;
     }
 
     const smokeGeom = new THREE.BufferGeometry();
@@ -1396,11 +1511,14 @@ export class Lobby3DScene {
     smokeGeom.setAttribute('aLife', this.smokeLifeAttr);
     smokeGeom.setAttribute('aPhase', new THREE.BufferAttribute(smokePhases, 1));
     smokeGeom.setAttribute('aBaseSize', new THREE.BufferAttribute(smokeBaseSizes, 1));
+    smokeGeom.setAttribute('aKind', new THREE.BufferAttribute(smokeKinds, 1));
     this.ownedGeometries.push(smokeGeom);
 
     this.smokeMat = createWispySmokeShaderMaterial(smokeTex, {
       color: 0xfff4df,
-      opacity: 0.44,
+      opacity: 0.64,
+      incenseOpacity: 0.58,
+      swayAmp: 0.06,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
     this.ownedMaterials.push(this.smokeMat);
@@ -1491,36 +1609,65 @@ export class Lobby3DScene {
       this.dummy.updateMatrix();
       this.lanternTasselInstanced.setMatrixAt(i, this.dummy.matrix);
 
-      // Dual-layer warm glow halos: inner golden candle heart + wide soft amber lantern aura
-      const pulse = this.reducedMotion ? 1.0 : 0.96 + 0.06 * Math.sin(elapsed * 2.2 + l.phase);
+      // Dual-layer warm glow halos with staggered dual-harmonic +-4.0% organic candle flicker (+0 DC)
+      const flick = this.reducedMotion ? 0 : candleFlicker(elapsed, i * 1.55);
+      const gain = 1.0 + 0.04 * flick;
+      const pulse = this.reducedMotion ? 1.0 : 0.98 + 0.032 * flick;
+
       this.dummy.position.set(bx, by, bz + 0.08);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1.15 * l.scale * pulse, 1.15 * l.scale * pulse, 1);
       this.dummy.updateMatrix();
       this.lanternHaloInstanced.setMatrixAt(i * 2, this.dummy.matrix);
+      this.tmpColor.setRGB(
+        Math.min(1, 1.0 * gain),
+        Math.min(1, (0.878 + 0.024 * flick) * gain),
+        Math.min(1, (0.518 - 0.022 * flick) * gain),
+      );
+      this.lanternHaloInstanced.setColorAt(i * 2, this.tmpColor);
 
       this.dummy.position.set(bx, by, bz + 0.04);
       this.dummy.scale.set(2.45 * l.scale * pulse, 2.45 * l.scale * pulse, 1);
       this.dummy.updateMatrix();
       this.lanternHaloInstanced.setMatrixAt(i * 2 + 1, this.dummy.matrix);
+      this.tmpColor.setRGB(
+        Math.min(1, 1.0 * gain),
+        Math.min(1, (0.573 + 0.028 * flick) * gain),
+        Math.min(1, (0.196 - 0.014 * flick) * gain),
+      );
+      this.lanternHaloInstanced.setColorAt(i * 2 + 1, this.tmpColor);
     }
 
     // Pulsing dark-crimson ember glow nestled inside Boshan incense burner vents (instance 8)
-    const emberPulse = this.reducedMotion ? 0.24 : 0.20 + 0.06 * Math.sin(elapsed * 3.4);
+    const emberFlick = this.reducedMotion ? 0 : candleFlicker(elapsed, 2.8);
+    const emberPulse = this.reducedMotion ? 0.24 : 0.22 + 0.045 * emberFlick;
     this.dummy.position.set(0.88, 0.34, -0.34);
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(emberPulse, emberPulse, 1);
     this.dummy.updateMatrix();
     this.lanternHaloInstanced.setMatrixAt(this.lanterns.length * 2, this.dummy.matrix);
+    this.tmpColor.setRGB(1.0, 0.30 + 0.05 * emberFlick, 0.09);
+    this.lanternHaloInstanced.setColorAt(this.lanterns.length * 2, this.tmpColor);
 
     this.lanternFrameInstanced.instanceMatrix.needsUpdate = true;
     this.lanternSilkInstanced.instanceMatrix.needsUpdate = true;
     this.lanternTasselInstanced.instanceMatrix.needsUpdate = true;
     this.lanternHaloInstanced.instanceMatrix.needsUpdate = true;
-    this.lanternMat.emissiveIntensity = this.reducedMotion ? 1.0 : 0.96 + 0.10 * Math.sin(elapsed * 2.3);
+    if (this.lanternHaloInstanced.instanceColor) {
+      this.lanternHaloInstanced.instanceColor.needsUpdate = true;
+    }
+    this.lanternMat.emissiveIntensity = this.reducedMotion
+      ? 0.98
+      : 0.98 + 0.042 * candleFlicker(elapsed, 0.2);
+
+    // Slow morning-mist +-3.5% breathing on key & sunrise rim lights
+    if (this.keyLight && this.rimLight) {
+      this.keyLight.intensity = this.reducedMotion ? 1.50 : 1.50 * (1 + 0.035 * Math.sin(elapsed * 0.55));
+      this.rimLight.intensity = this.reducedMotion ? 1.15 : 1.15 * (1 + 0.035 * Math.sin(elapsed * 0.55 + 1.1));
+    }
 
     if (this.godRaysMesh.visible) {
-      this.godRaysMat.opacity = this.reducedMotion ? 0.16 : 0.15 + 0.045 * Math.sin(elapsed * 0.95);
+      this.godRaysMat.opacity = this.reducedMotion ? 0.26 : 0.26 + 0.045 * Math.sin(elapsed * 0.75);
     }
   }
 
@@ -1539,14 +1686,20 @@ export class Lobby3DScene {
 
   private updateSmoke(dt: number, elapsed: number): void {
     if (!this.smokePoints.visible) return;
+    if (this.smokeMat?.uniforms?.uTime) {
+      this.smokeMat.uniforms.uTime.value = this.reducedMotion ? 0 : elapsed;
+    }
     for (let i = 0; i < SMOKE_COUNT; i++) {
       const w = this.smokeWisps[i];
-      w.age += dt;
-      if (w.age >= w.life) w.age -= w.life;
+      if (!this.reducedMotion) {
+        w.age += dt;
+        if (w.age >= w.life) w.age -= w.life;
+      }
       const frac = w.age / w.life;
       // Sinuous rising incense/tea ribbon curl widening softly with height
-      const curlX = Math.sin(elapsed * 1.35 + w.phase + frac * 5.2) * w.driftAmp * (0.22 + frac * 1.35);
-      const curlZ = Math.cos(elapsed * 1.08 + w.phase + frac * 4.4) * w.driftAmp * (0.22 + frac * 1.2);
+      const tAnim = this.reducedMotion ? 0 : elapsed;
+      const curlX = Math.sin(tAnim * 1.35 + w.phase + frac * 5.2) * w.driftAmp * (0.22 + frac * 1.35);
+      const curlZ = Math.cos(tAnim * 1.08 + w.phase + frac * 4.4) * w.driftAmp * (0.22 + frac * 1.2);
 
       const i3 = i * 3;
       this.smokePositions[i3] = w.originX + curlX;
@@ -1564,15 +1717,19 @@ export class Lobby3DScene {
     for (let i = 0; i < activeCount; i++) {
       const d = this.orbitDust[i];
       const a = d.angle + elapsed * d.speed;
+      const px = Math.cos(a) * d.radius;
       const i3 = i * 3;
-      this.dustPositions[i3] = Math.cos(a) * d.radius;
+      this.dustPositions[i3] = px;
       this.dustPositions[i3 + 1] = d.baseY + Math.sin(elapsed * d.bobFreq + d.phase) * d.bobAmp;
       this.dustPositions[i3 + 2] = Math.sin(a) * d.radius * 0.52 + 0.12;
 
-      const twinkle = 0.55 + 0.45 * Math.sin(elapsed * 2.4 + d.phase * 2.1);
-      this.dustColors[i3] = twinkle;
-      this.dustColors[i3 + 1] = twinkle * 0.86;
-      this.dustColors[i3 + 2] = twinkle * 0.44;
+      // Boost golden dust motes drifting through the central Moon-Gate sunbeam corridor (|x| < 2.2) by 1.28x
+      const absX = Math.abs(px);
+      const beamWeight = absX < 1.85 ? 1.28 : absX < 2.35 ? 1.0 + 0.28 * (1 - (absX - 1.85) / 0.5) : 1.0;
+      const twinkle = (0.55 + 0.45 * Math.sin(elapsed * 2.4 + d.phase * 2.1)) * beamWeight;
+      this.dustColors[i3] = Math.min(1.28, twinkle);
+      this.dustColors[i3 + 1] = Math.min(1.15, twinkle * 0.86);
+      this.dustColors[i3 + 2] = Math.min(0.70, twinkle * 0.44);
     }
     this.dustPosAttr.needsUpdate = true;
     this.dustColAttr.needsUpdate = true;
@@ -1899,6 +2056,11 @@ export class Lobby3DScene {
         this.container.removeChild(dom);
       }
       this.renderer.dispose();
+      try {
+        this.renderer.forceContextLoss();
+      } catch {
+        // Ignore if context was already lost or unavailable in headless environments
+      }
       this.renderer = null;
     }
 

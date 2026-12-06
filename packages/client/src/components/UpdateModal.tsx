@@ -9,7 +9,6 @@ import {
   type UpdateProgressEvent,
 } from '../services/updater';
 import { soundEngine } from '../utils/audio';
-import { PackageUpdateIcon } from './GuofengIcons';
 import { ModalShell } from './Modals';
 
 export const UpdateModal: React.FC<{
@@ -145,10 +144,21 @@ export const UpdateModal: React.FC<{
             padding: '8px 12px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <PackageUpdateIcon size={22} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src="./art/ui_imperial_scroll_seal.webp"
+              alt="版本更新锦卷"
+              draggable={false}
+              style={{
+                height: 46,
+                width: 'auto',
+                objectFit: 'contain',
+                flexShrink: 0,
+                filter: 'drop-shadow(0 3px 7px rgba(0, 0, 0, 0.65))',
+              }}
+            />
             <div>
-              <div style={{ fontSize: 13, fontWeight: 900, color: '#fef08a' }}>
+              <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fef08a' }}>
                 v{info.currentVersion} → v{remote?.version || info.currentVersion}
               </div>
               <div style={{ fontSize: 10.5, color: '#e6d3ad' }}>

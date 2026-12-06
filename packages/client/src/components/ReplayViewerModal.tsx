@@ -104,18 +104,73 @@ export const ReplayViewerModal: React.FC<{
             >
               倍速 {speedMs === 1100 ? '1x' : '2x'}
             </button>
-            <input
-              type="range"
-              className="xiang-range"
-              min={0}
-              max={Math.max(0, frames.length - 1)}
-              value={stepIdx}
-              onChange={(e) => {
+            {/* Clickable Warm-Gold Progress Rail + Sculpted Gilded Thumb */}
+            <div
+              role="slider"
+              aria-label="回放进度"
+              aria-valuemin={1}
+              aria-valuemax={frames.length}
+              aria-valuenow={stepIdx + 1}
+              tabIndex={0}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                const target = Math.round(ratio * Math.max(0, frames.length - 1));
                 setPlaying(false);
-                setStepIdx(Number(e.target.value));
+                setStepIdx(target);
               }}
-              style={{ flex: 1, minWidth: 96 }}
-            />
+              style={{
+                position: 'relative',
+                flex: 1,
+                minWidth: 112,
+                height: 22,
+                display: 'flex',
+                alignItems: 'center',
+                cursor: 'pointer',
+                userSelect: 'none',
+              }}
+            >
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: 7,
+                  borderRadius: 999,
+                  background: 'rgba(18, 6, 4, 0.78)',
+                  border: '1px solid rgba(245, 203, 92, 0.36)',
+                  boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.72)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${frames.length > 1 ? (stepIdx / (frames.length - 1)) * 100 : 100}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #b45309 0%, #f59e0b 60%, #fef08a 100%)',
+                    boxShadow: '0 0 8px rgba(253, 224, 71, 0.55)',
+                    transition: 'width 0.14s ease-out',
+                  }}
+                />
+              </div>
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: `${frames.length > 1 ? (stepIdx / (frames.length - 1)) * 100 : 100}%`,
+                  top: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  width: 15,
+                  height: 15,
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 52%, #92400e 100%)',
+                  border: '1.5px solid #fef08a',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.72), 0 0 8px rgba(253,224,71,0.5)',
+                  pointerEvents: 'none',
+                  transition: 'left 0.14s ease-out',
+                }}
+              />
+            </div>
           </div>
         ) : undefined
       }
@@ -233,7 +288,7 @@ export const ReplayViewerModal: React.FC<{
             >
               ← 返回战绩列表
             </button>
-            <div style={{ fontSize: 11.5, color: '#fde68a', fontWeight: 700 }}>
+            <div style={{ fontSize: 11.5, color: '#fde68a', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
               进度：第 {frames.length > 0 ? stepIdx + 1 : 0} / {frames.length} 步
             </div>
           </div>

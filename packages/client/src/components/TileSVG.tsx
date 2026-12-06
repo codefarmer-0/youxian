@@ -661,9 +661,10 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
 
         {badge && (
           <span
+            className={badge === '胡' ? 'hu-badge-pulse' : undefined}
             style={{
               position: 'absolute',
-              top: -5,
+              top: badge === '胡' || badge === '醒' ? -8 : -5,
               right: -5,
               background:
                 badge === '坎'

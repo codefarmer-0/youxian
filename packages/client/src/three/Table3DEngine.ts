@@ -73,9 +73,14 @@ function easeOutCubic(t: number): number {
   return 1 - c * c * c;
 }
 
-function easeInOutQuad(t: number): number {
+function easeInOutCubic(t: number): number {
   const x = Math.max(0, Math.min(1, t));
-  return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+/** Dual-harmonic organic palace-lantern candle flicker (subtle breathing, zero harsh strobe) */
+function candleFlicker(t: number, phase = 0): number {
+  return 0.62 * Math.sin(t * 2.15 + phase) + 0.38 * Math.sin(t * 5.3 + phase * 1.73);
 }
 
 /** Merges multiple BufferGeometries cleanly into 1 non-indexed BufferGeometry (1 DrawCall), preserving optional vertex colors */
@@ -431,7 +436,7 @@ interface TopDeckHoverInfo {
 const MAX_SHADOW_BACK_TILES = 96;
 const MAX_DECK_BODY_TILES = 28;
 const MAX_MELD_TRAYS = 24;
-const MAX_CONTACT_SHADOWS = 88;
+const MAX_CONTACT_SHADOWS = 144;
 const MAX_GOLD_COINS = 36;
 
 /**
@@ -455,6 +460,9 @@ export class Table3DEngine {
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private dirLight!: THREE.DirectionalLight;
+  private poolLight!: THREE.PointLight;
+  private readonly poolWarmBright = new THREE.Color(0xffd488);
+  private readonly poolWarmDeep = new THREE.Color(0xffc566);
 
   private envHandle: TeahouseEnvMapHandle | null = null;
   private textures!: TileTextureCache;
@@ -534,6 +542,8 @@ export class Table3DEngine {
   private lastSpotlightInfo: { tileId: number; fromSeat: number } | null = null;
   private prevDiscardCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
   private prevMeldCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  private prevWufuAlarms: Record<number, boolean> = { 0: false, 1: false, 2: false, 3: false };
+  private lastClimaxFlakeMs = 0;
   private latestDiscardSeat: number | null = null;
   private lastHeavyFxId = -1;
   private lastPropEventId = -1;
@@ -558,11 +568,18 @@ export class Table3DEngine {
   private camAnimDuration = 0.45;
   private viewportAspect = 16 / 9;
 
-  // Micro-shake & Hu zoom state
+  // Micro-shake, Hu 3-stage cinematic zoom & warm glory pulse state
   private shakeTimeLeft = 0;
   private shakeDuration = 0.24;
   private shakeAmplitude = 0.12;
   private huZoomElapsed = -1;
+  private huZoomDuration = 1.45;
+  private huZoomHoldEnd = 0.92;
+  private huZoomPeak = 0.91;
+  private huZoomLookOffset = new THREE.Vector3();
+  private huGloryElapsed = -1;
+  private huGloryDuration = 0.65;
+  private huGloryBoost = 0.16;
 
   // Loop, Auto-LOD & FPS telemetry
   private rafId: number | null = null;
@@ -771,10 +788,10 @@ export class Table3DEngine {
     this.dirLight.shadow.normalBias = 0.014;
     this.scene.add(this.dirLight);
 
-    // 3. Warm golden tabletop center pool light
-    const pool = new THREE.PointLight(0xffcf7a, 8.6, 18, 1.4);
-    pool.position.set(0, 6.2, -0.1);
-    this.scene.add(pool);
+    // 3. Warm golden tabletop center pool light (saved for subtle ±3.6% dual-harmonic candle breathing & Hu glory pulse)
+    this.poolLight = new THREE.PointLight(0xffcf7a, 8.6, 18, 1.4);
+    this.poolLight.position.set(0, 6.2, -0.1);
+    this.scene.add(this.poolLight);
   }
 
   private buildTableGeometry(): void {
@@ -926,15 +943,18 @@ export class Table3DEngine {
     );
     this.contactShadowInstanced.count = 0;
     this.contactShadowInstanced.frustumCulled = false;
+    this.contactShadowInstanced.renderOrder = 2;
     this.scene.add(this.contactShadowInstanced);
   }
 
   private buildOverlayRings(): void {
-    const deckRingGeom = new THREE.RingGeometry(0.93, 1.0, 48);
+    // Soft feathered warm amber-bronze halo beneath 2-column deck (strictly below deck Contact AO, +0 DC!)
+    const deckRingGeom = new THREE.PlaneGeometry(2.35, 2.35);
     this.deckBaseRingMat = new THREE.MeshBasicMaterial({
-      color: 0xffe082,
+      map: this.textures.inkShockwaveTex,
+      color: 0xffa236,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.18,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -943,16 +963,19 @@ export class Table3DEngine {
     this.ownedMaterials.push(this.deckBaseRingMat);
     this.deckBaseRing = new THREE.Mesh(deckRingGeom, this.deckBaseRingMat);
     this.deckBaseRing.rotation.x = -Math.PI / 2;
-    this.deckBaseRing.position.set((DECK_COL_LEFT_X + DECK_COL_RIGHT_X) / 2, 0.006, DECK_Z);
-    this.deckBaseRing.scale.set(0.95, 0.85, 1);
+    this.deckBaseRing.position.set((DECK_COL_LEFT_X + DECK_COL_RIGHT_X) / 2, 0.0025, DECK_Z);
+    this.deckBaseRing.scale.set(1.02, 0.88, 1);
+    this.deckBaseRing.renderOrder = 1;
     this.scene.add(this.deckBaseRing);
 
-    const spotRingGeom = new THREE.RingGeometry(0.92, 1.0, 48);
+    // Soft feathered pure antique warm-gold halo beneath center spotlight hero tile (NormalBlending: 0% mint cast on emerald felt, +0 DC!)
+    const spotRingGeom = new THREE.PlaneGeometry(2.05, 2.05);
     this.spotlightHaloMat = new THREE.MeshBasicMaterial({
-      color: 0xffe082,
+      map: this.textures.inkShockwaveTex,
+      color: 0xff9422,
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -961,18 +984,18 @@ export class Table3DEngine {
     this.spotlightHaloRing = new THREE.Mesh(spotRingGeom, this.spotlightHaloMat);
     this.spotlightHaloRing.rotation.x = -Math.PI / 2;
     this.spotlightHaloRing.position.set(SPOTLIGHT_POS.x, 0.008, SPOTLIGHT_POS.z);
-    this.spotlightHaloRing.scale.set(0.92, 0.92, 1);
+    this.spotlightHaloRing.scale.set(1.0, 1.0, 1);
     this.spotlightHaloRing.visible = false;
     this.scene.add(this.spotlightHaloRing);
 
-    // Dual-tone "inner gold + outer emerald-jade" (内金外翠) glow halo beneath the latest discard tile
+    // Pure antique warm-gold glow halo beneath the latest discard tile (NormalBlending: 0% mint cast on emerald felt!)
     const frameGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.72, TILE_LENGTH * 1.42);
     this.latestDiscardFrameMat = new THREE.MeshBasicMaterial({
       map: this.textures.latestDiscardHaloTex,
       color: 0xffffff,
       transparent: true,
       opacity: 0.88,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -1035,7 +1058,8 @@ export class Table3DEngine {
     const coinGeom = new THREE.CylinderGeometry(0.17, 0.17, 0.036, 14);
     const activeEnv = this.effectiveQuality === 'low' ? null : this.envHandle?.texture ?? null;
     this.coinMat = new THREE.MeshStandardMaterial({
-      color: 0xffd740,
+      map: this.textures.goldCoinTex,
+      color: 0xffe484,
       emissive: 0x6b4400,
       emissiveIntensity: 0.30,
       metalness: this.effectiveQuality === 'low' ? 0.1 : 0.78,
@@ -1163,15 +1187,57 @@ export class Table3DEngine {
     this.shakeTimeLeft = duration;
   }
 
-  private triggerHuCelebration(winnerRel?: number, huLabel?: string, isSpecial = false): void {
+  private triggerMidgameClimaxFlakes(origin: THREE.Vector3, isCrimson = true): void {
     if (this.reducedMotion) return;
+    const now = performance.now();
+    if (now - this.lastClimaxFlakeMs < 420) return;
+    this.lastClimaxFlakeMs = now;
+    this.propsFx?.triggerClimaxFlakes(origin, isCrimson);
+    this.huGloryElapsed = 0;
+    this.huGloryDuration = 0.58;
+    this.huGloryBoost = 0.14;
+  }
+
+  private triggerHuCelebration(winnerRel?: number, huLabel?: string, isSpecial = false): void {
+    const winnerPos =
+      winnerRel !== undefined ? this.getSeatAnchorPos(winnerRel) : new THREE.Vector3(0, 0.4, 0);
+
+    // Respect reducedMotion: skip camera zoom, shake & particle storm; play calm warm glow & static lotus ring
+    if (this.reducedMotion) {
+      this.huGloryElapsed = 0;
+      this.huGloryDuration = 0.95;
+      this.huGloryBoost = 0.10;
+      if (this.propsFx) {
+        this.propsFx.triggerEpicHu(winnerPos, {
+          isSelf: winnerRel === 0,
+          huLabel: huLabel || '胡',
+          isSpecial,
+        });
+      }
+      return;
+    }
+
+    // 3-stage cinematic Hu camera breathing synced to 2D WinCelebration3D (normal 1.45s / mega-fan 1.75s)
     this.huZoomElapsed = 0;
-    this.triggerMicroShake(0.14, 0.28);
-    this.spawnShockwave(0, 0.05, 3.2, 0.45);
+    this.huZoomDuration = isSpecial ? 1.75 : 1.45;
+    this.huZoomHoldEnd = isSpecial ? 1.12 : 0.92;
+    this.huZoomPeak = isSpecial ? 0.875 : 0.91;
+    // Nudge lookAt 10% toward winner seat (strictly clamped <= 0.45 world units)
+    this.huZoomLookOffset.set(winnerPos.x * 0.10, 0, winnerPos.z * 0.10);
+    if (this.huZoomLookOffset.length() > 0.45) {
+      this.huZoomLookOffset.setLength(0.45);
+    }
+
+    // Warm golden glory light wave across the entire tabletop (+16% normal / +24% mega-fan, 0.65s)
+    this.huGloryElapsed = 0;
+    this.huGloryDuration = 0.65;
+    this.huGloryBoost = isSpecial ? 0.24 : 0.16;
+
+    this.triggerMicroShake(isSpecial ? 0.15 : 0.13, 0.28);
+    this.spawnShockwave(0, 0.05, isSpecial ? 3.5 : 3.2, 0.45);
 
     if (this.propsFx) {
-      const pos = winnerRel !== undefined ? this.getSeatAnchorPos(winnerRel) : new THREE.Vector3(0, 0.4, 0);
-      this.propsFx.triggerEpicHu(pos, {
+      this.propsFx.triggerEpicHu(winnerPos, {
         isSelf: winnerRel === 0,
         huLabel: huLabel || '胡',
         isSpecial,
@@ -1346,6 +1412,11 @@ export class Table3DEngine {
     if (this.reducedMotion) {
       this.shakeTimeLeft = 0;
       this.huZoomElapsed = -1;
+      this.huGloryElapsed = -1;
+      if (this.poolLight) {
+        this.poolLight.intensity = 8.6;
+        this.poolLight.color.setHex(0xffcf7a);
+      }
       for (const c of this.goldCoins) c.active = false;
       this.goldCoinsInstanced.count = 0;
       this.goldCoinsInstanced.visible = false;
@@ -1434,13 +1505,38 @@ export class Table3DEngine {
 
     const mySeat = this.lastState?.mySeat ?? 0;
     const rel = (heavy.seatIndex - mySeat + 4) % 4;
-    if (heavy.type === 'hu' || heavy.type === 'tianhu' || heavy.type === 'wufu') {
-      const isSpecial = heavy.type === 'tianhu' || heavy.type === 'wufu';
+    const fxText = heavy.text || '';
+    const isMidgameAlarm =
+      (heavy.type === 'wufu' && (this.lastState?.phase === 'playing' || /报警/.test(fxText))) ||
+      ((heavy.type === 'peng' ||
+        heavy.type === 'sao' ||
+        heavy.type === 'wei' ||
+        heavy.type === 'pao' ||
+        heavy.type === 'ti') &&
+        /四清|五福|跑双/.test(fxText));
+
+    if (
+      heavy.type === 'hu' ||
+      heavy.type === 'tianhu' ||
+      (heavy.type === 'wufu' && !isMidgameAlarm)
+    ) {
+      const isSpecial =
+        heavy.type === 'tianhu' ||
+        heavy.type === 'wufu' ||
+        /四清|五福|天胡|地胡|跑双|双龙|七小对|小七对|提胡/.test(fxText);
       this.triggerHuCelebration(rel, heavy.text, isSpecial);
+    } else if (isMidgameAlarm) {
+      const center = this.getSeatMeldCenter(rel);
+      this.spawnShockwave(center.x, center.z, 2.5, 0.42);
+      this.triggerMicroShake(0.12, 0.24);
+      this.triggerMidgameClimaxFlakes(center, true);
     } else {
       const center = this.getSeatMeldCenter(rel);
       this.spawnShockwave(center.x, center.z, 2.2, 0.38);
       this.triggerMicroShake(heavy.type === 'peng' ? 0.07 : 0.11, 0.22);
+      if (heavy.type === 'ti' || heavy.type === 'pao') {
+        this.triggerMidgameClimaxFlakes(center, heavy.type === 'ti');
+      }
     }
   }
 
@@ -1458,6 +1554,7 @@ export class Table3DEngine {
       this.lastSpotlightInfo = null;
       this.prevDiscardCounts = { 0: 0, 1: 0, 2: 0, 3: 0 };
       this.prevMeldCounts = { 0: 0, 1: 0, 2: 0, 3: 0 };
+      this.prevWufuAlarms = { 0: false, 1: false, 2: false, 3: false };
     }
 
     const isPlayingOrEnd = state.phase !== 'waiting';
@@ -1476,7 +1573,9 @@ export class Table3DEngine {
         const winSeat = state.roundResult.winnerSeat ?? state.mySeat;
         const winRel = (winSeat - state.mySeat + 4) % 4;
         const winLabel = state.roundResult.winType || '胡';
-        const isSpecial = /五福|天胡|地胡|双龙|七小对|提胡|跑双/.test(winLabel);
+        const isSpecial =
+          (state.roundResult.totalFan ?? 0) >= 20 ||
+          /四清|五福|天胡|地胡|跑双|双龙|七小对|小七对|提胡/.test(winLabel);
         this.triggerHuCelebration(winRel, winLabel, isSpecial);
       }
     }
@@ -1495,6 +1594,7 @@ export class Table3DEngine {
       const mLen = seat ? seat.melds.length : 0;
       const prevD = this.prevDiscardCounts[rel] ?? 0;
       const prevM = this.prevMeldCounts[rel] ?? 0;
+      const wufuNow = Boolean(seat?.wufuAlarm);
 
       if (dLen > prevD) {
         newlyDiscardedRel = rel;
@@ -1502,6 +1602,11 @@ export class Table3DEngine {
       } else if (dLen === 0 && prevD > 0) {
         if (this.latestDiscardSeat === rel) this.latestDiscardSeat = null;
       }
+
+      if (wufuNow && !this.prevWufuAlarms[rel] && state.phase === 'playing') {
+        this.triggerMidgameClimaxFlakes(this.getSeatMeldCenter(rel), true);
+      }
+      this.prevWufuAlarms[rel] = wufuNow;
 
       if (mLen > prevM && prevM >= 0 && state.phase === 'playing') {
         const newestMeld = seat?.melds[mLen - 1];
@@ -1517,6 +1622,9 @@ export class Table3DEngine {
           this.spawnShockwave(mc.x, mc.z, 2.1, 0.38);
           if (newestMeld.type !== 'peng') {
             this.triggerMicroShake(0.10, 0.22);
+          }
+          if (newestMeld.type === 'pao' || newestMeld.type === 'ti') {
+            this.triggerMidgameClimaxFlakes(mc, newestMeld.type === 'ti');
           }
         }
       }
@@ -1641,6 +1749,26 @@ export class Table3DEngine {
       }
     }
 
+    // Grounded soft Contact AO directly underneath each non-empty 3D deck column (+0 DC!)
+    if (leftColCount > 0) {
+      pushContactShadow(
+        DECK_COL_LEFT_X,
+        DECK_Z,
+        0,
+        DECK_TILE_SCALE_XZ * (1.16 + leftColCount * 0.010),
+        DECK_TILE_SCALE_XZ * (1.14 + leftColCount * 0.010),
+      );
+    }
+    if (rightColCount > 0) {
+      pushContactShadow(
+        DECK_COL_RIGHT_X,
+        DECK_Z,
+        0,
+        DECK_TILE_SCALE_XZ * (1.16 + rightColCount * 0.010),
+        DECK_TILE_SCALE_XZ * (1.14 + rightColCount * 0.010),
+      );
+    }
+
     // 2. Sync 3 Opponent Standing Tile Rows
     const placeStandingRow = (count: number, rel: 1 | 2 | 3) => {
       const n = Math.max(0, Math.min(20, count));
@@ -1674,6 +1802,17 @@ export class Table3DEngine {
           z = -0.35 + offset;
         }
         pushBackShadowInstance(x, tileStandingH * 0.5, z, rotX, rotY, 0, scaleW, scaleH, scaleL);
+      }
+
+      // 1 continuous soft Contact AO strip grounding each opponent standing row (+0 DC!)
+      const stripSx = (totalSpan + tileW * 0.85) / (TILE_WIDTH * 1.24);
+      const stripSz = (isTop ? 0.56 : 0.54) / (TILE_LENGTH * 1.14);
+      if (rel === 2) {
+        pushContactShadow(0, -3.45, 0, stripSx, stripSz);
+      } else if (rel === 3) {
+        pushContactShadow(-5.68, -0.35, Math.PI / 2, stripSx, stripSz);
+      } else {
+        pushContactShadow(5.68, -0.35, Math.PI / 2, stripSx, stripSz);
       }
     };
 
@@ -1835,6 +1974,7 @@ export class Table3DEngine {
 
           if (isFaceDown) {
             pushBackShadow(px, baseY, pz, 0, rotY, Math.PI, sx, sy, sz);
+            pushContactShadow(px, pz, rotY, sx, sz);
           } else {
             const matched = this.isMatchHighlight(t);
             const mesh = this.getOrGrowPool(this.meldPool, this.meldGroup, usedFaceTiles++);
@@ -2123,7 +2263,7 @@ export class Table3DEngine {
           startRotZ: Math.PI,
           apexY: startPos.y + 1.35,
           elapsed: 0,
-          duration: 0.40,
+          duration: 0.42,
           landed: false,
         };
         this.spotlightMesh.position.copy(startPos);
@@ -2269,23 +2409,61 @@ export class Table3DEngine {
   private stepAnimations(dt: number): void {
     const t = this.elapsedSec;
 
-    // 1. Camera smooth dual-preset easing + Hu push-pull zoom + micro-shake
+    // 0. Dual-harmonic palace lantern candlelight breath + Hu golden glory tabletop wave
+    if (this.poolLight) {
+      const flicker = this.reducedMotion ? 0 : candleFlicker(t, 0.4);
+      let gloryMult = 1.0;
+      if (this.huGloryElapsed >= 0) {
+        this.huGloryElapsed += dt;
+        if (this.huGloryElapsed >= this.huGloryDuration) {
+          this.huGloryElapsed = -1;
+        } else {
+          const gp = this.huGloryElapsed / this.huGloryDuration;
+          gloryMult = 1.0 + Math.sin(gp * Math.PI) * this.huGloryBoost;
+        }
+      }
+      this.poolLight.intensity = 8.6 * (1 + 0.036 * flicker) * gloryMult;
+      if (this.reducedMotion) {
+        this.poolLight.color.setHex(0xffcf7a);
+      } else {
+        this.poolLight.color.lerpColors(
+          this.poolWarmDeep,
+          this.poolWarmBright,
+          0.5 + 0.5 * flicker,
+        );
+      }
+    }
+
+    // 1. Camera smooth dual-preset easing + 3-stage Hu breathing zoom & winner nudge + micro-shake
     let zoomMult = 1.0;
+    let lookOffsetWeight = 0;
     if (this.huZoomElapsed >= 0 && !this.reducedMotion) {
       this.huZoomElapsed += dt;
-      if (this.huZoomElapsed < 0.55) {
-        zoomMult = 1.0 - 0.11 * easeOutCubic(this.huZoomElapsed / 0.55);
-      } else if (this.huZoomElapsed < 1.45) {
-        zoomMult = 0.89;
-      } else if (this.huZoomElapsed < 2.25) {
-        zoomMult = 0.89 + 0.11 * easeInOutQuad((this.huZoomElapsed - 1.45) / 0.8);
+      const e = this.huZoomElapsed;
+      if (e < 0.30) {
+        const p = easeOutCubic(e / 0.30);
+        zoomMult = THREE.MathUtils.lerp(1.0, this.huZoomPeak, p);
+        lookOffsetWeight = p;
+      } else if (e < this.huZoomHoldEnd) {
+        zoomMult = this.huZoomPeak + Math.sin((e - 0.30) * 5.5) * 0.008;
+        lookOffsetWeight = 1.0;
+      } else if (e < this.huZoomDuration) {
+        const backT =
+          (e - this.huZoomHoldEnd) / Math.max(0.01, this.huZoomDuration - this.huZoomHoldEnd);
+        const p = easeInOutCubic(backT);
+        zoomMult = THREE.MathUtils.lerp(this.huZoomPeak, 1.0, p);
+        lookOffsetWeight = 1.0 - p;
       } else {
         this.huZoomElapsed = -1;
         zoomMult = 1.0;
+        lookOffsetWeight = 0;
       }
     }
 
     const camTarget = this.computeCameraTargets(this.cameraPreset, zoomMult);
+    if (lookOffsetWeight > 0.001) {
+      camTarget.lookAt.addScaledVector(this.huZoomLookOffset, lookOffsetWeight);
+    }
     if (this.camAnimElapsed < this.camAnimDuration) {
       this.camAnimElapsed = Math.min(this.camAnimDuration, this.camAnimElapsed + dt);
       const p = easeOutCubic(this.camAnimElapsed / this.camAnimDuration);
@@ -2307,7 +2485,7 @@ export class Table3DEngine {
     }
     this.camera.lookAt(this.curCamLook);
 
-    // 2. Active top deck tile gentle micro-levitation
+    // 2. Active top deck tile gentle micro-levitation + feathered golden halo breathe
     if (this.topDeckHover && this.activeDeckCount > 0) {
       const hover = this.topDeckHover;
       const floatY = this.reducedMotion ? 0.018 : 0.024 + 0.016 * Math.sin(t * 2.6);
@@ -2320,8 +2498,8 @@ export class Table3DEngine {
       this.backShadowInstanced.instanceMatrix.needsUpdate = true;
 
       this.deckBaseRingMat.opacity = this.reducedMotion
-        ? 0.20
-        : 0.16 + 0.08 * Math.sin(t * 2.6);
+        ? 0.18
+        : 0.16 + 0.06 * (0.5 + 0.5 * Math.sin(t * 2.6));
     }
 
     // 3. Active turn rail glow indicator
@@ -2335,7 +2513,7 @@ export class Table3DEngine {
       }
     }
 
-    // 4. Spotlight 3D flip / parabola throw animation & subtle breathe
+    // 4. Spotlight 3-stage 3D flip / parabola throw animation & subtle breathe
     if (this.spotlightAnim && this.spotlightMesh.visible) {
       const anim = this.spotlightAnim;
       anim.elapsed = Math.min(anim.duration, anim.elapsed + dt);
@@ -2348,19 +2526,34 @@ export class Table3DEngine {
       const arcBoost =
         Math.sin(raw * Math.PI) *
         Math.max(0.2, anim.apexY - Math.max(anim.startPos.y, anim.endPos.y));
-      this.spotlightMesh.position.set(x, linearY + arcBoost, z);
 
-      const s = THREE.MathUtils.lerp(anim.startScale, anim.endScale, p);
-      this.spotlightMesh.scale.setScalar(s);
+      let scaleMult = 1.0;
+      let yDip = 0;
 
       if (anim.kind === 'draw') {
-        const flipP = easeInOutQuad(Math.min(1, raw * 1.12));
+        // 3-stage draw reveal: 0..22% flick prep -> 22..80% crisp 180deg flip -> 80..100% focus settle overshoot
+        let flipP: number;
+        if (raw <= 0.22) {
+          flipP = (raw / 0.22) * 0.15;
+        } else if (raw <= 0.80) {
+          flipP = 0.15 + 0.85 * easeInOutCubic((raw - 0.22) / 0.58);
+        } else {
+          flipP = 1.0;
+          const st = (raw - 0.80) / 0.20;
+          scaleMult = 1.0 + 0.042 * Math.sin(st * Math.PI);
+          yDip = -0.018 * Math.sin(st * Math.PI);
+        }
         this.spotlightMesh.rotation.set(
           THREE.MathUtils.lerp(anim.startRotX, SPOTLIGHT_TILT_X, p),
           Math.sin(raw * Math.PI) * 0.12,
           THREE.MathUtils.lerp(Math.PI, 0, flipP),
         );
       } else {
+        if (raw > 0.84) {
+          const st = (raw - 0.84) / 0.16;
+          scaleMult = 1.0 + 0.036 * Math.sin(st * Math.PI);
+          yDip = -0.015 * Math.sin(st * Math.PI);
+        }
         this.spotlightMesh.rotation.set(
           THREE.MathUtils.lerp(anim.startRotX, SPOTLIGHT_TILT_X, p),
           THREE.MathUtils.lerp(anim.startRotY, 0, p),
@@ -2368,9 +2561,14 @@ export class Table3DEngine {
         );
       }
 
+      this.spotlightMesh.position.set(x, linearY + arcBoost + yDip, z);
+      const s = THREE.MathUtils.lerp(anim.startScale, anim.endScale, p) * scaleMult;
+      this.spotlightMesh.scale.setScalar(s);
+
       if (raw >= 1 && !anim.landed) {
         anim.landed = true;
         this.spotlightAnim = null;
+        this.spotlightMesh.scale.setScalar(SPOTLIGHT_SCALE);
         this.spawnShockwave(
           SPOTLIGHT_POS.x,
           SPOTLIGHT_POS.z,
@@ -2385,9 +2583,9 @@ export class Table3DEngine {
 
     if (this.spotlightHaloRing.visible) {
       this.spotlightHaloMat.opacity = this.reducedMotion
-        ? 0.24
-        : 0.18 + 0.10 * Math.sin(t * 4.2);
-      const haloScale = this.reducedMotion ? 0.92 : 0.92 + 0.04 * Math.sin(t * 4.2);
+        ? 0.38
+        : 0.32 + 0.14 * (0.5 + 0.5 * Math.sin(t * 3.8));
+      const haloScale = this.reducedMotion ? 1.0 : 0.96 + 0.08 * (0.5 + 0.5 * Math.sin(t * 3.8));
       this.spotlightHaloRing.scale.set(haloScale, haloScale, 1);
     }
 
@@ -2408,7 +2606,7 @@ export class Table3DEngine {
       this.latestDiscardPin.rotation.y = this.reducedMotion ? 0.45 : t * 1.9;
     }
 
-    // 6. Smooth spotlight -> discard river settle glides
+    // 6. Smooth spotlight -> discard river settle glides (felt skid-stop + bounce + front-edge micro-pitch)
     if (this.discardSettleAnims.length > 0) {
       const remaining: DiscardSettleAnim[] = [];
       for (const a of this.discardSettleAnims) {
@@ -2416,8 +2614,15 @@ export class Table3DEngine {
         const raw = Math.min(1, a.elapsed / a.duration);
         const p = easeOutCubic(raw);
         if (!a.mesh.visible) continue;
-        // Tactile jade-on-felt landing micro-bounce in final 18% of settle trajectory
+        if (raw >= 1) {
+          a.mesh.position.copy(a.endPos);
+          a.mesh.rotation.set(0, a.endRotY, 0);
+          a.mesh.scale.set(a.endScaleX, a.endScaleY, a.endScaleZ);
+          continue;
+        }
+        const xzT = easeOutCubic(Math.min(1, raw / 0.84));
         let yPos: number;
+        let bouncePitch = 0;
         if (raw <= 0.82) {
           const flightT = raw / 0.82;
           const flightP = easeOutCubic(flightT);
@@ -2425,17 +2630,18 @@ export class Table3DEngine {
             THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, flightP) +
             Math.sin(flightT * Math.PI) * 0.48;
         } else {
-          const bounceT = (raw - 0.82) / 0.18;
-          yPos = a.endPos.y + Math.sin(bounceT * Math.PI) * 0.06;
+          const bp = (raw - 0.82) / 0.18;
+          yPos = a.endPos.y + Math.max(0, 0.068 * Math.sin(bp * Math.PI) * (1 - bp * 0.35));
+          bouncePitch = -0.055 * Math.sin(bp * Math.PI);
         }
         a.mesh.position.set(
-          THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, p),
+          THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, xzT),
           yPos,
-          THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, p),
+          THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, xzT),
         );
         a.mesh.rotation.set(
-          THREE.MathUtils.lerp(a.startRotX, 0, p),
-          THREE.MathUtils.lerp(a.startRotY, a.endRotY, p),
+          THREE.MathUtils.lerp(a.startRotX, 0, xzT) + bouncePitch,
+          THREE.MathUtils.lerp(a.startRotY, a.endRotY, xzT),
           0,
         );
         a.mesh.scale.set(
@@ -2443,9 +2649,7 @@ export class Table3DEngine {
           THREE.MathUtils.lerp(a.startScaleY, a.endScaleY, p),
           THREE.MathUtils.lerp(a.startScaleZ, a.endScaleZ, p),
         );
-        if (raw < 1) {
-          remaining.push(a);
-        }
+        remaining.push(a);
       }
       this.discardSettleAnims = remaining;
     }
@@ -2608,10 +2812,16 @@ export class Table3DEngine {
     if (this.renderer) {
       const dom = this.renderer.domElement;
       dom.removeEventListener('webglcontextlost', this.handleContextLost, false);
+      this.renderer.renderLists?.dispose();
+      this.renderer.dispose();
+      try {
+        this.renderer.forceContextLoss();
+      } catch {
+        // Ignore if browser/WebView already reclaimed the WebGL context
+      }
       if (dom.parentNode === this.container) {
         this.container.removeChild(dom);
       }
-      this.renderer.dispose();
       this.renderer = null;
     }
 

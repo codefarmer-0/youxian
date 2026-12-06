@@ -16,13 +16,7 @@ import {
   LobbyCardWatermark,
   MusicIcon,
   OnlineGlobeIcon,
-  RankIcon,
-  ReliefIcon,
-  ReplayIcon,
-  RulesIcon,
   SettingsIcon,
-  ShopIcon,
-  SignInIcon,
   SoundIcon,
   SparkBoltIcon,
   VoiceIcon,
@@ -61,6 +55,8 @@ interface LobbyScreenProps {
   onOpenRealName: () => void;
   onOpenProfile?: () => void;
   hasAppUpdate?: boolean;
+  canSignInToday?: boolean;
+  canClaimRelief?: boolean;
 }
 
 const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string }[] = (
@@ -256,6 +252,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onOpenRealName,
   onOpenProfile,
   hasAppUpdate = false,
+  canSignInToday = false,
+  canClaimRelief = false,
 }) => {
   const [tierIdx, setTierIdx] = useState(0);
   const [offlineDiff, setOfflineDiff] = useState<AiDifficultyVM>('NORMAL');
@@ -415,11 +413,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       onOpenRealName();
                     }}
                     style={{
-                      fontSize: 9,
+                      fontSize: 9.5,
                       background: 'rgba(185,28,28,0.68)',
                       border: '1px solid #fca5a5',
                       color: '#fee2e2',
-                      padding: '1px 5px',
+                      padding: '2.5px 7px',
+                      minHeight: 22,
                       borderRadius: 999,
                     }}
                   >
@@ -444,9 +443,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   onSwitchMode(isOffline ? 'online' : 'offline');
                 }}
                 style={{
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontWeight: 800,
-                  padding: '1px 7px',
+                  padding: '2.5px 8px',
+                  minHeight: 22,
                   borderRadius: 999,
                   border: isOffline ? '1px solid #fde047' : '1px solid #6ee7b7',
                   background: isOffline ? 'rgba(180,115,22,0.5)' : 'rgba(16,104,68,0.56)',
@@ -461,7 +461,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
 
         {/* Top-Right Floating Currency Pills + Game Action Orbs */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: vp.isNarrowPortrait ? 4 : 6, flexShrink: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: vp.isNarrowPortrait ? 4 : 6,
+            flexShrink: 0,
+            maxWidth: '100%',
+            flexWrap: vp.isNarrowPortrait ? 'wrap' : undefined,
+          }}
+        >
           <CurrencyPill
             kind="gold"
             amount={user.coins}
@@ -562,32 +571,34 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <FullscreenIcon size={13} active={fs.isFullscreen} />
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenSettings();
-              }}
-              aria-label="设置"
-              className="game-orb-btn"
-              style={{ position: 'relative', width: 29, height: 29 }}
-            >
-              <SettingsIcon size={14} />
-              {hasAppUpdate && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: -1,
-                    right: -1,
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: '#ef4444',
-                    border: '1px solid #fef08a',
-                  }}
-                />
-              )}
-            </button>
+            {!vp.isNarrowPortrait && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenSettings();
+                }}
+                aria-label="设置"
+                className="game-orb-btn"
+                style={{ position: 'relative', width: 29, height: 29 }}
+              >
+                <SettingsIcon size={14} />
+                {hasAppUpdate && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -1,
+                      right: -1,
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: '#ef4444',
+                      border: '1px solid #fef08a',
+                    }}
+                  />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1073,65 +1084,121 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         }}
       >
         {[
-          { key: 'shop', icon: <ShopIcon size={compact ? 18 : 21} />, label: '商行', action: onOpenShop },
-          { key: 'signin', icon: <SignInIcon size={compact ? 18 : 21} />, label: '签到', action: onOpenSignIn },
-          { key: 'relief', icon: <ReliefIcon size={compact ? 18 : 21} />, label: '补助', action: onOpenRelief },
-          { key: 'replay', icon: <ReplayIcon size={compact ? 18 : 21} />, label: '回放', action: onOpenHistory },
+          { key: 'shop', art: './art/dock_shop.webp', label: '商行', action: onOpenShop, badgeDot: false },
+          { key: 'signin', art: './art/dock_signin.webp', label: '签到', action: onOpenSignIn, badgeDot: Boolean(canSignInToday) },
+          { key: 'relief', art: './art/dock_relief.webp', label: '补助', action: onOpenRelief, badgeDot: Boolean(canClaimRelief) },
+          { key: 'replay', art: './art/dock_replay.webp', label: '回放', action: onOpenHistory, badgeDot: false },
           {
             key: 'rank',
-            icon: <RankIcon size={compact ? 18 : 21} />,
-            label: isOffline ? '榜单' : '排行',
+            art: './art/dock_rank.webp',
+            label: '排行',
             onlineTag: isOffline,
             action: () => (isOffline ? onRequireOnline('全服排行榜') : onOpenLeaderboard()),
+            badgeDot: false,
           },
-          { key: 'rules', icon: <RulesIcon size={compact ? 18 : 21} />, label: '规则', action: onOpenRules },
-          { key: 'settings', icon: <SettingsIcon size={compact ? 17 : 20} />, label: '设置', action: onOpenSettings },
-        ].map((nav, idx, arr) => (
-          <React.Fragment key={nav.key}>
-            <button
-              type="button"
-              className="dock-btn-lift"
-              onClick={() => {
-                soundEngine.playClick();
-                nav.action();
-              }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 1,
-                minWidth: vp.isNarrowPortrait ? 40 : compact ? 48 : 56,
-                padding: compact ? '2px 4px 4px' : '3px 6px 5px',
-                borderRadius: 10,
-                color: '#fff1cc',
-                fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
-                fontWeight: 800,
-                textShadow: '0 1px 2px rgba(0,0,0,0.85)',
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: compact ? 19 : 22 }}>
-                {nav.icon}
-              </span>
-              <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                {nav.label}
-                {'onlineTag' in nav && nav.onlineTag && <OnlineGlobeIcon size={9} />}
-              </span>
-            </button>
-            {idx < arr.length - 1 && (
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 1,
-                  height: compact ? 18 : 22,
-                  background: 'linear-gradient(180deg, transparent, rgba(245, 203, 92, 0.32), transparent)',
-                  flexShrink: 0,
-                  pointerEvents: 'none',
+          { key: 'rules', art: './art/dock_rules.webp', label: '规则', action: onOpenRules, badgeDot: false },
+          {
+            key: 'settings',
+            art: './art/dock_settings.webp',
+            label: '设置',
+            action: onOpenSettings,
+            badgeDot: Boolean(hasAppUpdate),
+          },
+        ].map((nav, idx, arr) => {
+          const wellSize = compact ? 28 : 32;
+          const artSize = compact ? 24 : 28;
+          return (
+            <React.Fragment key={nav.key}>
+              <button
+                type="button"
+                className="dock-btn-lift"
+                onClick={() => {
+                  soundEngine.playClick();
+                  nav.action();
                 }}
-              />
-            )}
-          </React.Fragment>
-        ))}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  minWidth: vp.isNarrowPortrait ? 42 : compact ? 50 : 58,
+                  padding: compact ? '2px 4px 4px' : '3px 6px 5px',
+                  borderRadius: 10,
+                  color: '#fff1cc',
+                  fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
+                  fontWeight: 800,
+                  textShadow: '0 1px 2px rgba(0,0,0,0.85)',
+                }}
+              >
+                <span
+                  className="dock-jade-well"
+                  style={{
+                    position: 'relative',
+                    width: wellSize,
+                    height: wellSize,
+                    borderRadius: '50%',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background:
+                      'radial-gradient(circle at 50% 44%, rgba(36, 15, 8, 0.86) 0%, rgba(14, 5, 3, 0.94) 100%)',
+                    border: '1px solid rgba(245, 203, 92, 0.18)',
+                    boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.1)',
+                  }}
+                >
+                  <img
+                    src={nav.art}
+                    alt={nav.label}
+                    draggable={false}
+                    style={{
+                      width: artSize,
+                      height: artSize,
+                      objectFit: 'contain',
+                      display: 'block',
+                      filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.72))',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                  {nav.badgeDot && (
+                    <span
+                      className="pulse-beacon-dot"
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        top: -2,
+                        right: -2,
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: 'radial-gradient(circle at 35% 35%, #fef08a 0%, #ef4444 62%, #991b1b 100%)',
+                        border: '1px solid #fef08a',
+                        boxShadow: '0 0 6px rgba(239, 68, 68, 0.88)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+                </span>
+                <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  {nav.label}
+                  {'onlineTag' in nav && nav.onlineTag && <OnlineGlobeIcon size={9} />}
+                </span>
+              </button>
+              {idx < arr.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 1,
+                    height: compact ? 18 : 22,
+                    background: 'linear-gradient(180deg, transparent, rgba(245, 203, 92, 0.32), transparent)',
+                    flexShrink: 0,
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+            </React.Fragment>
+          );
+        })}
       </footer>
     </div>
   );

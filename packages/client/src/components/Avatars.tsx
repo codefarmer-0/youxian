@@ -49,15 +49,27 @@ export function resolvePortraitSrc(seed?: string, name?: string): string | null 
   return HAND_PAINTED_PORTRAITS[hashSeed(`${s}|${n}`) % HAND_PAINTED_PORTRAITS.length].src;
 }
 
+export type AvatarFrameTier = 'standard' | 'jade' | 'sovereign';
+
 export const PlayerAvatar: React.FC<{
   seed?: string;
   name?: string;
   size?: number;
   isDealer?: boolean;
   isGrandWinner?: boolean;
+  frameTier?: AvatarFrameTier;
   online?: boolean;
   isAi?: boolean;
-}> = ({ seed = '0', name = '客', size = 40, isDealer = false, isGrandWinner = false, online = true, isAi = false }) => {
+}> = ({
+  seed = '0',
+  name = '客',
+  size = 40,
+  isDealer = false,
+  isGrandWinner = false,
+  frameTier,
+  online = true,
+  isAi = false,
+}) => {
   const portraitSrc = resolvePortraitSrc(seed, name);
   const preset =
     GUOFENG_AVATAR_PRESETS.find((p) => p.id === seed) ||
@@ -67,7 +79,10 @@ export const PlayerAvatar: React.FC<{
       ? preset.label
       : name?.trim().slice(0, 1) || preset.label;
   const gradId = `av-${hashSeed(seed + name)}-${size}`;
-  const ornateGold = isDealer || isGrandWinner;
+  const resolvedTier: AvatarFrameTier =
+    frameTier ?? (isGrandWinner ? 'sovereign' : isDealer ? 'jade' : 'standard');
+  const ornateGold = resolvedTier !== 'standard';
+  const isSovereign = resolvedTier === 'sovereign';
   const isZhuwen = preset.seal === 'zhuwen';
 
   return (
@@ -185,10 +200,10 @@ export const PlayerAvatar: React.FC<{
         </svg>
       )}
 
-      {/* Imperial Hand-Painted Jade & Gilded Cloud Portrait Frame (v2.3.0) */}
+      {/* 3-Tier Sculpted Avatar Frame Overlay: Sovereign Red-Gold Dragon (Tier 3) / Imperial Jade Cloud (Tier 2) */}
       {ornateGold && (
         <img
-          src="./art/frame_avatar_imperial_jade.webp"
+          src={isSovereign ? './art/frame_avatar_sovereign_dragon.webp' : './art/frame_avatar_imperial_jade.webp'}
           alt=""
           aria-hidden="true"
           draggable={false}
@@ -196,13 +211,15 @@ export const PlayerAvatar: React.FC<{
             position: 'absolute',
             top: '50%',
             left: '50%',
-            width: Math.round(size * 1.34),
-            height: Math.round(size * 1.34),
+            width: Math.round(size * (isSovereign ? 1.42 : 1.34)),
+            height: Math.round(size * (isSovereign ? 1.42 : 1.34)),
             transform: 'translate(-50%, -50%)',
             objectFit: 'contain',
             pointerEvents: 'none',
             zIndex: 3,
-            filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.72))',
+            filter: isSovereign
+              ? 'drop-shadow(0 2px 7px rgba(0,0,0,0.78)) drop-shadow(0 0 8px rgba(245,158,11,0.45))'
+              : 'drop-shadow(0 2px 5px rgba(0,0,0,0.72))',
           }}
         />
       )}

@@ -771,6 +771,29 @@ interface SteamBurstParticle {
   tint: THREE.Color;
 }
 
+interface HuPetalFlake {
+  active: boolean;
+  isGoldFoil: boolean;
+  wave: 0 | 1;
+  baseAngle: number;
+  baseRadius: number;
+  radialBurst: number;
+  baseY: number;
+  speedY: number;
+  orbitSpeed: number;
+  swayAmp: number;
+  swayPhase: number;
+  delay: number;
+  age: number;
+  life: number;
+  rot: THREE.Euler;
+  rotVel: THREE.Vector3;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  color: THREE.Color;
+}
+
 const MAX_CONCURRENT_PROPS = 5;
 const MAX_BURST_PER_TYPE = 84;
 const MAX_STEAM_PARTICLES = 54;
@@ -779,6 +802,7 @@ const DRAGON_RADIAL_SEGS = 10;
 const DRAGON_SCALES_COUNT = 48;
 const CLOUD_MEDALLIONS_COUNT = 24;
 const HU_EMBERS_COUNT = 44;
+const HU_PETAL_FLAKE_MAX = 64;
 
 /**
  * Sculptural 3D Interactive Social Props & Twin-Dragon Epic Hu Effects Engine.
@@ -903,6 +927,16 @@ export class Props3DEffectsManager {
   private huEmberPoints!: THREE.Points;
   private huEmberMat!: THREE.PointsMaterial;
   private readonly huEmberSeeds: { angle: number; radius: number; speedY: number; phase: number }[] = [];
+
+  // v2.4.0 Batched 3D Gilded Curved Petals & Auspicious Gold Foil Stream (MAX=64, idle 0 DC, peak +1 DC)
+  private huPetalFlakeInstanced!: THREE.InstancedMesh;
+  private huPetalFlakeMat!: THREE.MeshStandardMaterial;
+  private readonly huPetalFlakes: HuPetalFlake[] = [];
+  private petalStreamActive = false;
+  private petalStreamElapsed = 0;
+  private petalStreamDuration = 1.15;
+  private petalStreamSpecial = false;
+  private readonly petalStreamOrigin = new THREE.Vector3(0, 0, 0);
 
   constructor(options?: Props3DEffectsOptions) {
     this.group.name = 'Props3DEffects';
@@ -1499,7 +1533,7 @@ export class Props3DEffectsManager {
 
     this.dragonMatA = new THREE.MeshBasicMaterial({
       map: this.dragonTex,
-      color: new THREE.Color(0xffe274),
+      color: new THREE.Color(0xffbc2e),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -1508,7 +1542,7 @@ export class Props3DEffectsManager {
     });
     this.dragonMatB = new THREE.MeshBasicMaterial({
       map: this.dragonTex,
-      color: new THREE.Color(0xffb84d),
+      color: new THREE.Color(0xff6218),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -1609,14 +1643,15 @@ export class Props3DEffectsManager {
     this.huGroup.add(this.cloudRingsInstanced);
 
     // 5. 512x512 Imperial Gilded Lotus-Bagua Mandala Floor Array + Counter-Rotating Outer Rune Ring
+    // NormalBlending + deep low-green molten gold completely eliminates neon lime-green bleed over emerald felt!
     const mandalaGeom = new THREE.PlaneGeometry(5.8, 5.8);
     mandalaGeom.rotateX(-Math.PI / 2);
     this.mandalaMat = new THREE.MeshBasicMaterial({
       map: mandalaTex,
-      color: new THREE.Color(0xffe178),
+      color: new THREE.Color(0xffa01a),
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -1631,10 +1666,10 @@ export class Props3DEffectsManager {
     runeGeom.rotateX(-Math.PI / 2);
     this.outerRuneMat = new THREE.MeshBasicMaterial({
       map: outerRuneTex,
-      color: new THREE.Color(0xffd260),
+      color: new THREE.Color(0xff8c18),
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -1681,6 +1716,62 @@ export class Props3DEffectsManager {
         phase: (i * 1.618) % (Math.PI * 2),
       });
     }
+
+    // 7. v2.4.0 Batched 3D Gilded Curved Petals & Gold Foil Stream (MAX=64, idle 0 DC / peak +1 DC)
+    // Mounted on this.group so mid-match triggerClimaxFlakes works independently of huGroup!
+    const huFlakeGeom = createCurvedPetalGeometry(0.26, 0.38, 0.068);
+    this.huPetalFlakeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xb8680a,
+      emissiveIntensity: 0.58,
+      roughness: 0.22,
+      metalness: 0.68,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+    });
+    this.ownedGeometries.push(huFlakeGeom);
+    this.ownedMaterials.push(this.huPetalFlakeMat);
+
+    this.huPetalFlakeInstanced = new THREE.InstancedMesh(
+      huFlakeGeom,
+      this.huPetalFlakeMat,
+      HU_PETAL_FLAKE_MAX,
+    );
+    this.huPetalFlakeInstanced.frustumCulled = false;
+    this.huPetalFlakeInstanced.count = 0;
+    this.huPetalFlakeInstanced.visible = false;
+    const initCol = new THREE.Color(0xffe58f);
+    for (let i = 0; i < HU_PETAL_FLAKE_MAX; i++) {
+      this.huPetalFlakeInstanced.setColorAt(i, initCol);
+      this.huPetalFlakes.push({
+        active: false,
+        isGoldFoil: i % 2 === 0,
+        wave: i < 32 ? 0 : 1,
+        baseAngle: 0,
+        baseRadius: 2.0,
+        radialBurst: 0.6,
+        baseY: 0.25,
+        speedY: 1.6,
+        orbitSpeed: 1.0,
+        swayAmp: 0.2,
+        swayPhase: 0,
+        delay: 0,
+        age: 0,
+        life: 1.5,
+        rot: new THREE.Euler(),
+        rotVel: new THREE.Vector3(),
+        scaleX: 1,
+        scaleY: 1,
+        scaleZ: 1,
+        color: new THREE.Color(0xffe58f),
+      });
+    }
+    if (this.huPetalFlakeInstanced.instanceColor) {
+      this.huPetalFlakeInstanced.instanceColor.needsUpdate = true;
+    }
+    this.ownedInstanced.push(this.huPetalFlakeInstanced);
+    this.group.add(this.huPetalFlakeInstanced);
   }
 
   private spawnBurstParticle(
@@ -1815,9 +1906,13 @@ export class Props3DEffectsManager {
       this.dragonScalesInstanced.visible = false;
       this.cloudRingsInstanced.visible = false;
       this.huEmberPoints.visible = false;
+      this.petalStreamActive = false;
+      this.huPetalFlakeInstanced.count = 0;
+      this.huPetalFlakeInstanced.visible = false;
       this.mandalaMesh.visible = true;
       this.outerRuneMesh.visible = true;
-      this.mandalaMat.color.setHex(this.huSpecial ? 0xffcb45 : 0xffe27a);
+      this.mandalaMat.color.setHex(this.huSpecial ? 0xff7e14 : 0xffa01a);
+      this.outerRuneMat.color.setHex(this.huSpecial ? 0xff7414 : 0xff8c18);
       return;
     }
 
@@ -1832,24 +1927,147 @@ export class Props3DEffectsManager {
     this.mandalaMesh.visible = true;
     this.outerRuneMesh.visible = true;
 
-    this.dragonMatA.color.setHex(this.huSpecial ? 0xffe478 : 0xffdc6e);
-    this.dragonMatB.color.setHex(this.huSpecial ? 0xff7b29 : 0xffbe52);
-    this.mandalaMat.color.setHex(this.huSpecial ? 0xffcf48 : 0xffe178);
-    this.cloudRingsMat.emissive.setHex(this.huSpecial ? 0xd96b08 : 0xb86d0a);
+    this.dragonMatA.color.setHex(this.huSpecial ? 0xffc436 : 0xffbc2e);
+    this.dragonMatB.color.setHex(this.huSpecial ? 0xff3e14 : 0xff6218);
+    this.mandalaMat.color.setHex(this.huSpecial ? 0xff7e14 : 0xffa01a);
+    this.outerRuneMat.color.setHex(this.huSpecial ? 0xff7414 : 0xff8c18);
+    this.cloudRingsMat.emissive.setHex(this.huSpecial ? 0xe67208 : 0xb86d0a);
+    this.dragonHeadMat.emissiveIntensity = this.huSpecial ? 0.96 : 0.78;
+    this.dragonScalesMat.emissiveIntensity = this.huSpecial ? 0.88 : 0.72;
+    this.cloudRingsMat.emissiveIntensity = this.huSpecial ? 0.82 : 0.66;
     this.dragonGeomA.setDrawRange(0, 0);
     this.dragonGeomB.setDrawRange(0, 0);
+
+    // Launch batched 3D gilded curved petal & gold-foil ascending stream (36 normal / 64 special)
+    this.spawnHuPetalFlakeStream(
+      this.huCenter,
+      this.huSpecial ? 'hu_special' : 'hu_normal',
+      true,
+    );
+  }
+
+  /**
+   * Lightweight non-blocking mid-match climax pulse for 四清 / 五福 / 跑双 (1.15s, 28 curved petals + gold foil).
+   * Shares the idle-0-DC huPetalFlakeInstanced pool; never interrupts an active Epic Hu celebration.
+   */
+  public triggerClimaxFlakes(origin: THREE.Vector3, isCrimson = true): void {
+    if (this.disposed || this.reducedMotion || this.huActive) return;
+    this.spawnHuPetalFlakeStream(origin, 'climax', Boolean(isCrimson));
+  }
+
+  private spawnHuPetalFlakeStream(
+    origin: THREE.Vector3,
+    mode: 'hu_normal' | 'hu_special' | 'climax',
+    isCrimson: boolean,
+  ): void {
+    this.petalStreamOrigin.set(origin.x, Math.max(0, origin.y), origin.z);
+    this.petalStreamActive = true;
+    this.petalStreamElapsed = 0;
+    this.petalStreamSpecial = mode === 'hu_special';
+    this.petalStreamDuration =
+      mode === 'hu_special' ? 2.55 : mode === 'hu_normal' ? 2.05 : 1.15;
+
+    const count = mode === 'hu_special' ? 64 : mode === 'hu_normal' ? 36 : 28;
+    const normalPalette = [0xffe58f, 0xffb3c1, 0xffd666, 0xffe58f];
+    const specialPalette = [0xff4d4f, 0xffd700, 0xff7a7c, 0xfff3b0];
+    const climaxPalette = isCrimson
+      ? [0xff4d4f, 0xffd700, 0xff7875, 0xffe58f]
+      : [0xffe58f, 0xffb3c1, 0xffd666, 0xfff3b0];
+
+    this.huPetalFlakeMat.emissive.setHex(
+      mode === 'hu_special' || (mode === 'climax' && isCrimson) ? 0xc85a0c : 0xb8680a,
+    );
+    this.huPetalFlakeMat.emissiveIntensity = mode === 'hu_special' ? 0.78 : 0.58;
+    this.huPetalFlakeInstanced.visible = true;
+
+    for (let i = 0; i < HU_PETAL_FLAKE_MAX; i++) {
+      const f = this.huPetalFlakes[i];
+      if (i >= count) {
+        f.active = false;
+        continue;
+      }
+
+      const frac = i / count;
+      const isSecondWave = mode === 'hu_special' && i >= 32;
+      const isGoldFoil = i % 2 === 1;
+      const palette =
+        mode === 'hu_special'
+          ? specialPalette
+          : mode === 'hu_normal'
+            ? normalPalette
+            : climaxPalette;
+
+      f.active = true;
+      f.isGoldFoil = isGoldFoil;
+      f.wave = isSecondWave ? 1 : 0;
+      f.age = 0;
+
+      if (mode === 'hu_special') {
+        // Twin-helix accelerated spiral + 2 tightened radial bloom waves (45+ petals in 0.30..0.80s stamp peak)
+        const armOffset = (i % 2) * Math.PI;
+        f.baseAngle = armOffset + frac * Math.PI * 4.5 + (Math.random() - 0.5) * 0.45;
+        f.baseRadius = 1.48 + (i % 8) * 0.30 + Math.random() * 0.35;
+        f.radialBurst = isSecondWave ? 1.55 + Math.random() * 0.85 : 1.05 + Math.random() * 0.70;
+        f.baseY = 0.24 + Math.random() * 0.42;
+        f.speedY = 1.75 + Math.random() * 1.15;
+        f.orbitSpeed = (i % 2 === 0 ? 1.65 : 1.38) + Math.random() * 0.42;
+        f.delay = isSecondWave ? 0.22 + (i - 32) * 0.004 : i * 0.003;
+        f.life = 1.65 + Math.random() * 0.55;
+      } else if (mode === 'hu_normal') {
+        // Outer ceremonial ring (r = 1.48 .. 4.1) clear of center winning-tile reading zone
+        f.baseAngle = frac * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+        f.baseRadius = 1.48 + Math.random() * 2.58;
+        f.radialBurst = 0.45 + Math.random() * 0.40;
+        f.baseY = 0.22 + Math.random() * 0.50;
+        f.speedY = 1.28 + Math.random() * 0.82;
+        f.orbitSpeed = 0.85 + Math.random() * 0.45;
+        f.delay = frac * 0.16;
+        f.life = 1.45 + Math.random() * 0.45;
+      } else {
+        // Mid-match climax pulse (1.15s, 28 flakes rising gently around action zone)
+        f.baseAngle = frac * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
+        f.baseRadius = 0.85 + Math.random() * 1.45;
+        f.radialBurst = 0.92 + Math.random() * 0.55;
+        f.baseY = 0.20 + Math.random() * 0.28;
+        f.speedY = 1.85 + Math.random() * 0.95;
+        f.orbitSpeed = 1.35 + Math.random() * 0.55;
+        f.delay = frac * 0.14;
+        f.life = 0.82 + Math.random() * 0.26;
+      }
+
+      f.swayAmp = 0.18 + Math.random() * 0.22;
+      f.swayPhase = Math.random() * Math.PI * 2;
+      f.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+      f.rotVel.set(
+        (Math.random() - 0.5) * 7.2,
+        (Math.random() - 0.5) * 8.4,
+        (Math.random() - 0.5) * 6.5,
+      );
+
+      // Distinguish slender shimmering gold-leaf foils vs lush wider curved petals
+      const s = mode === 'hu_special' ? 0.95 + Math.random() * 0.42 : 0.82 + Math.random() * 0.35;
+      f.scaleX = isGoldFoil ? s * 0.68 : s * 1.12;
+      f.scaleY = isGoldFoil ? s * 1.08 : s * 1.02;
+      f.scaleZ = s;
+      f.color.setHex(palette[i % palette.length]);
+    }
   }
 
   public setReducedMotion(v: boolean): void {
     this.reducedMotion = Boolean(v);
-    if (this.reducedMotion && this.huActive) {
-      this.dragonMeshA.visible = false;
-      this.dragonMeshB.visible = false;
-      this.dragonHeadsInstanced.visible = false;
-      this.dragonEyesInstanced.visible = false;
-      this.dragonScalesInstanced.visible = false;
-      this.cloudRingsInstanced.visible = false;
-      this.huEmberPoints.visible = false;
+    if (this.reducedMotion) {
+      if (this.huActive) {
+        this.dragonMeshA.visible = false;
+        this.dragonMeshB.visible = false;
+        this.dragonHeadsInstanced.visible = false;
+        this.dragonEyesInstanced.visible = false;
+        this.dragonScalesInstanced.visible = false;
+        this.cloudRingsInstanced.visible = false;
+        this.huEmberPoints.visible = false;
+      }
+      this.petalStreamActive = false;
+      this.huPetalFlakeInstanced.count = 0;
+      this.huPetalFlakeInstanced.visible = false;
     }
   }
 
@@ -2103,6 +2321,7 @@ export class Props3DEffectsManager {
     this.updateBurstParticles(safeDt);
     this.updateSteamParticles(safeDt);
     this.updateEpicHu(safeDt);
+    this.updateHuPetalFlakes(safeDt);
   }
 
   private updateProps(dt: number): void {
@@ -2417,8 +2636,8 @@ export class Props3DEffectsManager {
 
     if (this.reducedMotion) {
       const fade = Math.sin(raw * Math.PI);
-      this.mandalaMat.opacity = fade * 0.65;
-      this.outerRuneMat.opacity = fade * 0.45;
+      this.mandalaMat.opacity = fade * 0.72;
+      this.outerRuneMat.opacity = fade * 0.54;
       const s = 0.8 + easeOutCubic(raw) * 0.45;
       this.mandalaMesh.scale.set(s, 1, s);
       this.outerRuneMesh.scale.set(s, 1, s);
@@ -2439,14 +2658,16 @@ export class Props3DEffectsManager {
     this.dragonGeomA.setDrawRange(drawStart, drawCount);
     this.dragonGeomB.setDrawRange(drawStart, drawCount);
 
+    const specialBoost = this.huSpecial ? 1.18 : 1.0;
+    const ribbonPeak = Math.min(1.0, 0.92 * specialBoost);
     const ribbonOpacity =
       raw < 0.14
-        ? (raw / 0.14) * 0.95
+        ? (raw / 0.14) * ribbonPeak
         : raw > 0.72
-          ? Math.max(0, (1 - raw) / 0.28) * 0.95
-          : 0.95;
+          ? Math.max(0, (1 - raw) / 0.28) * ribbonPeak
+          : ribbonPeak;
     this.dragonMatA.opacity = ribbonOpacity;
-    this.dragonMatB.opacity = ribbonOpacity * 0.90;
+    this.dragonMatB.opacity = Math.min(1.0, ribbonOpacity * 0.92);
 
     const spinAngle = this.huElapsed * (this.huSpecial ? 1.55 : 1.25);
     this.dragonMeshA.rotation.y = spinAngle;
@@ -2563,21 +2784,22 @@ export class Props3DEffectsManager {
     this.cloudRingsInstanced.count = CLOUD_MEDALLIONS_COUNT;
     this.cloudRingsInstanced.instanceMatrix.needsUpdate = true;
 
-    // 5. 512x512 Imperial Lotus-Bagua Mandala + Counter-Rotating Outer Gold Rune Ring
+    // 5. 512x512 Imperial Lotus-Bagua Mandala + Counter-Rotating Outer Gold Rune Ring (NormalBlending molten gold)
     const mandalaScale = 0.45 + easeOutCubic(Math.min(1, raw * 1.6)) * (this.huSpecial ? 1.18 : 0.94);
+    const mandalaPeak = this.huSpecial ? 0.84 : 0.72;
     const mandalaAlpha =
       raw < 0.15
-        ? (raw / 0.15) * 0.80
+        ? (raw / 0.15) * mandalaPeak
         : raw > 0.65
-          ? Math.max(0, (1 - raw) / 0.35) * 0.80
-          : 0.80;
+          ? Math.max(0, (1 - raw) / 0.35) * mandalaPeak
+          : mandalaPeak;
     this.mandalaMesh.scale.set(mandalaScale, 1, mandalaScale);
     this.mandalaMesh.rotation.y = -this.huElapsed * 0.55;
     this.mandalaMat.opacity = mandalaAlpha;
 
     this.outerRuneMesh.scale.set(mandalaScale * 1.04, 1, mandalaScale * 1.04);
     this.outerRuneMesh.rotation.y = this.huElapsed * 0.82;
-    this.outerRuneMat.opacity = mandalaAlpha * 0.72;
+    this.outerRuneMat.opacity = Math.min(0.84, mandalaAlpha * (this.huSpecial ? 0.84 : 0.72));
 
     // 6. Rising Golden Auspicious Embers
     this.huEmberMat.opacity = ribbonOpacity * 0.92;
@@ -2593,11 +2815,95 @@ export class Props3DEffectsManager {
 
       const twinkle = 0.65 + 0.35 * Math.sin(this.huElapsed * 7.5 + s.phase);
       this.huEmberColors[i3] = twinkle;
-      this.huEmberColors[i3 + 1] = twinkle * (this.huSpecial && i % 4 === 0 ? 0.56 : 0.86);
-      this.huEmberColors[i3 + 2] = twinkle * 0.32;
+      this.huEmberColors[i3 + 1] = twinkle * (this.huSpecial && i % 4 === 0 ? 0.46 : 0.72);
+      this.huEmberColors[i3 + 2] = twinkle * 0.24;
     }
     this.huEmberPosAttr.needsUpdate = true;
     this.huEmberColAttr.needsUpdate = true;
+  }
+
+  private updateHuPetalFlakes(dt: number): void {
+    if (!this.petalStreamActive) return;
+
+    this.petalStreamElapsed += dt;
+    const rawStream = this.petalStreamElapsed / this.petalStreamDuration;
+    if (rawStream >= 1) {
+      this.petalStreamActive = false;
+      this.huPetalFlakeInstanced.count = 0;
+      this.huPetalFlakeInstanced.visible = false;
+      return;
+    }
+
+    // Two-stage radial bloom impulses at t = 0.12s & t = 0.32s syncing with 0.30..0.80s stamp peak
+    const wave1Bloom = this.petalStreamSpecial
+      ? easeOutCubic(Math.max(0, Math.min(1, (this.petalStreamElapsed - 0.12) / 0.42)))
+      : easeOutCubic(Math.min(1, rawStream * 1.4));
+    const wave2Bloom = this.petalStreamSpecial
+      ? easeOutCubic(Math.max(0, Math.min(1, (this.petalStreamElapsed - 0.32) / 0.46)))
+      : 0;
+
+    let visibleCount = 0;
+    for (let i = 0; i < HU_PETAL_FLAKE_MAX; i++) {
+      const f = this.huPetalFlakes[i];
+      if (!f.active) continue;
+      if (this.petalStreamElapsed < f.delay) continue;
+
+      f.age += dt;
+      const frac = f.age / f.life;
+      if (frac >= 1) {
+        f.active = false;
+        continue;
+      }
+
+      const bloom = f.wave === 1 ? wave2Bloom : wave1Bloom;
+      const angle = f.baseAngle + f.age * f.orbitSpeed;
+      const radius =
+        f.baseRadius +
+        bloom * f.radialBurst +
+        Math.sin(f.age * 3.4 + f.swayPhase) * f.swayAmp;
+      const y = f.baseY + f.age * f.speedY + Math.sin(f.age * 4.2 + f.swayPhase) * 0.08;
+
+      f.rot.x += f.rotVel.x * dt;
+      f.rot.y += f.rotVel.y * dt;
+      f.rot.z += f.rotVel.z * dt;
+
+      // Crisp bloom entrance & smooth airborne dissolve
+      const env =
+        frac < 0.14
+          ? easeOutCubic(frac / 0.14)
+          : frac > 0.68
+            ? Math.max(0.01, (1 - frac) / 0.32)
+            : 1.0;
+
+      this.dummy.position.set(
+        this.petalStreamOrigin.x + Math.cos(angle) * radius,
+        this.petalStreamOrigin.y + y,
+        this.petalStreamOrigin.z + Math.sin(angle) * radius,
+      );
+      this.dummy.rotation.copy(f.rot);
+      this.dummy.scale.set(f.scaleX * env, f.scaleY * env, f.scaleZ * env);
+      this.dummy.updateMatrix();
+      this.huPetalFlakeInstanced.setMatrixAt(visibleCount, this.dummy.matrix);
+      this.huPetalFlakeInstanced.setColorAt(visibleCount, f.color);
+      visibleCount++;
+    }
+
+    const globalAlpha =
+      rawStream < 0.10
+        ? (rawStream / 0.10) * 0.96
+        : rawStream > 0.74
+          ? Math.max(0, (1 - rawStream) / 0.26) * 0.96
+          : 0.96;
+    this.huPetalFlakeMat.opacity = globalAlpha;
+
+    this.huPetalFlakeInstanced.count = visibleCount;
+    this.huPetalFlakeInstanced.visible = visibleCount > 0;
+    if (visibleCount > 0) {
+      this.huPetalFlakeInstanced.instanceMatrix.needsUpdate = true;
+      if (this.huPetalFlakeInstanced.instanceColor) {
+        this.huPetalFlakeInstanced.instanceColor.needsUpdate = true;
+      }
+    }
   }
 
   // ===== Complete Zero-Leak GPU Disposal =====
@@ -2606,6 +2912,7 @@ export class Props3DEffectsManager {
     if (this.disposed) return;
     this.disposed = true;
     this.huActive = false;
+    this.petalStreamActive = false;
 
     for (const im of this.ownedInstanced) im.dispose();
     this.ownedInstanced.length = 0;
@@ -2623,6 +2930,7 @@ export class Props3DEffectsManager {
       slot.root.clear();
     }
     this.propSlots.length = 0;
+    this.huPetalFlakes.length = 0;
     this.huGroup.clear();
     this.group.clear();
   }

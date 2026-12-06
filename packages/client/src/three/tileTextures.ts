@@ -1777,7 +1777,7 @@ function createKanLockAuraTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Dual-tone "inner gold + outer emerald-jade" (内金外翠) glow halo for the latest discard on 3D tabletop */
+/** Pure antique warm-gold glow halo for the latest discard on 3D tabletop (zero emerald-green rim cast) */
 function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
   const W = 128;
   const H = 256;
@@ -1787,21 +1787,21 @@ function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, W, H);
 
-  // Outer emerald-jade mist aura contrasting crisply against bright ivory cards & warm table themes
+  // Soft outer antique amber-gold mist aura contrasting cleanly across jade / porcelain / rosewood felts
   const rad = ctx.createRadialGradient(W / 2, H / 2, W * 0.18, W / 2, H / 2, H * 0.49);
-  rad.addColorStop(0.0, 'rgba(255, 228, 122, 0.28)');
-  rad.addColorStop(0.46, 'rgba(248, 206, 86, 0.34)');
-  rad.addColorStop(0.70, 'rgba(46, 184, 126, 0.40)');
-  rad.addColorStop(0.88, 'rgba(20, 148, 102, 0.18)');
-  rad.addColorStop(1.0, 'rgba(12, 108, 76, 0.0)');
+  rad.addColorStop(0.0, 'rgba(255, 224, 128, 0.24)');
+  rad.addColorStop(0.46, 'rgba(255, 186, 66, 0.34)');
+  rad.addColorStop(0.72, 'rgba(255, 148, 34, 0.36)');
+  rad.addColorStop(0.90, 'rgba(214, 108, 18, 0.14)');
+  rad.addColorStop(1.0, 'rgba(168, 76, 10, 0.0)');
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, W, H);
 
-  // Outer soft jade pulse contour
+  // Outer warm antique-gold pulse contour
   ctx.save();
-  ctx.shadowColor = 'rgba(46, 184, 126, 0.85)';
+  ctx.shadowColor = 'rgba(255, 148, 34, 0.84)';
   ctx.shadowBlur = 16;
-  ctx.strokeStyle = 'rgba(84, 224, 164, 0.64)';
+  ctx.strokeStyle = 'rgba(255, 178, 62, 0.64)';
   ctx.lineWidth = 4.5;
   drawRoundedRectPath(ctx, 16, 16, W - 32, H - 32, 18);
   ctx.stroke();
@@ -1809,13 +1809,76 @@ function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
 
   // Crisp luminous inner burnished-gold rounded tile ring hugging the card
   ctx.save();
-  ctx.shadowColor = 'rgba(255, 226, 104, 0.96)';
+  ctx.shadowColor = 'rgba(255, 206, 92, 0.94)';
   ctx.shadowBlur = 12;
-  ctx.strokeStyle = 'rgba(255, 246, 184, 0.96)';
+  ctx.strokeStyle = 'rgba(255, 240, 172, 0.96)';
   ctx.lineWidth = 5.0;
   drawRoundedRectPath(ctx, 23, 23, W - 46, H - 46, 14);
   ctx.stroke();
   ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 128x128 Procedural Ancient Chinese Square-Hole Gold Coin ("方孔古钱") texture for Hu victory coin shower (+0 DC) */
+function createAncientCoinTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const c = S / 2;
+
+  // Brushed imperial 24k gold base
+  const rad = ctx.createRadialGradient(c - 10, c - 10, 8, c, c, S * 0.5);
+  rad.addColorStop(0, '#fff5b8');
+  rad.addColorStop(0.55, '#f2c442');
+  rad.addColorStop(0.84, '#c78c18');
+  rad.addColorStop(1, '#8c5a08');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, S, S);
+
+  // Sculpted outer raised coin rim ("外郭浮雕金环")
+  ctx.strokeStyle = '#fff8cf';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(c, c, S * 0.44, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(116, 68, 6, 0.55)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(c, c, S * 0.39, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Four subtle embossed relief coin ticks around cardinal points
+  ctx.fillStyle = 'rgba(255, 246, 196, 0.65)';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const rx = c + Math.cos(a) * (S * 0.27);
+    const ry = c + Math.sin(a) * (S * 0.27);
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Central square ancient hole ("深棕方孔") + beveled raised gold inner lip ("内郭")
+  const hole = 32;
+  const hx = c - hole / 2;
+  const hy = c - hole / 2;
+  ctx.strokeStyle = '#fff5be';
+  ctx.lineWidth = 4.5;
+  ctx.strokeRect(hx - 2, hy - 2, hole + 4, hole + 4);
+
+  ctx.fillStyle = '#2d1404';
+  ctx.fillRect(hx, hy, hole, hole);
+
+  ctx.strokeStyle = 'rgba(14, 6, 2, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(hx + 1, hy + 1, hole - 2, hole - 2);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1879,6 +1942,7 @@ export class TileTextureCache {
   public readonly discardRibbonTex: THREE.CanvasTexture;
   public readonly kanLockAuraTex: THREE.CanvasTexture;
   public readonly latestDiscardHaloTex: THREE.CanvasTexture;
+  public readonly goldCoinTex: THREE.CanvasTexture;
 
   // Quality-tier materials (rebuilt cleanly on quality change with zero leak)
   private readonly faceMaterials = new Map<string, TileSurfaceMaterial>();
@@ -1925,6 +1989,7 @@ export class TileTextureCache {
     this.discardRibbonTex = createDiscardArcRibbonTexture();
     this.kanLockAuraTex = createKanLockAuraTexture();
     this.latestDiscardHaloTex = createLatestDiscardHaloTexture();
+    this.goldCoinTex = createAncientCoinTexture();
 
     this.contactShadowMaterial = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
@@ -2133,7 +2198,7 @@ export class TileTextureCache {
         envMapIntensity: 0.72,
       });
 
-      // Carved 512x512 rosewood lacquer with key-fret relief bump + groove roughness
+      // Carved 512x512 rosewood lacquer with warm antique patina sheen (clearcoat 0.50, envMap 0.72)
       this.mahoganyMaterial = new THREE.MeshPhysicalMaterial({
         map: this.woodMaps.map,
         bumpMap: this.woodMaps.bumpMap,
@@ -2141,10 +2206,10 @@ export class TileTextureCache {
         roughnessMap: this.woodMaps.roughnessMap,
         roughness: 0.72,
         metalness: 0.05,
-        clearcoat: 0.40,
-        clearcoatRoughness: 0.28,
+        clearcoat: 0.50,
+        clearcoatRoughness: 0.22,
         envMap: env,
-        envMapIntensity: 0.58,
+        envMapIntensity: 0.72,
       });
 
       // Antique bronze with deep oxidized patina groove roughness (0.26 raised ridges vs 0.68 crevices)
@@ -2500,6 +2565,7 @@ export class TileTextureCache {
     this.discardRibbonTex.dispose();
     this.kanLockAuraTex.dispose();
     this.latestDiscardHaloTex.dispose();
+    this.goldCoinTex.dispose();
 
     this.contactShadowMaterial.dispose();
     this.kanBadgeMaterial.dispose();

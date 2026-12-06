@@ -106,7 +106,7 @@ export const ProfileModal: React.FC<{
             padding: '12px 12px',
           }}
         >
-          <PlayerAvatar seed={avatar} name={nickname} size={56} isDealer isGrandWinner />
+          <PlayerAvatar seed={avatar} name={nickname} size={56} isDealer frameTier="jade" />
           <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <input
@@ -204,10 +204,10 @@ export const ProfileModal: React.FC<{
 
         {/* 6 Hand-Painted Character Portraits */}
         <div>
-          <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+          <div style={{ fontSize: 11.5, color: '#e6b647', fontWeight: 700, marginBottom: 4 }}>
             手绘国风角色立绘肖像（6款）
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
             {HAND_PAINTED_PORTRAITS.map((p) => {
               const active = avatar === p.id || (!avatar && p.id === 'portrait-player');
               return (
@@ -223,18 +223,18 @@ export const ProfileModal: React.FC<{
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: 4,
-                    padding: '8px 5px 6px',
+                    gap: 2,
+                    padding: '5px 4px 4px',
                     borderRadius: 10,
                     border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.28)',
-                    background: active ? 'rgba(180,115,22,0.36)' : 'rgba(0,0,0,0.3)',
+                    background: active ? 'rgba(180,115,22,0.36)' : 'rgba(18, 6, 4, 0.54)',
                   }}
                 >
                   {active && (
                     <span
                       style={{
                         position: 'absolute',
-                        top: 4,
+                        top: 3,
                         right: 4,
                         background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
                         border: '1px solid #fde047',
@@ -249,9 +249,9 @@ export const ProfileModal: React.FC<{
                       使用中
                     </span>
                   )}
-                  <PlayerAvatar seed={p.id} name={p.title} size={52} />
-                  <span style={{ fontSize: 11, fontWeight: 800, color: '#fff6df' }}>{p.title}</span>
-                  <span style={{ fontSize: 9.5, color: '#d7c094' }}>{p.tag}</span>
+                  <PlayerAvatar seed={p.id} name={p.title} size={44} />
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fff6df' }}>{p.title}</span>
+                  <span style={{ fontSize: 9, color: '#d7c094' }}>{p.tag}</span>
                 </button>
               );
             })}
@@ -260,10 +260,10 @@ export const ProfileModal: React.FC<{
 
         {/* 8 Classical Guofeng Seal Presets */}
         <div>
-          <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+          <div style={{ fontSize: 11.5, color: '#e6b647', fontWeight: 700, marginBottom: 4 }}>
             古典国风印章头像
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 7 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
             {GUOFENG_AVATAR_PRESETS.map((p) => {
               const active = avatar === p.id;
               return (
@@ -277,15 +277,15 @@ export const ProfileModal: React.FC<{
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '5px 7px',
+                    gap: 5,
+                    padding: '4px 6px',
                     borderRadius: 9,
                     border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.25)',
-                    background: active ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.28)',
+                    background: active ? 'rgba(180,115,22,0.34)' : 'rgba(18, 6, 4, 0.54)',
                   }}
                 >
-                  <PlayerAvatar seed={p.id} name={p.label} size={28} />
-                  <span style={{ fontSize: 11, fontWeight: 700, color: '#fff6df' }}>{p.title}</span>
+                  <PlayerAvatar seed={p.id} name={p.label} size={24} />
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#fff6df' }}>{p.title}</span>
                 </button>
               );
             })}
@@ -293,12 +293,12 @@ export const ProfileModal: React.FC<{
         </div>
 
         {/* Table Theme & Card Back Quick Switcher */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <div>
-            <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+            <div style={{ fontSize: 11.5, color: '#e6b647', fontWeight: 700, marginBottom: 4 }}>
               牌桌国风皮肤
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {TABLE_THEMES.map((t) => {
                 const active = themePrefs.tableTheme === t.id;
                 const thumbSrc =
@@ -318,11 +318,11 @@ export const ProfileModal: React.FC<{
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 8,
-                      padding: '5px 8px',
+                      gap: 7,
+                      padding: '4px 7px',
                       borderRadius: 9,
                       border: active ? '1.5px solid #fde047' : '1px solid rgba(230,182,71,0.26)',
-                      background: active ? 'rgba(180,115,22,0.3)' : 'rgba(0,0,0,0.28)',
+                      background: active ? 'rgba(180,115,22,0.3)' : 'rgba(18, 6, 4, 0.54)',
                       textAlign: 'left',
                     }}
                   >
@@ -331,8 +331,8 @@ export const ProfileModal: React.FC<{
                       alt={t.name}
                       draggable={false}
                       style={{
-                        width: 44,
-                        height: 28,
+                        width: 40,
+                        height: 24,
                         borderRadius: 6,
                         objectFit: 'cover',
                         border: active ? '1.5px solid #fde047' : '1px solid rgba(245,203,92,0.72)',
@@ -341,8 +341,8 @@ export const ProfileModal: React.FC<{
                       }}
                     />
                     <div>
-                      <div style={{ fontSize: 11.5, fontWeight: 800, color: '#fff6df' }}>{t.name}</div>
-                      <div style={{ fontSize: 9.5, color: '#cbb78e' }}>{t.desc}</div>
+                      <div style={{ fontSize: 11, fontWeight: 800, color: '#fff6df' }}>{t.name}</div>
+                      <div style={{ fontSize: 9, color: '#cbb78e' }}>{t.desc}</div>
                     </div>
                   </button>
                 );
@@ -351,10 +351,10 @@ export const ProfileModal: React.FC<{
           </div>
 
           <div>
-            <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+            <div style={{ fontSize: 11.5, color: '#e6b647', fontWeight: 700, marginBottom: 4 }}>
               字牌牌背纹样
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {CARD_BACKS.map((b) => {
                 const active = themePrefs.cardBack === b.id;
                 const backThumb =

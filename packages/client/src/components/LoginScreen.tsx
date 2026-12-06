@@ -275,24 +275,43 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
 
-          {/* Embossed Imperial Gilded Calligraphy Brand Plaque with 5.5s Subtle Diagonal Sheen */}
-          <div
-            className="login-plaque-sheen"
-            style={{
-              position: 'relative',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 9,
-              padding: vp.isUltraShort ? '4px 16px 5px 12px' : '6px 20px 7px 14px',
-              borderRadius: 14,
-              background:
-                'linear-gradient(180deg, rgba(56, 20, 10, 0.78) 0%, rgba(22, 8, 4, 0.88) 100%)',
-              border: '1.5px solid rgba(245, 203, 92, 0.72)',
-              boxShadow:
-                '0 8px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 245, 200, 0.38), 0 0 26px rgba(245, 190, 68, 0.24)',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
+          {/* Embossed Imperial Gilded Calligraphy Brand Plaque + Song/Ming Imperial Finial Canopy */}
+          <div style={{ position: 'relative', display: 'inline-flex', marginTop: vp.isUltraShort ? 10 : 14 }}>
+            <img
+              src="./art/login_title_canopy.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              style={{
+                position: 'absolute',
+                top: vp.isUltraShort ? -19 : -23,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                height: vp.isUltraShort ? 28 : 34,
+                width: 'auto',
+                objectFit: 'contain',
+                pointerEvents: 'none',
+                zIndex: 4,
+                filter: 'drop-shadow(0 3px 6px rgba(0, 0, 0, 0.78))',
+              }}
+            />
+            <div
+              className="login-plaque-sheen"
+              style={{
+                position: 'relative',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 9,
+                padding: vp.isUltraShort ? '4px 16px 5px 12px' : '6px 20px 7px 14px',
+                borderRadius: 14,
+                background:
+                  'linear-gradient(180deg, rgba(56, 20, 10, 0.78) 0%, rgba(22, 8, 4, 0.88) 100%)',
+                border: '1.5px solid rgba(245, 203, 92, 0.72)',
+                boxShadow:
+                  '0 8px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 245, 200, 0.38), 0 0 26px rgba(245, 190, 68, 0.24)',
+                backdropFilter: 'blur(4px)',
+              }}
+            >
             <BronzeCornerClasps color="#fde68a" />
             {/* Hand-Carved Stone-Cut Zhuwen 「湘」 Seal with Cloud-Mist Feathered Halo */}
             <span
@@ -335,6 +354,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             >
               湘韵·攸县碰胡
             </h1>
+            </div>
           </div>
 
           {/* Test-Edition Full Assets Ribbon Pill */}

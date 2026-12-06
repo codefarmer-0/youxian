@@ -1199,7 +1199,9 @@ with open(out_path, "w", encoding="utf-8") as f:
     f.write("\n")
 PYEOF
 mv -f "$TMP_JSON" "$RELEASES_DIR/latest.json"
-chmod 644 "$FINAL_APK" "$RELEASES_DIR/latest.json"
+printf '%s  youxian-penghu.apk\n' "$SHA256_HASH" > "$RELEASES_DIR/.SHA256SUMS.txt.tmp.$$"
+mv -f "$RELEASES_DIR/.SHA256SUMS.txt.tmp.$$" "$RELEASES_DIR/SHA256SUMS.txt"
+chmod 644 "$FINAL_APK" "$RELEASES_DIR/latest.json" "$RELEASES_DIR/SHA256SUMS.txt"
 
 # 11. 同步发布到 Apache 静态分发目录 (/var/www/youxian-penghu-apk/)
 WEB_PUBLISH_DIR="${WEB_PUBLISH_DIR:-/var/www/youxian-penghu-apk}"
@@ -1208,11 +1210,14 @@ if [[ -n "$WEB_PUBLISH_DIR" ]]; then
     chmod 755 "$WEB_PUBLISH_DIR" 2>/dev/null || true
     TMP_WEB_APK="$WEB_PUBLISH_DIR/.youxian-penghu.apk.tmp.$$"
     TMP_WEB_JSON="$WEB_PUBLISH_DIR/.latest.json.tmp.$$"
+    TMP_WEB_SUMS="$WEB_PUBLISH_DIR/.SHA256SUMS.txt.tmp.$$"
     cp "$FINAL_APK" "$TMP_WEB_APK"
     cp "$RELEASES_DIR/latest.json" "$TMP_WEB_JSON"
-    chmod 644 "$TMP_WEB_APK" "$TMP_WEB_JSON"
+    cp "$RELEASES_DIR/SHA256SUMS.txt" "$TMP_WEB_SUMS"
+    chmod 644 "$TMP_WEB_APK" "$TMP_WEB_JSON" "$TMP_WEB_SUMS"
     mv -f "$TMP_WEB_APK" "$WEB_PUBLISH_DIR/youxian-penghu.apk"
     mv -f "$TMP_WEB_JSON" "$WEB_PUBLISH_DIR/latest.json"
+    mv -f "$TMP_WEB_SUMS" "$WEB_PUBLISH_DIR/SHA256SUMS.txt"
     log "已同步至 Web 静态发布目录: $WEB_PUBLISH_DIR (644, www-data 可读)"
     GEN_PAGE_JS="$ROOT_DIR/packages/server/dist/generateDownloadPage.js"
     if [[ -f "$GEN_PAGE_JS" ]]; then

@@ -10,6 +10,7 @@ import { PlayerAvatar } from './Avatars';
 import { formatAssetAmount, GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
 import { SparkBoltIcon } from './GuofengIcons';
 import { soundEngine } from '../utils/audio';
+import { useViewport } from '../utils/fullscreen';
 
 function resolveShopItemArt(item: ShopItemVM): string {
   if (item.category === 'bundle') return './art/shop_imperial_bundle.webp';
@@ -109,6 +110,8 @@ export const ShopModal: React.FC<{
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [maxBusy, setMaxBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const vp = useViewport();
+  const isUltraShort = vp.height <= 400;
 
   const filtered = cat === 'all' ? items : items.filter((i) => i.category === cat);
 
@@ -150,17 +153,17 @@ export const ShopModal: React.FC<{
       onClose={onClose}
       width={640}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {/* Test Edition Max-Assets Banner (tightened 6px vertical height) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isUltraShort ? 6 : 10 }}>
+        {/* Test Edition Max-Assets Banner (single-line compact on <=400px height so Row 1 CTAs never clip!) */}
         {onMaxTestAssets && (
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 10,
-              padding: '6px 12px',
+              flexWrap: isUltraShort ? 'nowrap' : 'wrap',
+              gap: isUltraShort ? 8 : 10,
+              padding: isUltraShort ? '5px 10px' : '6px 12px',
               borderRadius: 12,
               background:
                 'linear-gradient(95deg, rgba(168,28,28,0.85) 0%, rgba(180,104,16,0.85) 100%)',
@@ -168,16 +171,18 @@ export const ShopModal: React.FC<{
               boxShadow: '0 6px 18px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,248,210,0.34)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <GoldCoinSVG size={22} />
-              <YuanbaoSVG size={23} />
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 900, color: '#fffbeb' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+              <GoldCoinSVG size={isUltraShort ? 18 : 22} />
+              <YuanbaoSVG size={isUltraShort ? 19 : 23} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: isUltraShort ? 12 : 13, fontWeight: 900, color: '#fffbeb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   测试尊享特权 · 资产免费拉满
                 </div>
-                <div style={{ fontSize: 11, color: '#fef08a' }}>
-                  一键补满至 9.99亿 金币 + 999.9万 元宝，畅玩全部高级场与茶楼
-                </div>
+                {!isUltraShort && (
+                  <div style={{ fontSize: 11, color: '#fef08a' }}>
+                    一键补满至 9.99亿 金币 + 999.9万 元宝，畅玩全部高级场与茶楼
+                  </div>
+                )}
               </div>
             </div>
             <button
@@ -186,12 +191,14 @@ export const ShopModal: React.FC<{
               onClick={handleMaxAssets}
               className="btn-gold animate-pulse-gold"
               style={{
-                padding: '7px 16px',
-                fontSize: 12.5,
-                minHeight: 36,
+                padding: isUltraShort ? '4px 12px' : '7px 16px',
+                fontSize: isUltraShort ? 11.5 : 12.5,
+                minHeight: isUltraShort ? 30 : 36,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
               }}
             >
               <SparkBoltIcon size={13} />
@@ -200,7 +207,7 @@ export const ShopModal: React.FC<{
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: isUltraShort ? 6 : 8, flexWrap: 'wrap' }}>
           {(
             [
               ['all', '全部商品'],
@@ -217,7 +224,7 @@ export const ShopModal: React.FC<{
                 setCat(k);
               }}
               className={cat === k ? 'btn-gold' : 'btn-wood'}
-              style={{ padding: '6px 14px', fontSize: 12, minHeight: 34 }}
+              style={{ padding: isUltraShort ? '4px 11px' : '6px 14px', fontSize: isUltraShort ? 11.5 : 12, minHeight: isUltraShort ? 28 : 34 }}
             >
               {label}
             </button>
@@ -239,7 +246,7 @@ export const ShopModal: React.FC<{
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10, paddingTop: 4 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: isUltraShort ? 8 : 10, paddingTop: isUltraShort ? 0 : 4 }}>
           {filtered.map((item) => {
             const displayName = normalizeShopName(item.name);
             const displayDesc = normalizeShopDesc(item.description);
@@ -254,13 +261,13 @@ export const ShopModal: React.FC<{
                   border: '1.5px solid rgba(236, 190, 82, 0.5)',
                   boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
                   borderRadius: 13,
-                  padding: '12px 11px 10px',
+                  padding: isUltraShort ? '8px 8px 7px' : '12px 11px 10px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   textAlign: 'center',
-                  gap: 7,
+                  gap: isUltraShort ? 4 : 7,
                 }}
               >
                 {item.tag && (
@@ -284,16 +291,16 @@ export const ShopModal: React.FC<{
                   </span>
                 )}
 
-                {/* Hand-Painted AAA Treasure Showcase Pedestal */}
+                {/* Hand-Painted AAA Treasure Showcase Pedestal (softened border + warm-gold center glow) */}
                 <div
                   style={{
-                    width: 84,
-                    height: 84,
+                    width: isUltraShort ? 56 : 84,
+                    height: isUltraShort ? 56 : 84,
                     borderRadius: 14,
                     overflow: 'hidden',
-                    background: 'radial-gradient(circle, rgba(253,224,71,0.18) 0%, rgba(16,7,4,0.92) 76%)',
-                    border: '1.5px solid rgba(245, 203, 92, 0.52)',
-                    boxShadow: '0 6px 16px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,244,196,0.34)',
+                    background: 'radial-gradient(circle, rgba(253, 224, 71, 0.14) 0%, rgba(16, 7, 4, 0.72) 72%)',
+                    border: '1px solid rgba(245, 203, 92, 0.18)',
+                    boxShadow: '0 6px 16px rgba(0,0,0,0.55), inset 0 0 12px rgba(253,224,71,0.1)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -392,6 +399,7 @@ export const SignInModal: React.FC<{
             d.day === 7 ? (
               <div
                 key={d.day}
+                className={d.isToday && !d.claimed ? 'claimable-sheen-card' : undefined}
                 style={{
                   gridColumn: '1 / -1',
                   borderRadius: 12,
@@ -400,6 +408,7 @@ export const SignInModal: React.FC<{
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
+                  opacity: d.claimed ? 0.78 : 1,
                   border: d.isToday
                     ? '1.5px solid #fde047'
                     : d.claimed
@@ -488,8 +497,10 @@ export const SignInModal: React.FC<{
                 style={{
                   position: 'relative',
                   borderRadius: 10,
-                  padding: '7px 4px 6px',
+                  padding: '9px 4px 6px',
                   textAlign: 'center',
+                  opacity: d.claimed ? 0.74 : 1,
+                  filter: d.claimed ? 'saturate(0.84)' : undefined,
                   border: d.isToday
                     ? '1.5px solid #fde047'
                     : d.claimed
@@ -499,30 +510,44 @@ export const SignInModal: React.FC<{
                     ? 'linear-gradient(180deg, rgba(180, 115, 22, 0.42), rgba(76, 36, 10, 0.56))'
                     : d.claimed
                       ? 'rgba(21, 128, 61, 0.24)'
-                      : 'rgba(0,0,0,0.32)',
-                  overflow: 'hidden',
+                      : 'rgba(18, 6, 4, 0.54)',
+                  overflow: 'visible',
                 }}
               >
                 {d.isToday && !d.claimed && (
                   <span
+                    className="claimable-sheen-card"
+                    aria-hidden="true"
                     style={{
                       position: 'absolute',
-                      top: 2,
-                      right: 2,
+                      inset: 0,
+                      borderRadius: 9,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+                {d.isToday && !d.claimed && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -7,
+                      right: 6,
+                      zIndex: 3,
                       background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
                       border: '1px solid #fde047',
                       color: '#fffbeb',
-                      fontSize: 8,
+                      fontSize: 9,
                       fontWeight: 900,
-                      padding: '0 4px',
+                      padding: '0 5px',
                       borderRadius: 999,
-                      lineHeight: '12px',
+                      lineHeight: '14px',
+                      boxShadow: '0 2px 5px rgba(0,0,0,0.65)',
                     }}
                   >
                     今日
                   </span>
                 )}
-                <div style={{ fontSize: 10.5, color: '#e6d3ad', fontWeight: 700 }}>第 {d.day} 天</div>
+                <div style={{ fontSize: 10.5, color: '#e6d3ad', fontWeight: 700, marginTop: 4 }}>第 {d.day} 天</div>
                 <img
                   src={
                     d.rewardRoomCards
@@ -654,7 +679,11 @@ export const ReliefModal: React.FC<{
               }
             }}
             className="btn-gold"
-            style={{ padding: '7px 22px', fontSize: 13 }}
+            style={{
+              padding: '7px 22px',
+              fontSize: 13,
+              filter: !eligible ? 'saturate(0.55)' : undefined,
+            }}
           >
             {busy
               ? '发放中...'
@@ -681,7 +710,17 @@ export const ReliefModal: React.FC<{
             boxShadow: '0 8px 22px rgba(0,0,0,0.65), 0 0 18px rgba(253, 224, 71, 0.22)',
           }}
         />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, width: '100%' }}>
+        <div
+          className={eligible ? 'claimable-sheen-card' : undefined}
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 8,
+            width: '100%',
+            borderRadius: 10,
+            opacity: eligible ? 1 : 0.82,
+          }}
+        >
           {[
             ['触发门槛', `< ${threshold.toLocaleString()}`, '#fde047'],
             ['单次补助', `+${grantCoins.toLocaleString()}`, '#6ee7b7'],
@@ -846,12 +885,40 @@ export const TeahouseModal: React.FC<{
           {activeClub ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {activeClub.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#d7c094', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    茶楼号：{activeClub.code} · 馆主：{activeClub.ownerName} · {activeClub.announcement}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                  <img
+                    src="./art/ui_teahouse_jade_plaque.webp"
+                    alt="茶楼玉牌"
+                    draggable={false}
+                    style={{
+                      height: 40,
+                      width: 'auto',
+                      objectFit: 'contain',
+                      flexShrink: 0,
+                      filter: 'drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65))',
+                    }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {activeClub.name}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: '#cbb78e', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      茶楼号：{activeClub.code} · 馆主：{activeClub.ownerName}
+                    </div>
+                    {activeClub.announcement && (
+                      <div
+                        title={activeClub.announcement}
+                        style={{
+                          fontSize: 10.5,
+                          color: '#f3dfba',
+                          lineHeight: 1.35,
+                          marginTop: 1,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        公告：{activeClub.announcement}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <button
@@ -912,14 +979,20 @@ export const TeahouseModal: React.FC<{
                     </button>
                   </div>
                 ) : (
-                  activeClub.tables.map((tb) => (
+                  activeClub.tables.map((tb) => {
+                    const isPlaying = tb.status === 'playing';
+                    return (
                     <div
                       key={tb.roomCode}
                       style={{
                         borderRadius: 10,
                         padding: 10,
-                        background: 'rgba(12, 68, 45, 0.45)',
-                        border: '1px solid rgba(52, 211, 153, 0.4)',
+                        background: isPlaying ? 'rgba(12, 48, 32, 0.36)' : 'rgba(12, 68, 45, 0.5)',
+                        border: isPlaying
+                          ? '1px solid rgba(52, 211, 153, 0.24)'
+                          : '1px solid rgba(52, 211, 153, 0.48)',
+                        boxShadow: isPlaying ? undefined : '0 0 12px rgba(52, 211, 153, 0.14)',
+                        opacity: isPlaying ? 0.78 : 1,
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 6,
@@ -927,7 +1000,7 @@ export const TeahouseModal: React.FC<{
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                          {tb.status !== 'playing' && (
+                          {!isPlaying && (
                             <span
                               className="pulse-beacon-dot"
                               style={{
@@ -947,7 +1020,7 @@ export const TeahouseModal: React.FC<{
                         </span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10.5, color: '#d1fae5' }}>
-                        <span>{tb.rounds}局 · {tb.status === 'playing' ? '激战中' : '等待入座'}</span>
+                        <span>{tb.rounds}局 · {isPlaying ? '激战中' : '等待入座'}</span>
                         <span
                           style={{
                             fontSize: 9,
@@ -963,15 +1036,16 @@ export const TeahouseModal: React.FC<{
                       </div>
                       <button
                         type="button"
-                        disabled={tb.status === 'playing'}
+                        disabled={isPlaying}
                         onClick={() => onJoinTable(tb.roomCode)}
                         className="btn-jade"
-                        style={{ padding: '4px 0', fontSize: 11 }}
+                        style={{ padding: '5px 0', minHeight: 28, fontSize: 11.5 }}
                       >
-                        {tb.status === 'playing' ? '对局中' : '立即入座'}
+                        {isPlaying ? '对局中' : '立即入座'}
                       </button>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -985,15 +1059,74 @@ export const TeahouseModal: React.FC<{
 };
 
 /* ===== 排行榜弹窗 (Leaderboard) ===== */
+const LEADERBOARD_ALT_PORTRAITS = [
+  'portrait-lady',
+  'portrait-scholar',
+  'portrait-laotang',
+  'portrait-ajiao',
+  'portrait-qinzai',
+] as const;
+
+function hashLeaderboardKey(input: string): number {
+  let h = 0;
+  for (let i = 0; i < input.length; i++) {
+    h = (h * 31 + input.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
 export const LeaderboardModal: React.FC<{
   entries: LeaderboardEntryVM[];
   currentUserId?: string;
   currentNickname?: string;
   onClose: () => void;
 }> = ({ entries, currentUserId, currentNickname, onClose }) => {
+  const vp = useViewport();
+  const isPortrait = vp.isNarrowPortrait;
   const myEntry = entries.find(
     (e) => (currentUserId && e.userId === currentUserId) || (currentNickname && e.nickname === currentNickname),
   );
+
+  // Deduplicate default 'portrait-player' avatars across leaderboard rows so top 3+ never share faces,
+  // while keeping the logged-in user's own row 100% faithful to their chosen avatar.
+  const resolvedSeeds = React.useMemo(() => {
+    const used = new Set<string>();
+    const map = new Map<string, string>();
+    // Reserve current logged-in player's exact avatar first
+    for (const e of entries) {
+      const isMe =
+        (currentUserId && e.userId === currentUserId) ||
+        (!currentUserId && currentNickname && e.nickname === currentNickname);
+      if (isMe) {
+        const selfSeed = e.avatar || e.userId;
+        map.set(e.userId, selfSeed);
+        used.add(selfSeed);
+      }
+    }
+    // Assign remaining rows cleanly without face collisions
+    for (const e of entries) {
+      if (map.has(e.userId)) continue;
+      const raw = (e.avatar || '').trim();
+      const isDefaultOrEmpty = !raw || raw === 'portrait-player';
+      if (!isDefaultOrEmpty && !used.has(raw)) {
+        map.set(e.userId, raw);
+        used.add(raw);
+        continue;
+      }
+      const startIdx = hashLeaderboardKey(`${e.userId}|${e.nickname}`) % LEADERBOARD_ALT_PORTRAITS.length;
+      let chosen: string = LEADERBOARD_ALT_PORTRAITS[startIdx];
+      for (let step = 0; step < LEADERBOARD_ALT_PORTRAITS.length; step++) {
+        const cand = LEADERBOARD_ALT_PORTRAITS[(startIdx + step) % LEADERBOARD_ALT_PORTRAITS.length];
+        if (!used.has(cand)) {
+          chosen = cand;
+          break;
+        }
+      }
+      map.set(e.userId, chosen);
+      used.add(chosen);
+    }
+    return map;
+  }, [entries, currentUserId, currentNickname]);
   return (
     <ModalShell
       title="攸县牌神排行榜"
@@ -1066,7 +1199,7 @@ export const LeaderboardModal: React.FC<{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '7px 12px',
+                padding: e.rank === 1 ? '10px 12px' : '7px 12px',
                 borderRadius: 10,
                 background: rowBg,
                 border: rowBorder,
@@ -1077,7 +1210,7 @@ export const LeaderboardModal: React.FC<{
                     : 'inset 0 1px 0 rgba(255, 240, 196, 0.12)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: e.rank === 1 ? 13 : 10, minWidth: 0 }}>
                 <span style={{ width: 34, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', flexShrink: 0 }}>
                   {isTop3 && trophySrc ? (
                     <img
@@ -1097,10 +1230,11 @@ export const LeaderboardModal: React.FC<{
                   )}
                 </span>
                 <PlayerAvatar
-                  seed={e.avatar || e.userId}
+                  seed={resolvedSeeds.get(e.userId) || e.avatar || e.userId}
                   name={e.nickname}
                   size={34}
                   isGrandWinner={e.rank === 1}
+                  frameTier={e.rank === 1 ? 'sovereign' : 'standard'}
                 />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#fff8ea' }}>
@@ -1123,7 +1257,7 @@ export const LeaderboardModal: React.FC<{
                         {rankTag}
                       </span>
                     )}
-                    {e.title && (
+                    {!isPortrait && e.title && (
                       <span
                         style={{
                           fontSize: 10,
@@ -1138,7 +1272,24 @@ export const LeaderboardModal: React.FC<{
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: 11, color: '#cbb78e' }}>累计胜局：{e.wins} 场</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#cbb78e', flexWrap: 'wrap' }}>
+                    <span>累计胜局：{e.wins} 场</span>
+                    {isPortrait && e.title && (
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          background: '#991b1b',
+                          color: '#fde68a',
+                          padding: '0 4.5px',
+                          borderRadius: 4,
+                          lineHeight: '14px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {e.title}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <div

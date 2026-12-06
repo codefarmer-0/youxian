@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  candleFlicker,
   createAmberTeaTexture,
   createAntiqueBronzeTextures,
   createBoshanCenserGeometry,
@@ -118,6 +119,34 @@ function createTeahouseFloorTexture(): THREE.CanvasTexture {
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, size, size);
 
+  // Baked 0-DC Contact AO footprints for 2 corner stands (+-9.65, -3.85) & 4 card-table legs (+-7.15, +-4.55)
+  // Floor plane is 34x26 centered at (0, -0.6) -> cx = (wx/34 + 0.5)*512, cy = ((wz + 0.6)/26 + 0.5)*512
+  const bakeFloorAO = (wx: number, wz: number, rWorld: number, alpha: number) => {
+    const cx = (wx / 34 + 0.5) * size;
+    const cy = ((wz + 0.6) / 26 + 0.5) * size;
+    const rx = rWorld * (size / 34);
+    const ry = rWorld * (size / 26);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx);
+    g.addColorStop(0, `rgba(4, 1, 0, ${alpha})`);
+    g.addColorStop(0.58, `rgba(4, 1, 0, ${alpha * 0.4})`);
+    g.addColorStop(1, 'rgba(4, 1, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  bakeFloorAO(-9.65, -3.85, 1.42, 0.52);
+  bakeFloorAO(9.65, -3.85, 1.42, 0.52);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bakeFloorAO(sx * 7.15, sz * 4.55, 0.72, 0.58);
+    }
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -156,6 +185,105 @@ function createCarvedWoodTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 512x256 Side-by-Side Corner Tea Tray Atlas with baked dual-layer Contact AO for every vessel:
+ * - Left half (u in [0, 0.5]): Left-rear stand tray (-9.65, -3.85) with General Tea Caddy + Boshan Censer AO
+ * - Right half (u in [0.5, 1.0]): Right-rear stand tray (+9.65, -3.85) with Longquan Teapot + 2 Teacups AO
+ */
+function createCornerTeaTraysTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const halfW = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = mulberry32(61423);
+
+  const drawTrayBase = (offsetX: number) => {
+    const grad = ctx.createLinearGradient(offsetX, 0, offsetX + halfW, h);
+    grad.addColorStop(0, '#3f1b0d');
+    grad.addColorStop(0.5, '#2f1208');
+    grad.addColorStop(1, '#220c05');
+    ctx.fillStyle = grad;
+    ctx.fillRect(offsetX, 0, halfW, h);
+
+    // Fine rosewood grain along tray surface
+    ctx.strokeStyle = 'rgba(108, 54, 24, 0.24)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 20; i++) {
+      const y = rand() * h;
+      ctx.beginPath();
+      ctx.moveTo(offsetX, y);
+      ctx.quadraticCurveTo(offsetX + halfW * 0.5, y + (rand() - 0.5) * 6, offsetX + halfW, y);
+      ctx.stroke();
+    }
+
+    // Subtle inlaid antique-gold double border trim on the tea tray
+    ctx.strokeStyle = 'rgba(208, 162, 78, 0.38)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(offsetX + 8, 8, halfW - 16, h - 16);
+    ctx.strokeStyle = 'rgba(182, 134, 62, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(offsetX + 15, 15, halfW - 30, h - 30);
+  };
+
+  drawTrayBase(0);
+  drawTrayBase(halfW);
+
+  const trayW = 1.48;
+  const trayD = 1.28;
+  const bakeTrayAO = (offsetX: number, dx: number, dz: number, worldRadius: number) => {
+    const cx = offsetX + (dx / trayW + 0.5) * halfW;
+    const cy = (dz / trayD + 0.5) * h;
+    const rxOuter = worldRadius * 1.65 * (halfW / trayW);
+    const ryOuter = worldRadius * 1.65 * (h / trayD);
+    const rxCore = worldRadius * 0.96 * (halfW / trayW);
+    const ryCore = worldRadius * 0.96 * (h / trayD);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ryOuter / rxOuter);
+    const gOut = ctx.createRadialGradient(0, 0, rxOuter * 0.14, 0, 0, rxOuter);
+    gOut.addColorStop(0.0, 'rgba(6, 2, 1, 0.28)');
+    gOut.addColorStop(0.62, 'rgba(6, 2, 1, 0.10)');
+    gOut.addColorStop(1.0, 'rgba(6, 2, 1, 0)');
+    ctx.fillStyle = gOut;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxOuter, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ryCore / rxCore);
+    const gCore = ctx.createRadialGradient(0, 0, rxCore * 0.10, 0, 0, rxCore);
+    gCore.addColorStop(0.0, 'rgba(5, 1, 0, 0.64)');
+    gCore.addColorStop(0.56, 'rgba(6, 2, 1, 0.28)');
+    gCore.addColorStop(1.0, 'rgba(6, 2, 1, 0)');
+    ctx.fillStyle = gCore;
+    ctx.beginPath();
+    ctx.arc(0, 0, rxCore, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Left tray (-9.65, -3.85): Covered General Tea Caddy (-9.86, -4.04) & Tripod Boshan Censer (-9.32, -3.60)
+  bakeTrayAO(0, -9.86 - -9.65, -4.04 - -3.85, 0.24);
+  bakeTrayAO(0, -9.32 - -9.65, -3.60 - -3.85, 0.23);
+
+  // Right tray (+9.65, -3.85): Longquan Teapot (9.40, -4.02) & Two Teacups (9.94, -3.50) / (9.26, -3.44)
+  bakeTrayAO(halfW, 9.40 - 9.65, -4.02 - -3.85, 0.28);
+  bakeTrayAO(halfW, 9.94 - 9.65, -3.50 - -3.85, 0.145);
+  bakeTrayAO(halfW, 9.26 - 9.65, -3.44 - -3.85, 0.138);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -273,7 +401,7 @@ interface DustMote {
   warmTint: number;
 }
 
-const STEAM_COUNT = 20;
+const STEAM_COUNT = 26;
 const DUST_COUNT = 28;
 const FLOOR_Y = -1.15;
 
@@ -313,10 +441,12 @@ export function createTeahouseEnvironment(
   const ownedInstanced: THREE.InstancedMesh[] = [];
 
   const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
 
   // ===== 1. High-Craft Shared & Procedural Textures =====
   const floorTex = createTeahouseFloorTexture();
   const woodTex = createCarvedWoodTexture();
+  const traysTex = createCornerTeaTraysTexture();
   const paperTex = createXuanPaperTexture();
   const celadonBundle = createCeladonGlazeTextures();
   const bronzeBundle = createAntiqueBronzeTextures();
@@ -339,6 +469,7 @@ export function createTeahouseEnvironment(
   ownedTextures.push(
     floorTex,
     woodTex,
+    traysTex,
     paperTex,
     lanternTex.map,
     lanternTex.emissiveMap,
@@ -506,13 +637,18 @@ export function createTeahouseEnvironment(
   ownedInstanced.push(woodInstanced);
   group.add(woodInstanced);
 
-  // ===== 4. Warm Backlit Xuan-Paper Window & Dwarf-Screen Panels ===== [1 DrawCall]
+  // ===== 4. Warm Backlit Xuan-Paper Window & Dwarf-Screen Panels (Organic Breathing Glow) ===== [1 DrawCall]
   const paperPlane = new THREE.PlaneGeometry(1, 1);
-  const paperMat = new THREE.MeshBasicMaterial({
+  const paperMat = new THREE.MeshStandardMaterial({
     map: paperTex,
     color: new THREE.Color(0xd2a472),
+    emissive: new THREE.Color(0xffb45c),
+    emissiveMap: paperTex,
+    emissiveIntensity: 0.44,
+    roughness: 0.92,
+    metalness: 0.0,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.90,
     side: THREE.DoubleSide,
   });
   ownedGeometries.push(paperPlane);
@@ -653,7 +789,7 @@ export function createTeahouseEnvironment(
   ownedInstanced.push(lanternHaloInstanced);
   group.add(lanternHaloInstanced);
 
-  // ===== 8. Merged Song Longquan Ice-Crackle Celadon Hero Vessels (Teapot + Covered General Tea Caddy!) ===== [1 DrawCall]
+  // ===== 8. Merged Song Longquan Ice-Crackle Celadon Vessels (Teapot + Covered General Caddy + 2 Gold-Rimmed Cups = 1 DrawCall!) =====
   const celadonMat = new THREE.MeshPhysicalMaterial({
     map: celadonBundle.map,
     bumpMap: celadonBundle.bumpMap,
@@ -667,10 +803,12 @@ export function createTeahouseEnvironment(
   });
   ownedMaterials.push(celadonMat);
 
-  // Position Teapot on right-rear stand & Dedicated Covered General Tea Caddy on left-rear stand,
-  // merged cleanly into ONE single static BufferGeometry (1 DrawCall!)
+  const cup1Pos = new THREE.Vector3(9.94, standTopY + 0.05, -3.50);
+  const cup2Pos = new THREE.Vector3(9.26, standTopY + 0.05, -3.44);
+
+  const teapotRotY = -2.35;
   const teapotPart = createLongquanTeapotGeometry();
-  teapotPart.rotateY(-0.45);
+  teapotPart.rotateY(teapotRotY);
   teapotPart.scale(1.04, 1.04, 1.04);
   teapotPart.translate(9.40, standTopY + 0.05, -4.02);
 
@@ -678,37 +816,48 @@ export function createTeahouseEnvironment(
   caddyPart.scale(0.96, 0.96, 0.96);
   caddyPart.translate(-9.86, standTopY + 0.05, -4.04);
 
-  const celadonHeroGeom = mergeStaticGeometries([teapotPart, caddyPart]);
+  const cup1Part = createCeladonCupGeometry();
+  cup1Part.rotateY(0.4);
+  cup1Part.scale(1.02, 1.02, 1.02);
+  cup1Part.translate(cup1Pos.x, cup1Pos.y, cup1Pos.z);
+
+  const cup2Part = createCeladonCupGeometry();
+  cup2Part.rotateY(1.9);
+  cup2Part.scale(0.96, 0.96, 0.96);
+  cup2Part.translate(cup2Pos.x, cup2Pos.y, cup2Pos.z);
+
+  const celadonHeroGeom = mergeStaticGeometries([teapotPart, caddyPart, cup1Part, cup2Part]);
   ownedGeometries.push(celadonHeroGeom);
   const celadonHeroMesh = new THREE.Mesh(celadonHeroGeom, celadonMat);
   celadonHeroMesh.castShadow = false;
   celadonHeroMesh.receiveShadow = true;
   group.add(celadonHeroMesh);
 
-  // ===== 9. Two Sculpted Gold-Rimmed Song Celadon Teacups (Right Stand) ===== [1 DrawCall]
-  const cupGeom = createCeladonCupGeometry();
-  ownedGeometries.push(cupGeom);
-  const cupsInstanced = new THREE.InstancedMesh(cupGeom, celadonMat, 2);
-  cupsInstanced.receiveShadow = true;
+  // ===== 9. Baked Contact-AO Carved Tea Tray Surfaces (Left & Right Stands Merged = 1 DrawCall, Net +0 DC!) =====
+  const leftTrayTop = new THREE.PlaneGeometry(1.46, 1.26);
+  leftTrayTop.rotateX(-Math.PI / 2);
+  const lUv = leftTrayTop.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < lUv.count; i++) lUv.setX(i, lUv.getX(i) * 0.5);
+  leftTrayTop.translate(-9.65, standTopY + 0.052, standZ);
 
-  const cup1Pos = new THREE.Vector3(9.94, standTopY + 0.05, -3.50);
-  const cup2Pos = new THREE.Vector3(9.26, standTopY + 0.05, -3.44);
+  const rightTrayTop = new THREE.PlaneGeometry(1.46, 1.26);
+  rightTrayTop.rotateX(-Math.PI / 2);
+  const rUv = rightTrayTop.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < rUv.count; i++) rUv.setX(i, 0.5 + rUv.getX(i) * 0.5);
+  rightTrayTop.translate(9.65, standTopY + 0.052, standZ);
 
-  dummy.position.copy(cup1Pos);
-  dummy.rotation.set(0, 0.4, 0);
-  dummy.scale.set(1.02, 1.02, 1.02);
-  dummy.updateMatrix();
-  cupsInstanced.setMatrixAt(0, dummy.matrix);
-
-  dummy.position.copy(cup2Pos);
-  dummy.rotation.set(0, 1.9, 0);
-  dummy.scale.set(0.96, 0.96, 0.96);
-  dummy.updateMatrix();
-  cupsInstanced.setMatrixAt(1, dummy.matrix);
-
-  cupsInstanced.instanceMatrix.needsUpdate = true;
-  ownedInstanced.push(cupsInstanced);
-  group.add(cupsInstanced);
+  const traysAoGeom = mergeStaticGeometries([leftTrayTop, rightTrayTop]);
+  const traysAoMat = new THREE.MeshStandardMaterial({
+    map: traysTex,
+    roughness: 0.56,
+    metalness: 0.06,
+    envMapIntensity: 0.36,
+  });
+  ownedGeometries.push(traysAoGeom);
+  ownedMaterials.push(traysAoMat);
+  const traysAoMesh = new THREE.Mesh(traysAoGeom, traysAoMat);
+  traysAoMesh.receiveShadow = true;
+  group.add(traysAoMesh);
 
   // ===== 10. Radial-Gradient Amber Tea Soup Disks Inside the Two Teacups ===== [1 DrawCall]
   const teaDiskGeom = new THREE.CircleGeometry(0.132, 16);
@@ -758,21 +907,35 @@ export function createTeahouseEnvironment(
   const steamLives = new Float32Array(STEAM_COUNT);
   const steamPhases = new Float32Array(STEAM_COUNT);
   const steamBaseSizes = new Float32Array(STEAM_COUNT);
+  const steamKinds = new Float32Array(STEAM_COUNT);
 
-  const spoutTipX = 9.40 + Math.cos(-0.45) * 0.59;
-  const spoutTipZ = -4.02 - Math.sin(-0.45) * 0.59;
+  const spoutRadius = 0.585 * 1.04;
+  const spoutTipX = 9.40 + Math.cos(teapotRotY) * spoutRadius;
+  const spoutTipZ = -4.02 - Math.sin(teapotRotY) * spoutRadius;
   const steamOrigins: { x: number; y: number; z: number; incense: boolean }[] = [
-    { x: spoutTipX, y: standTopY + 0.52, z: spoutTipZ, incense: false },
+    { x: spoutTipX, y: standTopY + 0.54, z: spoutTipZ, incense: false },
     { x: cup1Pos.x, y: cup1Pos.y + 0.18, z: cup1Pos.z, incense: false },
     { x: cup2Pos.x, y: cup2Pos.y + 0.18, z: cup2Pos.z, incense: false },
     { x: censerX, y: censerY + 0.44, z: censerZ, incense: true },
   ];
 
+  // Interleaved across 26 particles so medium drawRange (18) still feeds both tea vessels and Boshan censer
   for (let i = 0; i < STEAM_COUNT; i++) {
-    const src = i < 7 ? steamOrigins[0] : i < 11 ? steamOrigins[1] : i < 14 ? steamOrigins[2] : steamOrigins[3];
+    const src =
+      i < 6
+        ? steamOrigins[0]
+        : i < 12
+          ? steamOrigins[3]
+          : i < 15
+            ? steamOrigins[1]
+            : i < 18
+              ? steamOrigins[2]
+              : i < 22
+                ? steamOrigins[0]
+                : steamOrigins[3];
     const life = 2.8 + steamRand() * 1.4;
     const phase = steamRand() * Math.PI * 2;
-    const baseSize = src.incense ? 0.48 + steamRand() * 0.18 : 0.42 + steamRand() * 0.16;
+    const baseSize = src.incense ? 0.48 + steamRand() * 0.18 : 0.44 + steamRand() * 0.16;
     steamParticles.push({
       originX: src.x + (steamRand() - 0.5) * 0.04,
       originY: src.y,
@@ -781,12 +944,13 @@ export function createTeahouseEnvironment(
       life,
       speedY: src.incense ? 0.36 + steamRand() * 0.14 : 0.25 + steamRand() * 0.12,
       driftPhase: phase,
-      driftAmp: src.incense ? 0.14 + steamRand() * 0.08 : 0.10 + steamRand() * 0.06,
+      driftAmp: src.incense ? 0.15 + steamRand() * 0.08 : 0.12 + steamRand() * 0.06,
       baseSize,
       isIncense: src.incense,
     });
     steamPhases[i] = phase;
     steamBaseSizes[i] = baseSize;
+    steamKinds[i] = src.incense ? 1.0 : 0.0;
   }
 
   const steamGeom = new THREE.BufferGeometry();
@@ -798,11 +962,14 @@ export function createTeahouseEnvironment(
   steamGeom.setAttribute('aLife', steamLifeAttr);
   steamGeom.setAttribute('aPhase', new THREE.BufferAttribute(steamPhases, 1));
   steamGeom.setAttribute('aBaseSize', new THREE.BufferAttribute(steamBaseSizes, 1));
+  steamGeom.setAttribute('aKind', new THREE.BufferAttribute(steamKinds, 1));
   ownedGeometries.push(steamGeom);
 
   const steamMat = createWispySmokeShaderMaterial(smokeTex, {
     color: 0xfff5e2,
-    opacity: 0.40,
+    opacity: 0.64,
+    incenseOpacity: 0.58,
+    swayAmp: 0.135,
     pixelRatio: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1,
   });
   ownedMaterials.push(steamMat);
@@ -902,7 +1069,10 @@ export function createTeahouseEnvironment(
       dummy.updateMatrix();
       lanternTasselInstanced.setMatrixAt(i, dummy.matrix);
 
-      const pulse = reducedMotion ? 1.0 : 0.96 + 0.06 * Math.sin(elapsed * 2.1 + l.phase);
+      // Staggered dual-harmonic +-4.2% organic candle flicker (phaseL=0, phaseR=2.1, +0 DC)
+      const flick = reducedMotion ? 0 : candleFlicker(elapsed, i === 0 ? 0.0 : 2.1);
+      const gain = 1.0 + 0.042 * flick;
+      const pulse = reducedMotion ? 1.0 : 0.98 + 0.036 * flick;
 
       // Instance 0..1: Overhead lantern warm amber halos
       dummy.position.set(bodyX, bodyY, bodyZ + 0.16);
@@ -910,6 +1080,12 @@ export function createTeahouseEnvironment(
       dummy.scale.set(3.2 * pulse, 3.2 * pulse, 1);
       dummy.updateMatrix();
       lanternHaloInstanced.setMatrixAt(i, dummy.matrix);
+      tmpColor.setRGB(
+        Math.min(1, 1.0 * gain),
+        Math.min(1, (0.682 + 0.026 * flick) * gain),
+        Math.min(1, (0.306 - 0.018 * flick) * gain),
+      );
+      lanternHaloInstanced.setColorAt(i, tmpColor);
 
       // Instance 2..3: Swaying warm amber floor lantern light-spill pools (directly visible in classic3d!)
       const spillShiftX = sinZ * 0.42;
@@ -919,6 +1095,12 @@ export function createTeahouseEnvironment(
       dummy.scale.set(4.8 * pulse, 3.6 * pulse, 1);
       dummy.updateMatrix();
       lanternHaloInstanced.setMatrixAt(2 + i, dummy.matrix);
+      tmpColor.setRGB(
+        Math.min(1, 0.91 * gain),
+        Math.min(1, (0.55 + 0.024 * flick) * gain),
+        Math.min(1, (0.20 - 0.014 * flick) * gain),
+      );
+      lanternHaloInstanced.setColorAt(2 + i, tmpColor);
 
       // Instance 4..5: Soft warm amber spill kissing the left & right corner tea stands
       const standX = i === 0 ? -9.65 : 9.65;
@@ -927,34 +1109,52 @@ export function createTeahouseEnvironment(
       dummy.scale.set(2.2 * pulse, 2.0 * pulse, 1);
       dummy.updateMatrix();
       lanternHaloInstanced.setMatrixAt(4 + i, dummy.matrix);
+      lanternHaloInstanced.setColorAt(4 + i, tmpColor);
     }
 
     // Instance 6: Pulsing dark-crimson ember glow nestled inside left-stand Boshan censer
-    const emberS = reducedMotion ? 0.28 : 0.24 + 0.07 * Math.sin(elapsed * 3.4);
+    const emberFlick = reducedMotion ? 0 : candleFlicker(elapsed, 2.7);
+    const emberS = reducedMotion ? 0.28 : 0.26 + 0.055 * emberFlick;
     dummy.position.set(censerX, censerY + 0.32, censerZ + 0.02);
     dummy.rotation.set(-0.75, 0, 0);
     dummy.scale.set(emberS, emberS, 1);
     dummy.updateMatrix();
     lanternHaloInstanced.setMatrixAt(6, dummy.matrix);
+    tmpColor.setRGB(1.0, 0.29 + 0.05 * emberFlick, 0.09);
+    lanternHaloInstanced.setColorAt(6, tmpColor);
 
     lanternFrameInstanced.instanceMatrix.needsUpdate = true;
     lanternSilkInstanced.instanceMatrix.needsUpdate = true;
     lanternTasselInstanced.instanceMatrix.needsUpdate = true;
     lanternHaloInstanced.instanceMatrix.needsUpdate = true;
-    lanternMat.emissiveIntensity = reducedMotion ? 0.92 : 0.90 + 0.08 * Math.sin(elapsed * 2.4);
+    if (lanternHaloInstanced.instanceColor) {
+      lanternHaloInstanced.instanceColor.needsUpdate = true;
+    }
+    lanternMat.emissiveIntensity = reducedMotion
+      ? 1.02
+      : 1.02 + 0.045 * candleFlicker(elapsed, 0.6);
+    paperMat.emissiveIntensity = reducedMotion
+      ? 0.44
+      : 0.44 + 0.03 * candleFlicker(elapsed, 1.3);
   };
 
   const updateSteam = (dt: number, elapsed: number) => {
     if (!steamPoints.visible) return;
+    if (steamMat.uniforms.uTime) {
+      steamMat.uniforms.uTime.value = reducedMotion ? 0 : elapsed;
+    }
     for (let i = 0; i < STEAM_COUNT; i++) {
       const p = steamParticles[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.age -= p.life;
+      if (!reducedMotion) {
+        p.age += dt;
+        if (p.age >= p.life) {
+          p.age -= p.life;
+        }
       }
       const t = p.age / p.life;
-      const curlX = Math.sin(elapsed * 1.38 + p.driftPhase + t * 5.0) * p.driftAmp * (0.24 + t * 1.35);
-      const curlZ = Math.cos(elapsed * 1.10 + p.driftPhase + t * 4.2) * p.driftAmp * (0.24 + t * 1.2);
+      const tAnim = reducedMotion ? 0 : elapsed;
+      const curlX = Math.sin(tAnim * 1.38 + p.driftPhase + t * 5.0) * p.driftAmp * (0.24 + t * 1.35);
+      const curlZ = Math.cos(tAnim * 1.10 + p.driftPhase + t * 4.2) * p.driftAmp * (0.24 + t * 1.2);
 
       const i3 = i * 3;
       steamPositions[i3] = p.originX + curlX;
@@ -989,16 +1189,19 @@ export function createTeahouseEnvironment(
     if (theme === 'mahogany') {
       floorMat.color.setHex(0xffece0);
       paperMat.color.setHex(0xd89a68);
+      paperMat.emissive.setHex(0xff9e44);
       celadonMat.color.setHex(0xedf4ee);
       lanternMat.emissive.setHex(0xff7224);
     } else if (theme === 'porcelain') {
       floorMat.color.setHex(0xe4e8f4);
       paperMat.color.setHex(0xa8bbd4);
+      paperMat.emissive.setHex(0xc8d8f0);
       celadonMat.color.setHex(0xd6eaf8);
       lanternMat.emissive.setHex(0xf27d32);
     } else {
       floorMat.color.setHex(0xf6eee4);
       paperMat.color.setHex(0xd2a472);
+      paperMat.emissive.setHex(0xffb45c);
       celadonMat.color.setHex(0xf4fff9);
       lanternMat.emissive.setHex(0xff7828);
     }
@@ -1009,7 +1212,7 @@ export function createTeahouseEnvironment(
     steamPoints.visible = particlesAllowed;
     dustPoints.visible = particlesAllowed;
     dustGeom.setDrawRange(0, quality === 'medium' ? 16 : DUST_COUNT);
-    steamGeom.setDrawRange(0, quality === 'medium' ? 14 : STEAM_COUNT);
+    steamGeom.setDrawRange(0, quality === 'medium' ? 18 : STEAM_COUNT);
 
     celadonMat.clearcoat = quality === 'high' ? 0.78 : quality === 'medium' ? 0.28 : 0;
     celadonMat.envMapIntensity = quality === 'high' ? 0.72 : quality === 'medium' ? 0.45 : 0.15;

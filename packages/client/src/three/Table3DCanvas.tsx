@@ -7,8 +7,11 @@ import {
   type Table3DCanvasProps,
 } from './types';
 
-/** Fast pre-flight probe to avoid noisy WebGL errors on unsupported devices/WebViews */
+let cachedWebGLSupport: boolean | null = null;
+
+/** Fast pre-flight probe (module-cached) to avoid extra WebGL probe contexts on repeated table mounts */
 export function detectWebGLSupport(): boolean {
+  if (cachedWebGLSupport !== null) return cachedWebGLSupport;
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   try {
     const canvas = document.createElement('canvas');
@@ -16,11 +19,16 @@ export function detectWebGLSupport(): boolean {
       canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
       canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
       canvas.getContext('experimental-webgl');
-    if (!gl) return false;
+    if (!gl) {
+      cachedWebGLSupport = false;
+      return false;
+    }
     const loseExt = (gl as WebGLRenderingContext).getExtension?.('WEBGL_lose_context');
     loseExt?.loseContext();
+    cachedWebGLSupport = true;
     return true;
   } catch {
+    cachedWebGLSupport = false;
     return false;
   }
 }

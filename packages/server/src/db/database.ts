@@ -450,7 +450,7 @@ export class AppDatabase {
       demoPass.hash,
       demoPass.salt,
       '攸县牌友小湘',
-      'portrait-player',
+      'portrait-lady',
       demoGold,
       demoCards,
       'player',
@@ -464,7 +464,7 @@ export class AppDatabase {
       adminPass.hash,
       adminPass.salt,
       '运营管理员',
-      'portrait-player',
+      'portrait-scholar',
       adminGold,
       adminCards,
       'admin',
@@ -473,12 +473,19 @@ export class AppDatabase {
       now
     );
 
-    // Upgrade legacy default avatar values on built-in accounts to hand-painted portrait
+    // Idempotent startup migration: assign distinct built-in portraits without touching real users or customized avatars
     this.db
       .prepare(
         `UPDATE users
-         SET avatar = 'portrait-player', updated_at = ?
-         WHERE username IN ('demo', 'admin') AND avatar IN ('avatar_1', 'avatar_admin', 'default', '')`
+         SET avatar = 'portrait-lady', updated_at = ?
+         WHERE id = 'user_demo_1' AND avatar IN ('portrait-player', 'avatar_1', 'avatar_admin', 'default', '')`
+      )
+      .run(now);
+    this.db
+      .prepare(
+        `UPDATE users
+         SET avatar = 'portrait-scholar', updated_at = ?
+         WHERE id = 'user_admin_1' AND avatar IN ('portrait-player', 'avatar_1', 'avatar_admin', 'default', '')`
       )
       .run(now);
 

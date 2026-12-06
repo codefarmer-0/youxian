@@ -1,6 +1,10 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import type { CardBackId } from '../utils/themePrefs';
-import { Lobby3DScene, type Lobby3DDebugState } from './Lobby3DScene';
+import {
+  detectLobbyWebGLSupport,
+  Lobby3DScene,
+  type Lobby3DDebugState,
+} from './Lobby3DScene';
 import type { QualityTier } from './types';
 
 export interface Lobby3DCanvasHandle {
@@ -25,24 +29,6 @@ export interface Lobby3DCanvasProps {
   onWebGLFallback?: (reason?: string) => void;
   className?: string;
   style?: React.CSSProperties;
-}
-
-/** Lightweight pre-flight WebGL probe releasing its temporary context immediately */
-function detectLobbyWebGLSupport(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl =
-      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext('experimental-webgl');
-    if (!gl) return false;
-    const loseExt = (gl as WebGLRenderingContext).getExtension?.('WEBGL_lose_context');
-    loseExt?.loseContext();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

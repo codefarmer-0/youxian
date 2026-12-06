@@ -98,6 +98,14 @@ export const QuickChatDrawer: React.FC<{
     setTextInput('');
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className="modal-backdrop"
@@ -105,6 +113,9 @@ export const QuickChatDrawer: React.FC<{
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="牌桌聊天与互动"
         className="wood-panel animate-pop"
         style={{
           width: 'min(370px, 92vw)',
@@ -127,12 +138,13 @@ export const QuickChatDrawer: React.FC<{
                 onToggleMuteOthers();
               }}
               style={{
-                padding: '2px 8px',
+                padding: '4px 9px',
+                minHeight: 28,
                 borderRadius: 999,
-                fontSize: 10,
+                fontSize: 10.5,
                 fontWeight: 700,
                 border: muteOthersChat ? '1px solid #f87171' : '1px solid rgba(230,182,71,0.35)',
-                background: muteOthersChat ? 'rgba(185,28,28,0.45)' : 'rgba(0,0,0,0.3)',
+                background: muteOthersChat ? 'rgba(185,28,28,0.45)' : 'rgba(18, 6, 4, 0.54)',
                 color: muteOthersChat ? '#fecaca' : '#d7c094',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -147,7 +159,7 @@ export const QuickChatDrawer: React.FC<{
               onClick={onClose}
               aria-label="关闭聊天"
               className="game-orb-btn"
-              style={{ width: 26, height: 26, fontSize: 12, fontWeight: 900, color: '#fde68a' }}
+              style={{ width: 30, height: 30, fontSize: 13, fontWeight: 900, color: '#fde68a' }}
             >
               ✕
             </button>
@@ -194,7 +206,8 @@ export const QuickChatDrawer: React.FC<{
                   setTab(k);
                 }}
                 style={{
-                  padding: '5px 0',
+                  padding: '6px 0',
+                  minHeight: 30,
                   borderRadius: 7,
                   fontSize: 11.5,
                   fontWeight: 800,

@@ -20,6 +20,7 @@ import {
 } from '@youxian/shared';
 import { createServerApp, type YouxianServerApp } from './app.js';
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, loadConfig } from './config.js';
+import { AppDatabase } from './db/database.js';
 import { hmacSha256Hex } from './utils/crypto.js';
 
 interface ApiRes<T = unknown> {
@@ -223,13 +224,61 @@ test('Auth, JWT refresh rotation, WeChat/Phone adapters, and Anti-Addiction comp
     assert.equal(replayRefresh.status, 401);
     assert.equal(replayRefresh.body.ok, false);
 
-    // 4. Built-in demo login
+    // 4. Built-in demo & admin login + idempotent built-in portrait migration
     const demoLogin = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/login', {
       body: { username: 'demo', password: 'Demo123456' },
     });
     assert.equal(demoLogin.status, 200);
     assert.equal(demoLogin.body.ok, true);
-    if (demoLogin.body.ok) assert.equal(demoLogin.body.data.user.avatar, 'portrait-player');
+    if (demoLogin.body.ok) assert.equal(demoLogin.body.data.user.avatar, 'portrait-lady');
+
+    const adminLogin = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: 'admin', password: 'Admin123456' },
+    });
+    assert.equal(adminLogin.status, 200);
+    assert.equal(adminLogin.body.ok, true);
+    if (adminLogin.body.ok) assert.equal(adminLogin.body.data.user.avatar, 'portrait-scholar');
+
+    // Verify idempotent startup migration on pre-existing DB without touching real users or customized avatars
+    const migTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'youxian-avatar-mig-'));
+    const migDbPath = path.join(migTmpDir, 'test.sqlite');
+    try {
+      const db1 = new AppDatabase(migDbPath);
+      const nowMs = Date.now();
+      // Simulate pre-v2.4.0 DB where built-in accounts and a real user all have 'portrait-player'
+      db1.db.prepare("UPDATE users SET avatar = 'portrait-player' WHERE id IN ('user_demo_1', 'user_admin_1')").run();
+      db1.db
+        .prepare(
+          `INSERT INTO users (id, username, nickname, avatar, login_type, created_at, updated_at)
+           VALUES ('user_real_1', 'real_p1', '真实玩家', 'portrait-player', 'password', ?, ?)`
+        )
+        .run(nowMs, nowMs);
+      db1.close();
+
+      // Reopen -> built-ins migrate, real user untouched
+      const db2 = new AppDatabase(migDbPath);
+      const getAvatar = (id: string) =>
+        (db2.db.prepare('SELECT avatar FROM users WHERE id = ?').get(id) as { avatar: string }).avatar;
+      assert.equal(getAvatar('user_demo_1'), 'portrait-lady');
+      assert.equal(getAvatar('user_admin_1'), 'portrait-scholar');
+      assert.equal(getAvatar('user_real_1'), 'portrait-player');
+      // Customize demo avatar, reopen again -> must NOT overwrite customized avatar
+      db2.db.prepare("UPDATE users SET avatar = 'portrait-elder' WHERE id = 'user_demo_1'").run();
+      db2.close();
+
+      const db3 = new AppDatabase(migDbPath);
+      assert.equal(
+        (db3.db.prepare('SELECT avatar FROM users WHERE id = ?').get('user_demo_1') as { avatar: string }).avatar,
+        'portrait-elder'
+      );
+      assert.equal(
+        (db3.db.prepare('SELECT avatar FROM users WHERE id = ?').get('user_admin_1') as { avatar: string }).avatar,
+        'portrait-scholar'
+      );
+      db3.close();
+    } finally {
+      fs.rmSync(migTmpDir, { recursive: true, force: true });
+    }
 
     // 5. WeChat & Phone adapters
     const wx = await api<{ user: { avatar: string } }>(baseUrl, 'POST', '/api/auth/wechat', {
