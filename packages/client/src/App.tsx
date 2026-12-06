@@ -1302,6 +1302,16 @@ export const App: React.FC = () => {
     setClubs((prev) => [clubToVM(joined, []), ...prev.filter((c) => c.id !== joined.id)]);
   };
 
+  const handleLeaveClub = async (clubId: string) => {
+    await api.leaveClub(clubId);
+    setClubs((prev) => prev.filter((c) => c.id !== clubId));
+  };
+
+  const handleDissolveClub = async (clubId: string) => {
+    await api.dissolveClub(clubId);
+    setClubs((prev) => prev.filter((c) => c.id !== clubId));
+  };
+
   const handleRealName = async (realName: string, idNumber: string) => {
     if (appMode === 'online') {
       const updated = await api.verifyRealName(realName, idNumber);
@@ -1567,8 +1577,11 @@ export const App: React.FC = () => {
       {modal === 'teahouse' && appMode === 'online' && (
         <TeahouseModal
           clubs={clubs}
+          currentUserId={activeUser?.id}
           onCreateClub={handleCreateClub}
           onJoinClub={handleJoinClub}
+          onLeaveClub={handleLeaveClub}
+          onDissolveClub={handleDissolveClub}
           onQuickStartTable={(club) => {
             gameWs.send({
               type: 'CREATE_ROOM',

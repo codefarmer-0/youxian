@@ -1012,7 +1012,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {/* RIGHT: 3 Staggered Floating 3D Carved Game Plaques */}
         <div
           style={{
-            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(202px, 31vw, 228px)' : 'clamp(228px, 30vw, 278px)',
+            width: vp.isNarrowPortrait
+              ? '100%'
+              : narrowLandscape
+                ? 'clamp(202px, 31vw, 228px)'
+                : vp.width >= 1024
+                  ? 'clamp(276px, 28vw, 318px)'
+                  : 'clamp(228px, 30vw, 278px)',
             display: 'flex',
             flexDirection: 'column',
             gap: compact ? 8 : 11,

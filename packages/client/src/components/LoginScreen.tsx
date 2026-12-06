@@ -133,6 +133,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             padding: vp.height <= 450 ? '2px 0' : '3px 10px 3px 5px',
             fontSize: 10.5,
             color: '#f5deb3',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
           }}
         >
           <span
@@ -149,7 +151,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           >
             18+
           </span>
-          <span className="compact-hide-sm">湖南株洲 · 攸县正宗四人碰胡子</span>
+          <span
+            className="compact-hide-sm"
+            style={{ whiteSpace: 'nowrap' }}
+          >
+            {vp.width <= 430 ? '攸县正宗碰胡' : '湖南株洲 · 攸县正宗四人碰胡子'}
+          </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>

@@ -2386,8 +2386,15 @@ test('v2.6.0 baseScore whitelist (1/2/5/10/20/50/100) and cancel-auto-play ghost
     const dealerSeat = initialStates[0].state.dealerSeat;
     const dealerClient = clients[dealerSeat];
     const dealerState = initialStates[dealerSeat].state;
-    assert.equal(dealerState.phase, 'WAIT_DISCARD');
-    assert.equal(dealerState.currentTurnSeat, dealerSeat);
+    // Dealer starts in WAIT_DISCARD, or WAIT_CLAIM (~1-2% natural TianHu with mustHu=true)
+    assert.ok(
+      dealerState.phase === 'WAIT_DISCARD' || dealerState.phase === 'WAIT_CLAIM',
+      `Unexpected initial dealer phase: ${dealerState.phase}`
+    );
+    assert.ok(
+      dealerState.waitingSeats.includes(dealerSeat),
+      'Dealer must be waiting to act on opening turn'
+    );
     const seqBefore = dealerState.seq;
     const handBefore = dealerState.players[dealerSeat].hand!;
 
@@ -2412,18 +2419,24 @@ test('v2.6.0 baseScore whitelist (1/2/5/10/20/50/100) and cancel-auto-play ghost
     assert.equal(
       ghostGameStates.length,
       0,
-      'Cancelling auto-play must cancel pending aiTimer and never ghost-discard human tiles'
+      'Cancelling auto-play must cancel pending aiTimer and never ghost-act for human'
     );
 
-    // Confirm human dealer still owns their turn and can manually act
-    const counts = new Map<number, number>();
-    for (const t of handBefore) {
-      const code = Math.floor(t / 4) + 1;
-      counts.set(code, (counts.get(code) ?? 0) + 1);
+    // Confirm human dealer still owns their turn and can manually act (HU on natural TianHu or DISCARD normally)
+    if (dealerState.phase === 'WAIT_CLAIM') {
+      const huAction = dealerState.availableActions.find((a) => a.type === 'HU');
+      assert.ok(huAction, 'Natural TianHu WAIT_CLAIM should offer HU');
+      dealerClient.send({ type: 'GAME_ACTION', action: { type: 'HU' } });
+    } else {
+      const counts = new Map<number, number>();
+      for (const t of handBefore) {
+        const code = Math.floor(t / 4) + 1;
+        counts.set(code, (counts.get(code) ?? 0) + 1);
+      }
+      const discardTile =
+        handBefore.find((t) => (counts.get(Math.floor(t / 4) + 1) ?? 0) < 3) ?? handBefore[0];
+      dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: discardTile } });
     }
-    const discardTile =
-      handBefore.find((t) => (counts.get(Math.floor(t / 4) + 1) ?? 0) < 3) ?? handBefore[0];
-    dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: discardTile } });
     const afterManual = await dealerClient.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
       (m) => m.type === 'GAME_STATE' && m.state.seq > seqBefore,
       3000
@@ -2714,6 +2727,558 @@ test('Admin console API: bootstrap admin login, users search/paging, resource de
     if (!ninthAttempt.body.ok) {
       assert.equal(ninthAttempt.body.code, 'ADMIN_LOGIN_RATE_LIMITED');
     }
+  } finally {
+    await app.stop();
+  }
+});
+
+test('v2.7.0 Round 1/5 HTTP: shop order idempotency, leaderboard admin filter + totalScore, club leave/dissolve & nickname XSS block', async () => {
+  const testAdminUser = 'r1_bootstrap_adm';
+  const testAdminPass = 'R1BootstrapPass_123!';
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    testMaxAssets: false,
+    sandboxPayment: true,
+    adminApiKey: 'r1-admin-key',
+    adminUsername: testAdminUser,
+    adminPassword: testAdminPass,
+  });
+  const { baseUrl } = await app.start();
+
+  try {
+    // Setup 2 normal players
+    const ownerRes = await api<{
+      user: { id: string; nickname: string };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname: '茶楼馆主甲' } });
+    assert.equal(ownerRes.status, 200);
+    assert.equal(ownerRes.body.ok, true);
+    if (!ownerRes.body.ok) throw new Error('owner guest login failed');
+    const ownerToken = ownerRes.body.data.tokens.accessToken;
+    const ownerId = ownerRes.body.data.user.id;
+
+    const memberRes = await api<{
+      user: { id: string; nickname: string };
+      tokens: { accessToken: string };
+    }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname: '茶楼牌友乙' } });
+    assert.equal(memberRes.status, 200);
+    assert.equal(memberRes.body.ok, true);
+    if (!memberRes.body.ok) throw new Error('member guest login failed');
+    const memberToken = memberRes.body.data.tokens.accessToken;
+    const memberId = memberRes.body.data.user.id;
+
+    // 1. Shop order idempotency via X-Idempotency-Key header & body.idempotencyKey
+    const idemHeader = 'r1-shop-idem-key-001';
+    const ord1 = await api<{ orderId: string; orderNo: string; deduplicated?: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      {
+        token: ownerToken,
+        headers: { 'X-Idempotency-Key': idemHeader },
+        body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+      }
+    );
+    assert.equal(ord1.status, 201);
+    assert.equal(ord1.body.ok, true);
+    if (!ord1.body.ok) throw new Error('order 1 failed');
+
+    const ord2 = await api<{ orderId: string; orderNo: string; deduplicated?: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      {
+        token: ownerToken,
+        headers: { 'X-Idempotency-Key': idemHeader },
+        body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+      }
+    );
+    assert.equal(ord2.status, 200);
+    assert.equal(ord2.body.ok, true);
+    if (!ord2.body.ok) throw new Error('order 2 failed');
+    assert.equal(ord2.body.data.orderNo, ord1.body.data.orderNo);
+    assert.equal(ord2.body.data.deduplicated, true);
+
+    // Same key via body.idempotencyKey also returns the same order
+    const ord3 = await api<{ orderId: string; orderNo: string; deduplicated?: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      {
+        token: ownerToken,
+        body: { itemId: 'prod_gold_6', channel: 'SANDBOX', idempotencyKey: idemHeader },
+      }
+    );
+    assert.equal(ord3.status, 200);
+    if (ord3.body.ok) {
+      assert.equal(ord3.body.data.orderNo, ord1.body.data.orderNo);
+    }
+
+    // Different key creates a distinct new order (201)
+    const ord4 = await api<{ orderId: string; orderNo: string }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      {
+        token: ownerToken,
+        headers: { 'X-Idempotency-Key': 'r1-shop-idem-key-002' },
+        body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+      }
+    );
+    assert.equal(ord4.status, 201);
+    if (ord4.body.ok) {
+      assert.notEqual(ord4.body.data.orderNo, ord1.body.data.orderNo);
+    }
+
+    const allOrders = await api<Array<{ orderId: string }>>(
+      baseUrl,
+      'GET',
+      '/api/shop/orders',
+      { token: ownerToken }
+    );
+    assert.equal(allOrders.status, 200);
+    if (allOrders.body.ok) {
+      assert.equal(allOrders.body.data.length, 2, 'Exactly 2 orders should exist in DB');
+    }
+
+    // 2. Public leaderboard excludes admin accounts & returns totalScore
+    app.db.db
+      .prepare('UPDATE users SET total_score = 888, total_wins = 7 WHERE id = ?')
+      .run(ownerId);
+    const lbGold = await api<Array<{ userId: string; totalScore?: number }>>(
+      baseUrl,
+      'GET',
+      '/api/leaderboard?type=gold&limit=50'
+    );
+    assert.equal(lbGold.status, 200);
+    assert.equal(lbGold.body.ok, true);
+    if (lbGold.body.ok) {
+      assert.equal(
+        lbGold.body.data.some((e) => e.userId === 'user_admin_1' || e.userId.startsWith('adm_')),
+        false,
+        'Admin accounts must NEVER appear in public gold leaderboard'
+      );
+      assert.ok(
+        lbGold.body.data.every((e) => typeof e.totalScore === 'number'),
+        'Every leaderboard entry must include numeric totalScore'
+      );
+    }
+
+    const lbScore = await api<Array<{ userId: string; totalScore?: number }>>(
+      baseUrl,
+      'GET',
+      '/api/leaderboard?type=score&limit=50'
+    );
+    assert.equal(lbScore.status, 200);
+    if (lbScore.body.ok) {
+      assert.equal(lbScore.body.data[0]?.userId, ownerId);
+      assert.equal(lbScore.body.data[0]?.totalScore, 888);
+      assert.equal(
+        lbScore.body.data.some((e) => e.userId === 'user_admin_1' || e.userId.startsWith('adm_')),
+        false,
+        'Admin accounts must NEVER appear in public score leaderboard'
+      );
+    }
+
+    // 3. Club leave & dissolve workflow
+    const createClubRes = await api<{ id: string }>(baseUrl, 'POST', '/api/clubs', {
+      token: ownerToken,
+      body: { name: '攸县测试茶楼', notice: '欢迎切磋' },
+    });
+    assert.equal(createClubRes.status, 201);
+    if (!createClubRes.body.ok) throw new Error('create club failed');
+    const clubId = createClubRes.body.data.id;
+
+    // Member applies & owner approves
+    const joinRes = await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: memberToken });
+    assert.equal(joinRes.status, 200);
+    const approveRes = await api(
+      baseUrl,
+      'POST',
+      `/api/clubs/${clubId}/members/${memberId}/review`,
+      { token: ownerToken, body: { approve: true } }
+    );
+    assert.equal(approveRes.status, 200);
+
+    // Non-owner cannot dissolve club -> 403
+    const nonOwnerDissolve = await api(baseUrl, 'DELETE', `/api/clubs/${clubId}`, {
+      token: memberToken,
+    });
+    assert.equal(nonOwnerDissolve.status, 403);
+
+    // Owner cannot leave own club -> 400 OWNER_CANNOT_LEAVE
+    const ownerLeave = await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, {
+      token: ownerToken,
+    });
+    assert.equal(ownerLeave.status, 400);
+    if (!ownerLeave.body.ok) {
+      assert.equal(ownerLeave.body.code, 'OWNER_CANNOT_LEAVE');
+    }
+
+    // Approved member can leave club cleanly -> 200
+    const memberLeave = await api<{ clubId: string; left: boolean }>(
+      baseUrl,
+      'POST',
+      `/api/clubs/${clubId}/leave`,
+      { token: memberToken }
+    );
+    assert.equal(memberLeave.status, 200);
+    if (memberLeave.body.ok) {
+      assert.equal(memberLeave.body.data.left, true);
+    }
+
+    // Leaving again as non-member -> 404 NOT_CLUB_MEMBER
+    const memberLeaveAgain = await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, {
+      token: memberToken,
+    });
+    assert.equal(memberLeaveAgain.status, 404);
+
+    // Open an active table in the club -> owner dissolve must fail with 409 CLUB_HAS_ACTIVE_TABLES
+    const openTableRes = await api<{ roomCode: string }>(
+      baseUrl,
+      'POST',
+      `/api/clubs/${clubId}/tables`,
+      { token: ownerToken, body: {} }
+    );
+    assert.equal(openTableRes.status, 201);
+
+    const dissolveWithTable = await api(baseUrl, 'DELETE', `/api/clubs/${clubId}`, {
+      token: ownerToken,
+    });
+    assert.equal(dissolveWithTable.status, 409);
+    if (!dissolveWithTable.body.ok) {
+      assert.equal(dissolveWithTable.body.code, 'CLUB_HAS_ACTIVE_TABLES');
+    }
+
+    // Owner leaves the waiting table (destroys room), then dissolves club -> 200 + audit log
+    app.rooms.leaveRoom(ownerId);
+    const dissolveClean = await api<{ clubId: string; dissolved: boolean }>(
+      baseUrl,
+      'DELETE',
+      `/api/clubs/${clubId}`,
+      { token: ownerToken }
+    );
+    assert.equal(dissolveClean.status, 200);
+    if (dissolveClean.body.ok) {
+      assert.equal(dissolveClean.body.data.dissolved, true);
+    }
+
+    // Dissolved club is gone -> consistent 404 CLUB_NOT_FOUND across /api/clubs/:clubId*
+    const dissolvedDetail = await api(baseUrl, 'GET', `/api/clubs/${clubId}`, {
+      token: ownerToken,
+    });
+    assert.equal(dissolvedDetail.status, 404);
+    if (!dissolvedDetail.body.ok) assert.equal(dissolvedDetail.body.code, 'CLUB_NOT_FOUND');
+
+    const dissolvedTables = await api(baseUrl, 'GET', `/api/clubs/${clubId}/tables`, {
+      token: ownerToken,
+    });
+    assert.equal(dissolvedTables.status, 404);
+    if (!dissolvedTables.body.ok) assert.equal(dissolvedTables.body.code, 'CLUB_NOT_FOUND');
+
+    const dissolvedRecords = await api(baseUrl, 'GET', `/api/clubs/${clubId}/records`, {
+      token: ownerToken,
+    });
+    assert.equal(dissolvedRecords.status, 404);
+    if (!dissolvedRecords.body.ok) assert.equal(dissolvedRecords.body.code, 'CLUB_NOT_FOUND');
+
+    const clubsAfter = await api<Array<{ id: string }>>(baseUrl, 'GET', '/api/clubs', {
+      token: ownerToken,
+    });
+    assert.equal(clubsAfter.status, 200);
+    if (clubsAfter.body.ok) {
+      assert.equal(clubsAfter.body.data.some((c) => c.id === clubId), false);
+    }
+    const auditRows = app.ops.listAuditLogs(20);
+    assert.ok(
+      auditRows.some((a) => a.action === 'CLUB_DISSOLVED' && a.targetId === clubId),
+      'CLUB_DISSOLVED must be written to audit_logs'
+    );
+
+    // 4. Nickname rejects '<' and '>' characters across profile/guest/register/admin paths
+    const xssPatch = await api(baseUrl, 'PATCH', '/api/me', {
+      token: ownerToken,
+      body: { nickname: '<img src=x>' },
+    });
+    assert.equal(xssPatch.status, 400);
+    if (!xssPatch.body.ok) assert.equal(xssPatch.body.code, 'INVALID_NICKNAME');
+
+    const xssGuest = await api(baseUrl, 'POST', '/api/auth/guest', {
+      body: { nickname: 'bad<script>' },
+    });
+    assert.equal(xssGuest.status, 400);
+    if (!xssGuest.body.ok) assert.equal(xssGuest.body.code, 'INVALID_NICKNAME');
+
+    const xssReg = await api(baseUrl, 'POST', '/api/auth/register', {
+      body: { username: 'xss_test_u1', password: 'Password123', nickname: 'a>b' },
+    });
+    assert.equal(xssReg.status, 400);
+    if (!xssReg.body.ok) assert.equal(xssReg.body.code, 'INVALID_NICKNAME');
+  } finally {
+    await app.stop();
+  }
+});
+
+test('v2.7.0 Round 1/5 WS: GOLD room dissolve blocked, offline human auto-agrees dissolve & quick/emoji chat rate limit', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 600,
+    matchmakingAiFillMs: 80,
+    chatQuickCooldownMs: 250,
+    dissolveTimeoutMs: 30_000,
+    testMaxAssets: false,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+
+  try {
+    const connectGuest = async (nickname: string) => {
+      const g = await api<{
+        user: { id: string };
+        tokens: { accessToken: string };
+      }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname } });
+      if (!g.body.ok) throw new Error('guest failed');
+      const token = g.body.data.tokens.accessToken;
+      const client = await WsTestClient.connect(
+        `${wsUrl}?token=${encodeURIComponent(token)}`
+      );
+      await client.waitFor((m) => m.type === 'AUTH_OK');
+      return { userId: g.body.data.user.id, token, client };
+    };
+
+    // 1. GOLD room blocks REQUEST_DISSOLVE with GOLD_ROOM_NO_DISSOLVE
+    const gGold = await connectGuest('金币逃跑测试');
+    gGold.client.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    await gGold.client.waitFor(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING' && m.room.config.roomMode === 'GOLD',
+      4000
+    );
+
+    gGold.client.send({ type: 'REQUEST_DISSOLVE' });
+    const goldErr = await gGold.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'GOLD_ROOM_NO_DISSOLVE',
+      2000
+    );
+    assert.equal(goldErr.code, 'GOLD_ROOM_NO_DISSOLVE');
+
+    // 2. Quick chat & Emoji rate limiting (CHAT_RATE_LIMITED within 250ms, succeeds after cooldown)
+    gGold.client.send({ type: 'CHAT_QUICK', quickId: 'q1' });
+    await gGold.client.waitFor((m) => m.type === 'CHAT_BROADCAST' && m.kind === 'QUICK');
+
+    gGold.client.send({ type: 'CHAT_QUICK', quickId: 'q2' });
+    const quickRateErr = await gGold.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'CHAT_RATE_LIMITED',
+      2000
+    );
+    assert.equal(quickRateErr.code, 'CHAT_RATE_LIMITED');
+
+    gGold.client.send({ type: 'CHAT_EMOJI', emojiId: 'e1' });
+    await gGold.client.waitFor((m) => m.type === 'CHAT_BROADCAST' && m.kind === 'EMOJI');
+
+    gGold.client.send({ type: 'CHAT_EMOJI', emojiId: 'e2' });
+    const emojiRateErr = await gGold.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'CHAT_RATE_LIMITED',
+      2000
+    );
+    assert.equal(emojiRateErr.code, 'CHAT_RATE_LIMITED');
+
+    // Wait past 250ms cooldown and confirm quick chat succeeds again
+    await new Promise((r) => setTimeout(r, 280));
+    gGold.client.send({ type: 'CHAT_QUICK', quickId: 'q2' });
+    const quickAfterCooldown = await gGold.client.waitFor<
+      Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>
+    >((m) => m.type === 'CHAT_BROADCAST' && m.kind === 'QUICK' && m.contentId === 'q2');
+    assert.equal(quickAfterCooldown.contentId, 'q2');
+    await gGold.client.close();
+
+    // 3. Friend room dissolve with offline human: pre-offline human auto-agrees immediately (no 30s stall!)
+    const h1 = await connectGuest('好友解散A');
+    const h2 = await connectGuest('好友解散B');
+    h1.client.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, allowAiFill: true, aiActionDelayMs: 600 },
+    });
+    const waitRoom = await h1.client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    h2.client.send({ type: 'JOIN_ROOM', roomCode: waitRoom.room.roomCode });
+    await h2.client.waitFor((m) => m.type === 'ROOM_STATE');
+    h1.client.send({ type: 'START_GAME', fillAi: true });
+    await h1.client.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING', 3000);
+
+    // h2 disconnects before dissolve is requested
+    await h2.client.close();
+    await h1.client.waitFor(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === 1 && m.isOnline === false,
+      2000
+    );
+
+    const startedAt = Date.now();
+    h1.client.send({ type: 'REQUEST_DISSOLVE' });
+    const dissolvedMsg = await h1.client.waitFor<
+      Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>
+    >((m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true, 2000);
+    assert.equal(dissolvedMsg.dissolved, true);
+    assert.ok(Date.now() - startedAt < 2000, 'Offline human must not stall dissolve for 30s');
+    await h1.client.close();
+
+    // 4. Friend room dissolve where human disconnects MID-VOTE -> auto-agrees & resolves immediately
+    const m1 = await connectGuest('中途断线A');
+    const m2 = await connectGuest('中途断线B');
+    m1.client.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, allowAiFill: true, aiActionDelayMs: 600 },
+    });
+    const waitRoom2 = await m1.client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    m2.client.send({ type: 'JOIN_ROOM', roomCode: waitRoom2.room.roomCode });
+    await m2.client.waitFor((m) => m.type === 'ROOM_STATE');
+    m1.client.send({ type: 'START_GAME', fillAi: true });
+    await m1.client.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING', 3000);
+
+    m1.client.send({ type: 'REQUEST_DISSOLVE' });
+    const pendingVote = await m1.client.waitFor<
+      Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>
+    >((m) => m.type === 'DISSOLVE_UPDATE' && m.vote !== null, 2000);
+    assert.equal(pendingVote.vote?.votes[1], 'PENDING');
+
+    // m2 disconnects while vote is pending -> should immediately auto-agree and dissolve
+    await m2.client.close();
+    const midDissolved = await m1.client.waitFor<
+      Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>
+    >((m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true, 2000);
+    assert.equal(midDissolved.dissolved, true);
+    await m1.client.close();
+
+    // 5. Round 2/5 P1 #1 & P2 #2: stale PASS/CHI/PENG in WAIT_DISCARD ignored silently,
+    //    out-of-turn DISCARD still throws ILLEGAL_ACTION, and brief disconnect (<6s grace) does NOT trigger AI
+    const r2Players = await Promise.all([
+      connectGuest('竞态测试0'),
+      connectGuest('竞态测试1'),
+      connectGuest('竞态测试2'),
+      connectGuest('竞态测试3'),
+    ]);
+    r2Players[0].client.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, aiActionDelayMs: 600, autoWinSpecialHand: false },
+    });
+    const r2Wait = await r2Players[0].client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    for (let i = 1; i < 4; i += 1) {
+      r2Players[i].client.send({ type: 'JOIN_ROOM', roomCode: r2Wait.room.roomCode });
+    }
+    const r2Initial = await Promise.all(
+      r2Players.map((p) =>
+        p.client.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+          (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 1,
+          3000
+        )
+      )
+    );
+    const dealerIdx = r2Initial[0].state.dealerSeat;
+    const nonDealerIdx = (dealerIdx + 1) % 4;
+    const dealerInitialState = r2Initial[dealerIdx].state;
+    const seqBefore = dealerInitialState.seq;
+
+    // Non-dealer sends stale PASS & PENG (never in pendingClaims) -> must NOT receive ILLEGAL_ACTION
+    const nonDealerClient = r2Players[nonDealerIdx].client;
+    nonDealerClient.inbox.length = 0;
+    nonDealerClient.send({ type: 'GAME_ACTION', action: { type: 'PASS' } });
+    nonDealerClient.send({ type: 'GAME_ACTION', action: { type: 'PENG' } });
+    await new Promise((r) => setTimeout(r, 120));
+    const staleErrors = nonDealerClient.inbox.filter((m) => m.type === 'ERROR');
+    assert.equal(
+      staleErrors.length,
+      0,
+      'Stale PASS/PENG when not in WAIT_CLAIM/pendingClaims must be silently ignored'
+    );
+
+    // Non-dealer sending forged out-of-turn DISCARD must STILL be strictly rejected with ILLEGAL_ACTION
+    const nonDealerTile = r2Initial[nonDealerIdx].state.players[nonDealerIdx].hand![0];
+    nonDealerClient.send({
+      type: 'GAME_ACTION',
+      action: { type: 'DISCARD', tileId: nonDealerTile },
+    });
+    const illegalDiscard = await nonDealerClient.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'ILLEGAL_ACTION',
+      2000
+    );
+    assert.equal(illegalDiscard.code, 'ILLEGAL_ACTION');
+
+    // Brief disconnect grace check: dealer disconnects for 900ms (> 600ms aiActionDelayMs, < 6000ms grace)
+    await r2Players[dealerIdx].client.close();
+    await nonDealerClient.waitFor(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === dealerIdx && m.isOnline === false,
+      2000
+    );
+    await new Promise((r) => setTimeout(r, 900));
+    const ghostDuringGrace = nonDealerClient.inbox.filter(
+      (m): m is Extract<ServerMessage, { type: 'GAME_STATE' }> =>
+        m.type === 'GAME_STATE' && m.state.seq > seqBefore
+    );
+    assert.equal(
+      ghostDuringGrace.length,
+      0,
+      'AI must NOT auto-play for a briefly disconnected human within 6s grace period'
+    );
+
+    // Reconnect dealer within grace -> cleanly resumes without AI acting
+    const reconnectedDealer = await WsTestClient.connect(
+      `${wsUrl}?token=${encodeURIComponent(r2Players[dealerIdx].token)}`
+    );
+    await reconnectedDealer.waitFor((m) => m.type === 'AUTH_OK');
+    reconnectedDealer.send({ type: 'RECONNECT_SYNC' });
+    const syncedAfterGrace = await reconnectedDealer.waitFor<
+      Extract<ServerMessage, { type: 'GAME_STATE' }>
+    >((m) => m.type === 'GAME_STATE', 2000);
+    assert.equal(syncedAfterGrace.state.seq, seqBefore);
+
+    await reconnectedDealer.close();
+    for (let i = 0; i < 4; i += 1) {
+      if (i !== dealerIdx) await r2Players[i].client.close();
+    }
+
+    // 6. Round 4/5 P2 protocol robustness: >256KB HTTP 413 without ECONNRESET,
+    //    WS non-object JSON ("null" / "[1,2]") -> INVALID_JSON, WS GAME_ACTION.action: null -> ILLEGAL_ACTION
+    const hugeBody = JSON.stringify({ nickname: 'A'.repeat(300 * 1024) });
+    const hugeRes = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: hugeBody,
+    });
+    assert.equal(hugeRes.status, 413);
+    const hugeJson = (await hugeRes.json()) as { ok: boolean; code: string };
+    assert.equal(hugeJson.ok, false);
+    assert.equal(hugeJson.code, 'PAYLOAD_TOO_LARGE');
+
+    const protoPlayer = await connectGuest('协议健壮性');
+    protoPlayer.client.ws.send('null');
+    const nullErr = await protoPlayer.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_JSON',
+      2000
+    );
+    assert.equal(nullErr.code, 'INVALID_JSON');
+
+    protoPlayer.client.ws.send('[1,2,3]');
+    const arrErr = await protoPlayer.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_JSON',
+      2000
+    );
+    assert.equal(arrErr.code, 'INVALID_JSON');
+
+    protoPlayer.client.ws.send(JSON.stringify({ type: 'GAME_ACTION', action: null }));
+    const nullActErr = await protoPlayer.client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'ILLEGAL_ACTION',
+      2000
+    );
+    assert.equal(nullActErr.code, 'ILLEGAL_ACTION');
+    await protoPlayer.client.close();
   } finally {
     await app.stop();
   }

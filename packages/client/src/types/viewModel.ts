@@ -321,6 +321,7 @@ export interface TeahouseClubVM {
   id: string;
   code: string;
   name: string;
+  ownerUserId?: string;
   ownerName: string;
   memberCount: number;
   activeTables: number;

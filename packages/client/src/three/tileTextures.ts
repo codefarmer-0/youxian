@@ -435,9 +435,10 @@ function paintZipaiFaceCanvases(
 }
 
 /**
- * Generates a shared 256x336 dual-roughness PBR map ("哑光宣纸 vs 亮漆笔锋"):
+ * Generates a shared 256x336 dual-roughness PBR map ("哑光宣纸 vs 润泽墨韵"):
  * - Matte Xuan-paper ground: roughness ~0.40 (#666666) with fine mulberry micro-grain
- * - Glossy lacquered calligraphy / big-tile double-ring pearls / Ruyi corners / foot diamond: roughness ~0.16 (#292929)
+ * - Satin-lacquered calligraphy / big-tile double-ring pearls / Ruyi corners / foot diamond: roughness ~0.30 (#4d4d4d)
+ *   (calibrated to preserve ink sheen contrast without specular glare washout under the overhead center lantern!)
  */
 function createFaceRoughnessEntry(
   isBig: boolean,
@@ -469,8 +470,8 @@ function createFaceRoughnessEntry(
     ctx.stroke();
   }
 
-  // Glossy lacquered frame & Ruyi corners (#292929 = 0.16)
-  ctx.strokeStyle = '#333333';
+  // Satin-lacquered frame & Ruyi corners (~0.30 = #4d4d4d)
+  ctx.strokeStyle = '#525252';
   ctx.lineWidth = 3.6;
   drawRoundedRectPath(ctx, 10, 10, W - 20, H - 20, 15);
   ctx.stroke();
@@ -479,7 +480,7 @@ function createFaceRoughnessEntry(
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sx, sy);
-    ctx.strokeStyle = '#292929';
+    ctx.strokeStyle = '#4d4d4d';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(0, 18);
@@ -497,13 +498,13 @@ function createFaceRoughnessEntry(
   drawCornerGloss(21, H - 21, 1, -1);
   drawCornerGloss(W - 21, H - 21, -1, -1);
 
-  // Center lacquered ink & medallion zone (smooth glossy brush sheen, roughness ~0.16)
+  // Center ink & medallion zone (refined satin calligraphy sheen, roughness ~0.30 = 77 -> zero center glare washout!)
   const cx = W / 2;
   const cy = 152;
   const inkGloss = ctx.createRadialGradient(cx, cy, 18, cx, cy, isBig ? 74 : 84);
-  inkGloss.addColorStop(0.0, 'rgba(41, 41, 41, 0.96)');
-  inkGloss.addColorStop(0.62, 'rgba(46, 46, 46, 0.84)');
-  inkGloss.addColorStop(0.88, 'rgba(72, 72, 72, 0.42)');
+  inkGloss.addColorStop(0.0, 'rgba(77, 77, 77, 0.96)');
+  inkGloss.addColorStop(0.62, 'rgba(82, 82, 82, 0.84)');
+  inkGloss.addColorStop(0.88, 'rgba(92, 92, 92, 0.42)');
   inkGloss.addColorStop(1.0, 'rgba(102, 102, 102, 0.0)');
   ctx.fillStyle = inkGloss;
   ctx.beginPath();
@@ -511,8 +512,8 @@ function createFaceRoughnessEntry(
   ctx.fill();
 
   if (isBig) {
-    // Glossy lacquered double medallion rings & 8 metallic pearls (#292929)
-    ctx.strokeStyle = '#292929';
+    // Satin-lacquered double medallion rings & 8 antique-gold pearls (~0.30)
+    ctx.strokeStyle = '#4d4d4d';
     ctx.lineWidth = 7.4;
     ctx.beginPath();
     ctx.arc(cx, cy, 94, 0, Math.PI * 2);
@@ -523,7 +524,7 @@ function createFaceRoughnessEntry(
     ctx.arc(cx, cy, 82, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = '#242424';
+    ctx.fillStyle = '#454545';
     const rMid = 88;
     for (let k = 0; k < 8; k++) {
       const ang = (k * Math.PI) / 4;
@@ -532,8 +533,8 @@ function createFaceRoughnessEntry(
       ctx.fill();
     }
   } else {
-    // Glossy top cloud-brow whisper arc
-    ctx.strokeStyle = '#2e2e2e';
+    // Subtle satin top cloud-brow whisper arc
+    ctx.strokeStyle = '#505050';
     ctx.lineWidth = 3.0;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -541,8 +542,8 @@ function createFaceRoughnessEntry(
     ctx.stroke();
   }
 
-  // Glossy gilded foot diamond finial (y = 294)
-  ctx.fillStyle = '#262626';
+  // Satin gilded foot diamond finial (y = 294)
+  ctx.fillStyle = '#484848';
   ctx.beginPath();
   ctx.moveTo(cx, 285);
   ctx.lineTo(cx + 10, 294);
@@ -759,16 +760,17 @@ function drawRefinedCardBackFrame(
   const s = W / 256;
 
   // Deep lacquer perimeter vignette so small standing cards read with crisp sculpted depth
+  // (gentler on celadon so jade-porcelain standing tiles stay crisp & luminous on emerald felt!)
   const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.28, W * 0.5, H * 0.5, H * 0.56);
   vig.addColorStop(0, 'rgba(0, 0, 0, 0.0)');
-  vig.addColorStop(0.72, isCeladon ? 'rgba(6, 36, 34, 0.14)' : 'rgba(28, 3, 4, 0.16)');
-  vig.addColorStop(1, isCeladon ? 'rgba(4, 24, 22, 0.44)' : 'rgba(20, 2, 3, 0.48)');
+  vig.addColorStop(0.72, isCeladon ? 'rgba(6, 36, 34, 0.08)' : 'rgba(28, 3, 4, 0.16)');
+  vig.addColorStop(1, isCeladon ? 'rgba(4, 24, 22, 0.24)' : 'rgba(20, 2, 3, 0.48)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle satin-silk cross-weave glaze unifying the brocade/porcelain surface
   ctx.save();
-  ctx.strokeStyle = isCeladon ? 'rgba(235, 224, 178, 0.045)' : 'rgba(250, 212, 132, 0.05)';
+  ctx.strokeStyle = isCeladon ? 'rgba(235, 224, 178, 0.05)' : 'rgba(250, 212, 132, 0.05)';
   ctx.lineWidth = 1 * s;
   const step = 18 * s;
   ctx.beginPath();
@@ -784,13 +786,25 @@ function drawRefinedCardBackFrame(
   // Outer burnished-gold border + recessed hairline inner double key-fret frame
   const goldGrad = ctx.createLinearGradient(0, 0, W, H);
   if (isCeladon) {
-    goldGrad.addColorStop(0, '#f4e3a8');
-    goldGrad.addColorStop(0.45, '#caa456');
-    goldGrad.addColorStop(1, '#8c6928');
+    goldGrad.addColorStop(0, '#faecb8');
+    goldGrad.addColorStop(0.45, '#dec06e');
+    goldGrad.addColorStop(1, '#a98338');
   } else {
     goldGrad.addColorStop(0, '#f3d98c');
     goldGrad.addColorStop(0.5, '#c9963a');
     goldGrad.addColorStop(1, '#865618');
+  }
+
+  // Crisp 2px antique-gold perimeter rim stroke on celadon backs for unmistakable silhouette on emerald felt (+0 DC!)
+  if (isCeladon) {
+    const rimGrad = ctx.createLinearGradient(0, 0, W, H);
+    rimGrad.addColorStop(0, '#fdf2c8');
+    rimGrad.addColorStop(0.5, '#e8ca78');
+    rimGrad.addColorStop(1, '#b89040');
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 2.0 * s;
+    drawRoundedRectPath(ctx, 1.5 * s, 1.5 * s, W - 3 * s, H - 3 * s, 18 * s);
+    ctx.stroke();
   }
 
   ctx.strokeStyle = goldGrad;
@@ -798,7 +812,7 @@ function drawRefinedCardBackFrame(
   drawRoundedRectPath(ctx, 7 * s, 7 * s, W - 14 * s, H - 14 * s, 16 * s);
   ctx.stroke();
 
-  ctx.strokeStyle = isCeladon ? 'rgba(232, 206, 136, 0.72)' : 'rgba(236, 196, 108, 0.74)';
+  ctx.strokeStyle = isCeladon ? 'rgba(244, 224, 158, 0.80)' : 'rgba(236, 196, 108, 0.74)';
   ctx.lineWidth = 2.0 * s;
   drawRoundedRectPath(ctx, 17 * s, 17 * s, W - 34 * s, H - 34 * s, 11 * s);
   ctx.stroke();
@@ -925,13 +939,16 @@ function composeRefinedCardBackCanvas(
     ctx.fillStyle = 'rgba(56, 6, 8, 0.14)';
     ctx.fillRect(0, 0, W, H);
   } else {
-    // Museum Longquan celadon porcelain lacquer depth glaze
-    const celGlaze = ctx.createLinearGradient(0, 0, W, H);
-    celGlaze.addColorStop(0, 'rgba(12, 62, 56, 0.24)');
-    celGlaze.addColorStop(0.5, 'rgba(10, 54, 50, 0.16)');
-    celGlaze.addColorStop(1, 'rgba(6, 36, 34, 0.30)');
-    ctx.fillStyle = celGlaze;
+    // Luminous Longquan celadon porcelain glaze (+12% brightness lift for crisp contrast over emerald jade felt!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const celLift = ctx.createLinearGradient(0, 0, W, H);
+    celLift.addColorStop(0, 'rgba(164, 224, 214, 0.16)');
+    celLift.addColorStop(0.5, 'rgba(130, 200, 190, 0.12)');
+    celLift.addColorStop(1, 'rgba(98, 174, 164, 0.10)');
+    ctx.fillStyle = celLift;
     ctx.fillRect(0, 0, W, H);
+    ctx.restore();
   }
 
   drawRefinedCardBackFrame(ctx, W, H, isCeladon);
@@ -958,9 +975,10 @@ function createProceduralCardBackTexture(
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   if (isCeladon) {
-    bg.addColorStop(0, '#16756d');
-    bg.addColorStop(0.5, '#0c4d47');
-    bg.addColorStop(1, '#052725');
+    // Brightened (+12%) Song Longquan celadon jade glaze for crisp separation against emerald felt
+    bg.addColorStop(0, '#2c968c');
+    bg.addColorStop(0.5, '#1b6d65');
+    bg.addColorStop(1, '#0e423d');
   } else {
     bg.addColorStop(0, '#851618');
     bg.addColorStop(0.5, '#590c0e');
@@ -971,8 +989,8 @@ function createProceduralCardBackTexture(
 
   // Centered ornate Song damask diamond lattice framing the circular emblem (zero squash on 256x336)
   const midY = H / 2;
-  ctx.fillStyle = isCeladon ? 'rgba(220, 206, 150, 0.055)' : 'rgba(226, 182, 92, 0.065)';
-  ctx.strokeStyle = isCeladon ? 'rgba(224, 204, 142, 0.44)' : 'rgba(218, 170, 82, 0.46)';
+  ctx.fillStyle = isCeladon ? 'rgba(232, 218, 162, 0.075)' : 'rgba(226, 182, 92, 0.065)';
+  ctx.strokeStyle = isCeladon ? 'rgba(236, 216, 152, 0.52)' : 'rgba(218, 170, 82, 0.46)';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(W / 2, 46);
@@ -983,7 +1001,7 @@ function createProceduralCardBackTexture(
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = isCeladon ? 'rgba(232, 214, 156, 0.28)' : 'rgba(228, 184, 96, 0.28)';
+  ctx.strokeStyle = isCeladon ? 'rgba(240, 224, 166, 0.34)' : 'rgba(228, 184, 96, 0.28)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(W / 2, 66);
@@ -994,15 +1012,15 @@ function createProceduralCardBackTexture(
   ctx.stroke();
 
   // Dark-lacquer central emblem plaque with slender burnished gold ring & calligraphy seal
-  ctx.fillStyle = isCeladon ? '#063430' : '#43080a';
-  ctx.strokeStyle = isCeladon ? '#d8ba70' : '#cfa048';
+  ctx.fillStyle = isCeladon ? '#0d4a44' : '#43080a';
+  ctx.strokeStyle = isCeladon ? '#e6c87e' : '#cfa048';
   ctx.lineWidth = 3.8;
   ctx.beginPath();
   ctx.arc(W / 2, midY, 54, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = isCeladon ? 'rgba(228, 202, 134, 0.52)' : 'rgba(222, 178, 92, 0.52)';
+  ctx.strokeStyle = isCeladon ? 'rgba(238, 214, 148, 0.60)' : 'rgba(222, 178, 92, 0.52)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(W / 2, midY, 44, 0, Math.PI * 2);
@@ -1011,7 +1029,7 @@ function createProceduralCardBackTexture(
   ctx.font = `900 54px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isCeladon ? '#ecd99e' : '#e6c170';
+  ctx.fillStyle = isCeladon ? '#f6e4aa' : '#e6c170';
   ctx.fillText(isCeladon ? '攸' : '湘', W / 2, midY + 3);
 
   drawRefinedCardBackFrame(ctx, W, H, isCeladon);
@@ -1050,13 +1068,13 @@ function createTileSideSandwichTexture(backId: CardBackId, anisotropy: number): 
   grad.addColorStop(0.32, '#ead9b7');
   grad.addColorStop(0.43, '#d7be8f');
   // Middle 14%: Crisp burnished gold + vermilion/jade bamboo-core sandwich seam
-  grad.addColorStop(0.47, isCeladon ? '#9b8240' : '#a67628');
-  grad.addColorStop(0.51, isCeladon ? '#e4c97a' : '#e8be66');
-  grad.addColorStop(0.56, isCeladon ? '#1f6e64' : '#8a1e1a');
-  // Bottom 44%: Deep brocade crimson-rosewood or Longquan celadon backing layer
-  grad.addColorStop(0.62, isCeladon ? '#175c54' : '#6b1214');
-  grad.addColorStop(0.84, isCeladon ? '#0e453f' : '#4c0a0c');
-  grad.addColorStop(1.0, isCeladon ? '#09312d' : '#350608');
+  grad.addColorStop(0.47, isCeladon ? '#b5974c' : '#a67628');
+  grad.addColorStop(0.51, isCeladon ? '#f2d886' : '#e8be66');
+  grad.addColorStop(0.56, isCeladon ? '#2c887d' : '#8a1e1a');
+  // Bottom 44%: Deep brocade crimson-rosewood or luminous Longquan celadon backing layer
+  grad.addColorStop(0.62, isCeladon ? '#23786e' : '#6b1214');
+  grad.addColorStop(0.84, isCeladon ? '#185e56' : '#4c0a0c');
+  grad.addColorStop(1.0, isCeladon ? '#114540' : '#350608');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
@@ -2400,10 +2418,14 @@ export class TileTextureCache {
   private readonly flatFaceMaterialArrays = new Map<string, THREE.Material[]>();
   private readonly backOnlyMaterialArrays = new Map<CardBackId, THREE.Material[]>();
 
-  // Shared live uniforms driving per-instance matching-tile golden glow inside InstancedMesh shaders
+  // Shared live uniforms driving per-instance highlight / Kan-gold / Ting-jade shaders inside InstancedMesh
   private readonly atlasHighlightPulseUniform = { value: 0.52 };
   private readonly atlasHighlightEmissiveUniform = { value: new THREE.Color(0x5c4200) };
   private readonly atlasSideTintUniform = { value: new THREE.Color(0xf6df9c) };
+  private readonly atlasSideKanTintUniform = { value: new THREE.Color(0xf4d888) };
+  private readonly atlasSideKanEmissiveUniform = { value: new THREE.Color(0x764c06) };
+  private readonly atlasSideTingTintUniform = { value: new THREE.Color(0xdcf7e6) };
+  private readonly atlasSideTingEmissiveUniform = { value: new THREE.Color(0x106e4a) };
 
   public sideBoneMaterial!: TileSurfaceMaterial;
   public sideHighlightMaterial!: TileSurfaceMaterial;
@@ -2834,7 +2856,7 @@ export class TileTextureCache {
       let hMat = this.highlightFaceMaterials.get(key);
       if (!hMat) {
         if (this.quality === 'high') {
-          // Dual-roughness Xuan-paper (0.40 matte) vs lacquered brushwork/medallion (0.16 glossy) + golden selection shimmer
+          // Dual-roughness Xuan-paper (0.40 matte) vs satin calligraphy (0.30) + golden selection shimmer (glare-free!)
           hMat = new THREE.MeshPhysicalMaterial({
             map: pair.colorTex,
             bumpMap: pair.bumpTex,
@@ -2842,10 +2864,10 @@ export class TileTextureCache {
             roughnessMap: faceRoughMap,
             roughness: 1.0,
             metalness: 0.02,
-            clearcoat: 0.24,
-            clearcoatRoughness: 0.38,
+            clearcoat: 0.12,
+            clearcoatRoughness: 0.58,
             envMap: this.envMap,
-            envMapIntensity: 0.50,
+            envMapIntensity: 0.38,
             emissive: new THREE.Color(0x5c4200),
             emissiveIntensity: 0.52,
           });
@@ -2856,7 +2878,7 @@ export class TileTextureCache {
             roughness: 1.0,
             metalness: 0.02,
             envMap: this.envMap,
-            envMapIntensity: 0.42,
+            envMapIntensity: 0.34,
             emissive: new THREE.Color(0x5c4200),
             emissiveIntensity: 0.52,
           });
@@ -2875,7 +2897,7 @@ export class TileTextureCache {
     let mat = this.faceMaterials.get(key);
     if (!mat) {
       if (this.quality === 'high') {
-        // Dual-roughness waxed Xuan-paper (0.40 matte ground vs 0.16 lacquered ink/medallion/corner relief)
+        // Dual-roughness waxed Xuan-paper (0.40 matte ground vs 0.30 satin ink/medallion/corner relief, glare-free!)
         mat = new THREE.MeshPhysicalMaterial({
           map: pair.colorTex,
           bumpMap: pair.bumpTex,
@@ -2883,10 +2905,10 @@ export class TileTextureCache {
           roughnessMap: faceRoughMap,
           roughness: 1.0,
           metalness: 0.02,
-          clearcoat: 0.22,
-          clearcoatRoughness: 0.40,
+          clearcoat: 0.10,
+          clearcoatRoughness: 0.60,
           envMap: this.envMap,
-          envMapIntensity: 0.48,
+          envMapIntensity: 0.36,
         });
       } else if (this.quality === 'medium') {
         mat = new THREE.MeshStandardMaterial({
@@ -2895,7 +2917,7 @@ export class TileTextureCache {
           roughness: 1.0,
           metalness: 0.02,
           envMap: this.envMap,
-          envMapIntensity: 0.38,
+          envMapIntensity: 0.32,
         });
       } else {
         mat = new THREE.MeshLambertMaterial({ map: pair.colorTex });
@@ -2957,14 +2979,14 @@ export class TileTextureCache {
     const emissiveUniform = this.atlasHighlightEmissiveUniform;
     const uScaleStr = ATLAS_U_SCALE.toFixed(8);
     const vScaleStr = ATLAS_V_SCALE.toFixed(8);
-    mat.customProgramCacheKey = () => `zipai_instanced_atlas_face_${q}`;
+    mat.customProgramCacheKey = () => `zipai_instanced_atlas_face_v2_${q}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uHighlightPulse = pulseUniform;
       shader.uniforms.uHighlightEmissive = emissiveUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <uv_pars_vertex>',
-          `attribute vec3 aTileAtlas;\nvarying float vTileHighlight;\n#include <uv_pars_vertex>`,
+          `attribute vec4 aTileAtlas;\nvarying float vTileHighlight;\n#include <uv_pars_vertex>`,
         )
         .replace(
           '#include <uv_vertex>',
@@ -2999,34 +3021,51 @@ export class TileTextureCache {
     const pulseUniform = this.atlasHighlightPulseUniform;
     const emissiveUniform = this.atlasHighlightEmissiveUniform;
     const sideTintUniform = this.atlasSideTintUniform;
-    mat.customProgramCacheKey = () => `zipai_instanced_atlas_side_${q}`;
+    const kanTintUniform = this.atlasSideKanTintUniform;
+    const kanEmissiveUniform = this.atlasSideKanEmissiveUniform;
+    const tingTintUniform = this.atlasSideTingTintUniform;
+    const tingEmissiveUniform = this.atlasSideTingEmissiveUniform;
+    mat.customProgramCacheKey = () => `zipai_instanced_atlas_side_v2_${q}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uHighlightPulse = pulseUniform;
       shader.uniforms.uHighlightEmissive = emissiveUniform;
       shader.uniforms.uSideHighlightTint = sideTintUniform;
+      shader.uniforms.uSideKanTint = kanTintUniform;
+      shader.uniforms.uSideKanEmissive = kanEmissiveUniform;
+      shader.uniforms.uSideTingTint = tingTintUniform;
+      shader.uniforms.uSideTingEmissive = tingEmissiveUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <uv_pars_vertex>',
-          `attribute vec3 aTileAtlas;\nvarying float vTileHighlight;\n#include <uv_pars_vertex>`,
+          `attribute vec4 aTileAtlas;\nvarying float vTileHighlight;\nvarying float vSideStyle;\n#include <uv_pars_vertex>`,
         )
         .replace(
           '#include <uv_vertex>',
           `#include <uv_vertex>
-          vTileHighlight = aTileAtlas.z;`,
+          vTileHighlight = aTileAtlas.z;
+          vSideStyle = aTileAtlas.w;`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <uv_pars_fragment>',
-          `varying float vTileHighlight;\nuniform float uHighlightPulse;\nuniform vec3 uHighlightEmissive;\nuniform vec3 uSideHighlightTint;\n#include <uv_pars_fragment>`,
+          `varying float vTileHighlight;\nvarying float vSideStyle;\nuniform float uHighlightPulse;\nuniform vec3 uHighlightEmissive;\nuniform vec3 uSideHighlightTint;\nuniform vec3 uSideKanTint;\nuniform vec3 uSideKanEmissive;\nuniform vec3 uSideTingTint;\nuniform vec3 uSideTingEmissive;\n#include <uv_pars_fragment>`,
         )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
-          diffuseColor.rgb = mix(diffuseColor.rgb, uSideHighlightTint, vTileHighlight * 0.72);`,
+          float isKanSide = step(0.5, vSideStyle) * (1.0 - step(1.5, vSideStyle));
+          float isTingSide = step(1.5, vSideStyle);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSideKanTint, isKanSide * 0.78);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSideTingTint, isTingSide * 0.80);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSideHighlightTint, vTileHighlight * 0.76);`,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
+          float isKanE = step(0.5, vSideStyle) * (1.0 - step(1.5, vSideStyle)) * (1.0 - vTileHighlight);
+          float isTingE = step(1.5, vSideStyle) * (1.0 - vTileHighlight);
+          totalEmissiveRadiance += uSideKanEmissive * (isKanE * 0.42);
+          totalEmissiveRadiance += uSideTingEmissive * (isTingE * 0.34);
           totalEmissiveRadiance += uHighlightEmissive * (vTileHighlight * uHighlightPulse * 0.85);`,
         );
     };
@@ -3034,7 +3073,7 @@ export class TileTextureCache {
 
   /**
    * Returns a 2-material array [instancedSideMat, instancedFaceAtlasMat] for rendering ALL face-up
-   * tabletop melds & discards in 1 InstancedMesh (2 DrawCalls total regardless of tile count!).
+   * tabletop melds, discards, and 3D foreground hand tiles in InstancedMesh (2 DrawCalls per layer!).
    */
   public getInstancedFlatFaceMaterials(backId: CardBackId = 'brocade'): THREE.Material[] {
     let arr = this.instancedFlatFaceMaterialArrays.get(backId);
@@ -3078,10 +3117,10 @@ export class TileTextureCache {
             roughnessMap: atlas.roughnessTex,
             roughness: 1.0,
             metalness: 0.02,
-            clearcoat: 0.22,
-            clearcoatRoughness: 0.40,
+            clearcoat: 0.10,
+            clearcoatRoughness: 0.60,
             envMap: this.envMap,
-            envMapIntensity: 0.48,
+            envMapIntensity: 0.36,
           });
         } else if (this.quality === 'medium') {
           this.instancedFaceAtlasMat = new THREE.MeshStandardMaterial({
@@ -3090,7 +3129,7 @@ export class TileTextureCache {
             roughness: 1.0,
             metalness: 0.02,
             envMap: this.envMap,
-            envMapIntensity: 0.38,
+            envMapIntensity: 0.32,
           });
         } else {
           this.instancedFaceAtlasMat = new THREE.MeshLambertMaterial({ map: atlas.colorTex });

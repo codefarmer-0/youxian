@@ -33,6 +33,7 @@ export interface ServerConfig {
   wsHeartbeatTimeoutMs: number;
   httpRateLimitPerMin: number;
   wsRateLimitPerSec: number;
+  chatQuickCooldownMs: number;
   chatTextCooldownMs: number;
   chatVoiceCooldownMs: number;
   chatPropCooldownMs: number;
@@ -93,6 +94,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     wsHeartbeatTimeoutMs: envInt('WS_HEARTBEAT_TIMEOUT_MS', 45000),
     httpRateLimitPerMin: envInt('HTTP_RATE_LIMIT_PER_MIN', 180),
     wsRateLimitPerSec: envInt('WS_RATE_LIMIT_PER_SEC', 20),
+    chatQuickCooldownMs: envInt('CHAT_QUICK_COOLDOWN_MS', 800),
     chatTextCooldownMs: envInt('CHAT_TEXT_COOLDOWN_MS', 1000),
     chatVoiceCooldownMs: envInt('CHAT_VOICE_COOLDOWN_MS', 1500),
     chatPropCooldownMs: envInt('CHAT_PROP_COOLDOWN_MS', 1000),

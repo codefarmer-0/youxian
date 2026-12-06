@@ -17,18 +17,33 @@ export async function readJsonBody<T = Record<string, unknown>>(
   maxBytes = 1024 * 256
 ): Promise<T> {
   return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers['content-length']);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      // Drain gently without destroying the socket so clients/proxies cleanly receive 413 JSON
+      req.resume();
+      reject(new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds limit'));
+      return;
+    }
+
     const chunks: Buffer[] = [];
     let total = 0;
+    let exceeded = false;
     req.on('data', (chunk: Buffer) => {
+      if (exceeded) return;
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds limit'));
-        req.destroy();
+        exceeded = true;
+        chunks.length = 0;
+        req.resume();
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (exceeded) {
+        reject(new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds limit'));
+        return;
+      }
       if (chunks.length === 0) {
         resolve({} as T);
         return;
@@ -55,13 +70,17 @@ export function sendJson(
   corsOrigin = '*'
 ): void {
   const payload = JSON.stringify(body);
-  res.writeHead(statusCode, {
+  const headers: Record<string, string | number> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(payload),
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Admin-Key,X-Idempotency-Key,X-Signature',
-  });
+  };
+  if (statusCode === 413) {
+    headers.Connection = 'close';
+  }
+  res.writeHead(statusCode, headers);
   res.end(payload);
 }
 

@@ -75,6 +75,8 @@ interface InternalRoom {
   completedReplays: SavedRoundReplayInput[];
   turnTimer: ReturnType<typeof setTimeout> | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
+  aiTimerMode: 'action' | 'grace' | null;
+  disconnectedAt: Partial<Record<SeatIndex, number>>;
   dissolveTimer: ReturnType<typeof setTimeout> | null;
   roundEndTimer: ReturnType<typeof setTimeout> | null;
   stepTimer: ReturnType<typeof setTimeout> | null;
@@ -91,6 +93,7 @@ interface QueueEntry {
 
 const AI_NAMES = ['攸县老汤', '洣水阿娇', '大同桥琴仔'];
 const AI_AVATARS = ['portrait-laotang', 'portrait-ajiao', 'portrait-qinzai'];
+const DISCONNECT_AI_GRACE_MS = 6000;
 
 const SENSITIVE_WORDS = [
   '傻逼',
@@ -182,6 +185,8 @@ export class RoomManager implements RoomApiHooks {
   private readonly roomsByCode = new Map<string, InternalRoom>();
   private readonly userRoomCode = new Map<string, string>();
   private readonly connections = new Map<string, ClientConnection>();
+  private readonly chatQuickLastSent = new Map<string, number>();
+  private readonly chatEmojiLastSent = new Map<string, number>();
   private readonly chatTextLastSent = new Map<string, number>();
   private readonly chatVoiceLastSent = new Map<string, number>();
   private readonly chatPropLastSent = new Map<string, number>();
@@ -212,13 +217,23 @@ export class RoomManager implements RoomApiHooks {
       if (room && room.status !== 'FINISHED') {
         const seat = this.findUserSeat(room, userId);
         if (seat !== null && room.players[seat]) {
+          const wasOffline = !room.players[seat]!.isOnline;
           room.players[seat]!.isOnline = true;
+          delete room.disconnectedAt[seat];
           this.broadcastToRoom(room, {
             type: 'PLAYER_PRESENCE',
             seat,
             isOnline: true,
             isAutoPlay: room.players[seat]!.isAutoPlay,
           });
+          if (wasOffline && room.aiTimer) {
+            clearTimeout(room.aiTimer);
+            room.aiTimer = null;
+            room.aiTimerMode = null;
+            if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
+              this.schedulePendingAiActions(room);
+            }
+          }
         }
         return { activeRoomCode };
       }
@@ -240,6 +255,7 @@ export class RoomManager implements RoomApiHooks {
     const seat = this.findUserSeat(room, userId);
     if (seat !== null && room.players[seat]) {
       room.players[seat]!.isOnline = false;
+      room.disconnectedAt[seat] = Date.now();
       this.broadcastToRoom(room, {
         type: 'PLAYER_PRESENCE',
         seat,
@@ -251,6 +267,18 @@ export class RoomManager implements RoomApiHooks {
       if (room.status === 'PLAYING' && room.gameState?.phase === 'ROUND_END') {
         room.nextRoundReadySeats.add(seat);
         this.tryAdvanceRoundIfAllReady(room);
+      }
+
+      // If a dissolve vote is pending when this player disconnects, auto-agree so they don't stall the table
+      if (room.dissolveVote && room.dissolveVote.votes[seat] === 'PENDING') {
+        room.dissolveVote.votes[seat] = 'AGREE';
+        this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: room.dissolveVote });
+        this.checkDissolveOutcome(room);
+      }
+
+      // Schedule AI takeover check (honors 6s reconnect grace in production)
+      if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
+        this.schedulePendingAiActions(room);
       }
     }
   }
@@ -474,6 +502,8 @@ export class RoomManager implements RoomApiHooks {
       completedReplays: [],
       turnTimer: null,
       aiTimer: null,
+      aiTimerMode: null,
+      disconnectedAt: {},
       dissolveTimer: null,
       roundEndTimer: null,
       stepTimer: null,
@@ -839,12 +869,38 @@ export class RoomManager implements RoomApiHooks {
     if (room.status !== 'PLAYING' || !room.gameState) {
       throw new HttpError(409, 'GAME_NOT_PLAYING', 'No active game in this room');
     }
-    if (room.isStepping) {
-      throw new HttpError(409, 'ACTION_STEPPING', '牌局正在翻牌结算中，请稍候');
-    }
     const seat = this.findUserSeat(room, userId);
     if (seat === null) {
       throw new HttpError(403, 'NOT_IN_ROOM', 'You are not seated in this room');
+    }
+
+    const isClaimAction =
+      action.type === 'PASS' ||
+      action.type === 'CHI' ||
+      action.type === 'PENG' ||
+      action.type === 'HU';
+
+    if (room.isStepping) {
+      if (isClaimAction) {
+        // Stale in-flight claim arrived after a higher-priority claim resolved and started stepping
+        return;
+      }
+      throw new HttpError(409, 'ACTION_STEPPING', '牌局正在翻牌结算中，请稍候');
+    }
+
+    if (isClaimAction) {
+      const state = room.gameState;
+      if (state.phase !== 'WAIT_CLAIM') {
+        // Stale in-flight PASS/CHI/PENG/HU arrived after WAIT_CLAIM already resolved; ignore idempotently
+        return;
+      }
+      const pendingEntry = state.pendingClaims.find(
+        (entry) => entry.seat === seat && entry.chosen === null
+      );
+      if (!pendingEntry) {
+        // Seat already acted or is not eligible in the current WAIT_CLAIM window
+        return;
+      }
     }
 
     // Manual action cancels trusteeship if player clicks actively
@@ -902,6 +958,7 @@ export class RoomManager implements RoomApiHooks {
     if (!enabled && room.aiTimer) {
       clearTimeout(room.aiTimer);
       room.aiTimer = null;
+      room.aiTimerMode = null;
     }
     if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
       this.schedulePendingAiActions(room);
@@ -912,6 +969,14 @@ export class RoomManager implements RoomApiHooks {
     const room = this.requireUserRoom(userId);
     const seat = this.findUserSeat(room, userId);
     if (seat === null) return;
+
+    if (room.config.roomMode === 'GOLD') {
+      throw new HttpError(
+        400,
+        'GOLD_ROOM_NO_DISSOLVE',
+        '金币场对局不可中途解散，离桌将自动托管完成结算'
+      );
+    }
 
     if (room.status === 'WAITING') {
       if (room.ownerUserId === userId) {
@@ -930,7 +995,7 @@ export class RoomManager implements RoomApiHooks {
     const votes: Record<number, 'AGREE' | 'REJECT' | 'PENDING'> = {};
     for (const s of ALL_SEATS) {
       const p = room.players[s];
-      if (s === seat || !p || p.isAi) {
+      if (s === seat || !p || p.isAi || !p.isOnline) {
         votes[s] = 'AGREE';
       } else {
         votes[s] = 'PENDING';
@@ -969,10 +1034,19 @@ export class RoomManager implements RoomApiHooks {
     const room = this.requireUserRoom(userId);
     const seat = this.findUserSeat(room, userId);
     if (seat === null || !room.players[seat]) return;
+
+    const now = Date.now();
+    const lastSent = this.chatQuickLastSent.get(userId) ?? 0;
+    if (now - lastSent < this.config.chatQuickCooldownMs) {
+      throw new HttpError(429, 'CHAT_RATE_LIMITED', '发送快捷语过于频繁，请稍后再试');
+    }
+
     const msg = QUICK_CHAT_MESSAGES.find((q) => q.id === quickId);
     if (!msg) {
       throw new HttpError(400, 'INVALID_QUICK_CHAT', 'Unknown quick chat message id');
     }
+
+    this.chatQuickLastSent.set(userId, now);
     this.broadcastToRoom(room, {
       type: 'CHAT_BROADCAST',
       seat,
@@ -982,7 +1056,7 @@ export class RoomManager implements RoomApiHooks {
       contentId: msg.id,
       text: msg.text,
       messageId: randomId('msg'),
-      sentAt: Date.now(),
+      sentAt: now,
     });
   }
 
@@ -990,10 +1064,19 @@ export class RoomManager implements RoomApiHooks {
     const room = this.requireUserRoom(userId);
     const seat = this.findUserSeat(room, userId);
     if (seat === null || !room.players[seat]) return;
+
+    const now = Date.now();
+    const lastSent = this.chatEmojiLastSent.get(userId) ?? 0;
+    if (now - lastSent < this.config.chatQuickCooldownMs) {
+      throw new HttpError(429, 'CHAT_RATE_LIMITED', '发送表情过于频繁，请稍后再试');
+    }
+
     const emoji = CHAT_EMOJIS.find((e) => e.id === emojiId);
     if (!emoji) {
       throw new HttpError(400, 'INVALID_EMOJI', 'Unknown emoji id');
     }
+
+    this.chatEmojiLastSent.set(userId, now);
     this.broadcastToRoom(room, {
       type: 'CHAT_BROADCAST',
       seat,
@@ -1003,7 +1086,7 @@ export class RoomManager implements RoomApiHooks {
       contentId: emoji.id,
       text: emoji.symbol,
       messageId: randomId('msg'),
-      sentAt: Date.now(),
+      sentAt: now,
     });
   }
 
@@ -1251,6 +1334,8 @@ export class RoomManager implements RoomApiHooks {
       completedReplays: [],
       turnTimer: null,
       aiTimer: null,
+      aiTimerMode: null,
+      disconnectedAt: {},
       dissolveTimer: null,
       roundEndTimer: null,
       stepTimer: null,
@@ -1682,18 +1767,58 @@ export class RoomManager implements RoomApiHooks {
     return computeStepDelayMs(this.getEffectiveAiDelayMs(room));
   }
 
+  private getDisconnectGraceMs(): number {
+    return this.config.aiActionDelayMs < 100 ? 0 : DISCONNECT_AI_GRACE_MS;
+  }
+
   private schedulePendingAiActions(room: InternalRoom): void {
     const state = room.gameState;
     if (!state || room.isStepping || isRoundOver(state)) return;
 
+    const now = Date.now();
+    const graceMs = this.getDisconnectGraceMs();
     const waiting = getWaitingSeats(state);
+
+    let minGraceRemainMs = Infinity;
     const aiReadySeat = waiting.find((s) => {
       const p = room.players[s];
-      return p !== null && (p.isAi || p.isAutoPlay || !p.isOnline);
+      if (!p) return false;
+      if (p.isAi || p.isAutoPlay) return true;
+      if (!p.isOnline) {
+        if (graceMs <= 0) return true;
+        const offlineSince = room.disconnectedAt[s] ?? now;
+        const elapsed = now - offlineSince;
+        if (elapsed >= graceMs) return true;
+        minGraceRemainMs = Math.min(minGraceRemainMs, graceMs - elapsed);
+      }
+      return false;
     });
 
-    if (aiReadySeat === undefined) return;
-    if (room.aiTimer) return;
+    if (aiReadySeat === undefined) {
+      // Only offline human(s) still within reconnect grace are waiting -> schedule grace wakeup if not already scheduled
+      if (Number.isFinite(minGraceRemainMs) && !room.aiTimer) {
+        room.aiTimerMode = 'grace';
+        room.aiTimer = setTimeout(() => {
+          room.aiTimer = null;
+          room.aiTimerMode = null;
+          if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) {
+            return;
+          }
+          this.schedulePendingAiActions(room);
+        }, Math.max(50, Math.ceil(minGraceRemainMs)));
+      }
+      return;
+    }
+
+    if (room.aiTimer) {
+      if (room.aiTimerMode === 'grace') {
+        clearTimeout(room.aiTimer);
+        room.aiTimer = null;
+        room.aiTimerMode = null;
+      } else {
+        return;
+      }
+    }
 
     // Preview AI decision: silent PASS while other seats are still pending uses short delay
     // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
@@ -1709,12 +1834,14 @@ export class RoomManager implements RoomApiHooks {
       ? Math.min(350, effectiveAiDelay)
       : effectiveAiDelay;
 
+    room.aiTimerMode = 'action';
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
+      room.aiTimerMode = null;
       if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) return;
       const actor = room.players[aiReadySeat];
       if (!actor || (!actor.isAi && !actor.isAutoPlay && actor.isOnline)) {
-        // Human cancelled auto-play before timer fired; reschedule only if another AI/auto seat is waiting
+        // Human cancelled auto-play or reconnected before timer fired; reschedule only if another AI/auto seat is waiting
         this.schedulePendingAiActions(room);
         return;
       }
@@ -1882,6 +2009,7 @@ export class RoomManager implements RoomApiHooks {
     if (room.aiTimer) {
       clearTimeout(room.aiTimer);
       room.aiTimer = null;
+      room.aiTimerMode = null;
     }
     if (room.roundEndTimer) {
       clearTimeout(room.roundEndTimer);

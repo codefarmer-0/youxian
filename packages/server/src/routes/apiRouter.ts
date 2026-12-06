@@ -524,13 +524,22 @@ export function createApiHandler(ctx: ApiContext) {
           itemId?: string;
           provider?: string;
           channel?: string;
+          idempotencyKey?: string;
         }>(req);
+        const headerIdemRaw = req.headers['x-idempotency-key'];
+        const headerIdem = Array.isArray(headerIdemRaw) ? headerIdemRaw[0] : headerIdemRaw;
         const order = ctx.economy.createOrder(
           user.id,
           String(body.itemId ?? body.productId ?? ''),
-          body.channel ?? body.provider ?? 'sandbox'
+          body.channel ?? body.provider ?? 'sandbox',
+          headerIdem ?? body.idempotencyKey
         );
-        sendJson(res, 201, { ok: true, data: order }, ctx.config.corsOrigin);
+        sendJson(
+          res,
+          order.deduplicated ? 200 : 201,
+          { ok: true, data: order },
+          ctx.config.corsOrigin
+        );
         return;
       }
 
@@ -677,6 +686,15 @@ export function createApiHandler(ctx: ApiContext) {
         return;
       }
 
+      if (method === 'DELETE' && clubDetailMatch) {
+        const user = requireAuth(req);
+        const clubId = clubDetailMatch.params.clubId;
+        const liveTables = ctx.rooms.listLiveClubTables(clubId);
+        const result = ctx.clubs.dissolveClub(clubId, user.id, liveTables.length);
+        sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
+        return;
+      }
+
       const clubJoinMatch = matchRoute('/api/clubs/:clubId/join', pathname);
       if (method === 'POST' && clubJoinMatch) {
         const user = requireAuth(req);
@@ -684,6 +702,18 @@ export function createApiHandler(ctx: ApiContext) {
           res,
           200,
           { ok: true, data: ctx.clubs.requestJoin(clubJoinMatch.params.clubId, user.id) },
+          ctx.config.corsOrigin
+        );
+        return;
+      }
+
+      const clubLeaveMatch = matchRoute('/api/clubs/:clubId/leave', pathname);
+      if (method === 'POST' && clubLeaveMatch) {
+        const user = requireAuth(req);
+        sendJson(
+          res,
+          200,
+          { ok: true, data: ctx.clubs.leaveClub(clubLeaveMatch.params.clubId, user.id) },
           ctx.config.corsOrigin
         );
         return;

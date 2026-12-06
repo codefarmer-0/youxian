@@ -548,5 +548,6 @@ export interface LeaderboardEntry {
   avatar: string;
   gold: number;
   totalWins: number;
+  totalScore?: number;
   winRate: number;
 }

@@ -123,11 +123,7 @@ export const ServerConfigControl: React.FC<{
         type="text"
         value={urlInput}
         onChange={(e) => setUrlInput(e.target.value)}
-        placeholder={
-          isNative
-            ? `默认 ${DEFAULT_APK_SERVER_URL}`
-            : `例如 ${DEFAULT_APK_SERVER_URL}（留空默认同源）`
-        }
+        placeholder={DEFAULT_APK_SERVER_URL}
         style={{
           height: dense ? 26 : 30,
           borderRadius: 7,

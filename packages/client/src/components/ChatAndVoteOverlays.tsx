@@ -8,6 +8,7 @@ import {
 } from '@youxian/shared';
 import type { ChatHistoryItemVM, DismissVoteVM, SeatVM } from '../types/viewModel';
 import { soundEngine } from '../utils/audio';
+import { useViewport } from '../utils/fullscreen';
 import { voicePlaybackQueue } from '../utils/voiceRecorder';
 import { BellIcon, ChatIcon, EmojiMaskIcon, GiftPropIcon, MicIcon, VoiceIcon } from './GuofengIcons';
 import { PlayerAvatar } from './Avatars';
@@ -491,9 +492,30 @@ export const DismissVoteModal: React.FC<{
   mySeat: number;
   onVote: (agree: boolean) => void;
 }> = ({ vote, seats, mySeat, onVote }) => {
+  const vp = useViewport();
+  const isNarrowPortrait = vp.width <= 430;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const totalSecRef = useRef<{ expiresAt: number; totalSec: number }>({
+    expiresAt: vote.expiresAt,
+    totalSec: Math.max(30, Math.ceil((vote.expiresAt - Date.now()) / 1000)),
+  });
+
+  if (totalSecRef.current.expiresAt !== vote.expiresAt) {
+    totalSecRef.current = {
+      expiresAt: vote.expiresAt,
+      totalSec: Math.max(30, Math.ceil((vote.expiresAt - Date.now()) / 1000)),
+    };
+  }
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, []);
+
   const myStatus = vote.votes[mySeat] || 'pending';
-  const remainSec = Math.max(0, Math.ceil((vote.expiresAt - Date.now()) / 1000));
-  const pct = Math.max(0, Math.min(100, (remainSec / 60) * 100));
+  const remainSec = Math.max(0, Math.ceil((vote.expiresAt - nowMs) / 1000));
+  const totalSec = Math.max(30, totalSecRef.current.totalSec);
+  const pct = Math.max(0, Math.min(100, (remainSec / totalSec) * 100));
 
   return (
     <ModalShell
@@ -557,7 +579,13 @@ export const DismissVoteModal: React.FC<{
           />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: isNarrowPortrait ? '1fr' : '1fr 1fr',
+            gap: isNarrowPortrait ? 6 : 8,
+          }}
+        >
           {seats.map((s) => {
             const st = vote.votes[s.seatIndex] || 'pending';
             return (
@@ -568,7 +596,8 @@ export const DismissVoteModal: React.FC<{
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
-                  padding: '6px 9px',
+                  padding: isNarrowPortrait ? '5px 10px' : '6px 9px',
+                  minHeight: isNarrowPortrait ? 38 : undefined,
                   borderRadius: 10,
                   background: 'rgba(0,0,0,0.34)',
                   border:
@@ -581,7 +610,7 @@ export const DismissVoteModal: React.FC<{
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                  <PlayerAvatar seed={s.avatar || s.userId} name={s.nickname} size={28} isDealer={s.isDealer} />
+                  <PlayerAvatar seed={s.avatar || s.userId} name={s.nickname} size={isNarrowPortrait ? 26 : 28} isDealer={s.isDealer} />
                   <span style={{ color: '#fff6df', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {s.nickname}
                   </span>

@@ -95,14 +95,23 @@ export function attachWebSocketServer(params: {
         return;
       }
 
-      let msg: ClientMessage;
+      let parsed: unknown;
       try {
         const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
-        msg = JSON.parse(text) as ClientMessage;
+        parsed = JSON.parse(text);
       } catch {
         safeSend(ws, { type: 'ERROR', code: 'INVALID_JSON', message: 'Invalid JSON payload' });
         return;
       }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        safeSend(ws, {
+          type: 'ERROR',
+          code: 'INVALID_JSON',
+          message: 'Message payload must be a JSON object',
+        });
+        return;
+      }
+      const msg = parsed as ClientMessage;
 
       try {
         if (msg.type === 'PING') {
@@ -158,6 +167,9 @@ export function attachWebSocketServer(params: {
             rooms.setRoomAiSpeed(user.id, msg.aiActionDelayMs);
             break;
           case 'GAME_ACTION':
+            if (!msg.action || typeof msg.action !== 'object' || Array.isArray(msg.action)) {
+              throw new HttpError(400, 'ILLEGAL_ACTION', 'Invalid action payload');
+            }
             rooms.handleGameAction(user.id, msg.action);
             break;
           case 'NEXT_ROUND':

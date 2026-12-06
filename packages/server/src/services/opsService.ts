@@ -361,9 +361,9 @@ export class OpsService {
 
     const rows = this.db.db
       .prepare(
-        `SELECT id, nickname, avatar, gold, total_games, total_wins
+        `SELECT id, nickname, avatar, gold, total_games, total_wins, total_score
          FROM users
-         WHERE banned_until <= ?
+         WHERE banned_until <= ? AND role != 'admin'
          ORDER BY ${orderBy}
          LIMIT ?`
       )
@@ -374,6 +374,7 @@ export class OpsService {
       gold: number;
       total_games: number;
       total_wins: number;
+      total_score: number;
     }>;
 
     return rows.map((r, idx) => ({
@@ -383,6 +384,7 @@ export class OpsService {
       avatar: r.avatar,
       gold: r.gold,
       totalWins: r.total_wins,
+      totalScore: r.total_score,
       winRate: r.total_games > 0 ? Number(((r.total_wins / r.total_games) * 100).toFixed(1)) : 0,
     }));
   }
@@ -761,6 +763,9 @@ export class OpsService {
           throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be a string');
         }
         const cleaned = input.nickname.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+        if (/[<>]/.test(cleaned)) {
+          throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must not contain < or > characters');
+        }
         if (cleaned.length < 1 || cleaned.length > 20) {
           throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be 1-20 characters');
         }

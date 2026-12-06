@@ -112,6 +112,7 @@ export const ShopModal: React.FC<{
   const [toast, setToast] = useState<string | null>(null);
   const vp = useViewport();
   const isUltraShort = vp.height <= 400;
+  const isNarrowShop = vp.width <= 520;
 
   const filtered = cat === 'all' ? items : items.filter((i) => i.category === cat);
 
@@ -219,7 +220,13 @@ export const ShopModal: React.FC<{
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: isUltraShort ? 6 : 8, flexWrap: 'wrap' }}>
+        <div
+          style={
+            isNarrowShop
+              ? { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }
+              : { display: 'flex', gap: isUltraShort ? 6 : 8, flexWrap: 'wrap' }
+          }
+        >
           {(
             [
               ['all', '全部商品'],
@@ -236,7 +243,12 @@ export const ShopModal: React.FC<{
                 setCat(k);
               }}
               className={cat === k ? 'btn-gold' : 'btn-wood'}
-              style={{ padding: isUltraShort ? '4px 11px' : '6px 14px', fontSize: isUltraShort ? 11.5 : 12, minHeight: isUltraShort ? 28 : 34 }}
+              style={{
+                padding: isNarrowShop ? '5px 2px' : isUltraShort ? '4px 11px' : '6px 14px',
+                fontSize: isNarrowShop || isUltraShort ? 11.5 : 12,
+                minHeight: isNarrowShop ? 30 : isUltraShort ? 28 : 34,
+                whiteSpace: 'nowrap',
+              }}
             >
               {label}
             </button>
@@ -258,7 +270,14 @@ export const ShopModal: React.FC<{
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: isUltraShort ? 8 : 10, paddingTop: isUltraShort ? 0 : 4 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: isNarrowShop ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(175px, 1fr))',
+            gap: isUltraShort ? 6 : isNarrowShop ? 8 : 10,
+            paddingTop: isUltraShort ? 0 : 4,
+          }}
+        >
           {filtered.map((item) => {
             const displayName = normalizeShopName(item.name);
             const displayDesc = normalizeShopDesc(item.description);
@@ -273,13 +292,13 @@ export const ShopModal: React.FC<{
                   border: '1.5px solid rgba(236, 190, 82, 0.5)',
                   boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
                   borderRadius: 13,
-                  padding: isUltraShort ? '8px 8px 7px' : '12px 11px 10px',
+                  padding: isUltraShort ? '6px 7px 6px' : isNarrowShop ? '8px 7px 7px' : '12px 11px 10px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   textAlign: 'center',
-                  gap: isUltraShort ? 4 : 7,
+                  gap: isUltraShort ? 3.5 : isNarrowShop ? 4 : 7,
                 }}
               >
                 {item.tag && (
@@ -306,8 +325,8 @@ export const ShopModal: React.FC<{
                 {/* Hand-Painted AAA Treasure Showcase Pedestal (softened border + warm-gold center glow) */}
                 <div
                   style={{
-                    width: isUltraShort ? 56 : 84,
-                    height: isUltraShort ? 56 : 84,
+                    width: isUltraShort || isNarrowShop ? 54 : 84,
+                    height: isUltraShort || isNarrowShop ? 54 : 84,
                     borderRadius: 14,
                     overflow: 'hidden',
                     background: 'radial-gradient(circle, rgba(253, 224, 71, 0.14) 0%, rgba(16, 7, 4, 0.72) 72%)',
@@ -333,19 +352,19 @@ export const ShopModal: React.FC<{
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
+                  <div style={{ fontSize: isNarrowShop ? 12.5 : 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
                     {displayName}
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#cbb78e', marginTop: 2 }}>{displayDesc}</div>
+                  <div style={{ fontSize: isNarrowShop ? 10 : 10.5, color: '#cbb78e', marginTop: 2 }}>{displayDesc}</div>
                 </div>
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: 7,
+                    gap: isNarrowShop ? 5 : 7,
                     flexWrap: 'wrap',
-                    fontSize: 11.5,
+                    fontSize: isNarrowShop ? 11 : 11.5,
                     color: '#86efac',
                     fontWeight: 800,
                   }}
@@ -363,10 +382,15 @@ export const ShopModal: React.FC<{
                 </div>
                 <button
                   type="button"
-                  disabled={buyingId === item.id}
+                  disabled={buyingId !== null}
                   onClick={() => handleBuy(item)}
                   className="btn-gold"
-                  style={{ width: '100%', padding: '6px 0', fontSize: 12.5, minHeight: 34 }}
+                  style={{
+                    width: '100%',
+                    padding: isUltraShort || isNarrowShop ? '4px 0' : '6px 0',
+                    fontSize: isNarrowShop ? 11.5 : 12.5,
+                    minHeight: isUltraShort || isNarrowShop ? 30 : 34,
+                  }}
                 >
                   {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
                 </button>
@@ -389,6 +413,8 @@ export const SignInModal: React.FC<{
 }> = ({ days, streak, canClaimToday, onClaim, onClose }) => {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const vp = useViewport();
+  const isNarrowSignIn = vp.width <= 520;
 
   const handleClaim = async () => {
     setBusy(true);
@@ -405,8 +431,14 @@ export const SignInModal: React.FC<{
 
   return (
     <ModalShell title="每日签到有礼" subtitle={`已连续签到 ${streak} 天 · 满 7 天赠送元宝豪礼`} onClose={onClose} width={560} ornament="imperial">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 7 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isNarrowSignIn ? 10 : 12 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: isNarrowSignIn ? 'repeat(3, minmax(0, 1fr))' : 'repeat(6, minmax(0, 1fr))',
+            gap: isNarrowSignIn ? 8 : 7,
+          }}
+        >
           {days.map((d) =>
             d.day === 7 ? (
               <div
@@ -415,11 +447,11 @@ export const SignInModal: React.FC<{
                 style={{
                   gridColumn: '1 / -1',
                   borderRadius: 12,
-                  padding: '9px 14px',
+                  padding: isNarrowSignIn ? '8px 10px' : '9px 14px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 12,
+                  gap: isNarrowSignIn ? 8 : 12,
                   opacity: d.claimed ? 0.78 : 1,
                   border: d.isToday
                     ? '1.5px solid #fde047'
@@ -434,14 +466,14 @@ export const SignInModal: React.FC<{
                   boxShadow: '0 4px 14px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,244,196,0.22)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: isNarrowSignIn ? 8 : 11, minWidth: 0 }}>
                   <img
                     src="./art/shop_imperial_bundle.webp"
                     alt="七日御赐礼盒"
                     draggable={false}
                     style={{
-                      width: 54,
-                      height: 54,
+                      width: isNarrowSignIn ? 44 : 54,
+                      height: isNarrowSignIn ? 44 : 54,
                       borderRadius: 10,
                       objectFit: 'cover',
                       flexShrink: 0,
@@ -452,11 +484,12 @@ export const SignInModal: React.FC<{
                   <div style={{ textAlign: 'left', minWidth: 0 }}>
                     <div
                       style={{
-                        fontSize: 13.5,
+                        fontSize: isNarrowSignIn ? 12.5 : 13.5,
                         fontWeight: 900,
                         color: '#fef08a',
                         fontFamily: 'var(--font-serif)',
-                        letterSpacing: 0.6,
+                        letterSpacing: 0.4,
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       第 7 天 · 御赐尊享豪礼
@@ -465,10 +498,10 @@ export const SignInModal: React.FC<{
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 10,
+                        gap: isNarrowSignIn ? 7 : 10,
                         flexWrap: 'wrap',
                         marginTop: 3,
-                        fontSize: 12.5,
+                        fontSize: isNarrowSignIn ? 11.5 : 12.5,
                         fontWeight: 900,
                       }}
                     >
@@ -761,19 +794,36 @@ export const ReliefModal: React.FC<{
 /* ===== 亲友圈 / 茶楼弹窗 (Teahouse / Club) ===== */
 export const TeahouseModal: React.FC<{
   clubs: TeahouseClubVM[];
+  currentUserId?: string;
   onCreateClub: (name: string) => Promise<void>;
   onJoinClub: (code: string) => Promise<void>;
+  onLeaveClub?: (clubId: string) => Promise<void>;
+  onDissolveClub?: (clubId: string) => Promise<void>;
   onQuickStartTable: (club: TeahouseClubVM) => void;
   onJoinTable: (roomCode: string) => void;
   onClose: () => void;
-}> = ({ clubs, onCreateClub, onJoinClub, onQuickStartTable, onJoinTable, onClose }) => {
+}> = ({
+  clubs,
+  currentUserId,
+  onCreateClub,
+  onJoinClub,
+  onLeaveClub,
+  onDissolveClub,
+  onQuickStartTable,
+  onJoinTable,
+  onClose,
+}) => {
+  const vp = useViewport();
+  const isStacked = vp.width <= 540;
   const [selectedId, setSelectedId] = useState<string>(clubs[0]?.id || '');
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<null | { type: 'leave' | 'dissolve'; clubId: string; clubName: string }>(null);
 
   const activeClub = clubs.find((c) => c.id === selectedId) || clubs[0];
+  const isClubOwner = Boolean(activeClub && currentUserId && activeClub.ownerUserId === currentUserId);
 
   return (
     <ModalShell title="亲友圈 · 湘韵茶楼" subtitle="熟人约局专属茶社，开桌战绩自动留存" onClose={onClose} width={660}>
@@ -862,9 +912,35 @@ export const TeahouseModal: React.FC<{
 
         {msg && <div style={{ fontSize: 12, color: '#fde68a' }}>{msg}</div>}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: 10, minHeight: 190 }}>
-          {/* Club list */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderRight: '1px solid rgba(230,182,71,0.2)', paddingRight: 8 }}>
+        <div
+          style={
+            isStacked
+              ? { display: 'flex', flexDirection: 'column', gap: 10, minHeight: 190 }
+              : { display: 'grid', gridTemplateColumns: '180px 1fr', gap: 10, minHeight: 190 }
+          }
+        >
+          {/* Club list (Horizontal scrollable capsule strip on <=540px portrait, sidebar on landscape/desktop) */}
+          <div
+            style={
+              isStacked
+                ? {
+                    display: 'flex',
+                    flexDirection: 'row',
+                    gap: 8,
+                    overflowX: 'auto',
+                    paddingBottom: 6,
+                    borderBottom: '1px solid rgba(230,182,71,0.22)',
+                    WebkitOverflowScrolling: 'touch',
+                  }
+                : {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    borderRight: '1px solid rgba(230,182,71,0.2)',
+                    paddingRight: 8,
+                  }
+            }
+          >
             {clubs.length === 0 ? (
               <div style={{ fontSize: 12, color: '#cbb78e' }}>暂无茶楼，快创建一个吧</div>
             ) : (
@@ -875,17 +951,20 @@ export const TeahouseModal: React.FC<{
                   onClick={() => {
                     soundEngine.playClick();
                     setSelectedId(c.id);
+                    setConfirmAction(null);
                   }}
                   style={{
                     textAlign: 'left',
-                    padding: '8px 10px',
+                    padding: isStacked ? '6px 11px' : '8px 10px',
                     borderRadius: 9,
-                    border: activeClub?.id === c.id ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.22)',
-                    background: activeClub?.id === c.id ? 'rgba(180,115,22,0.3)' : 'rgba(0,0,0,0.25)',
+                    flexShrink: 0,
+                    minWidth: isStacked ? 128 : undefined,
+                    border: activeClub?.id === c.id ? '1.5px solid #f5cb5c' : '1px solid rgba(230,182,71,0.22)',
+                    background: activeClub?.id === c.id ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.25)',
                   }}
                 >
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>{c.name}</div>
-                  <div style={{ fontSize: 10, color: '#cbb78e' }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe594', whiteSpace: 'nowrap' }}>{c.name}</div>
+                  <div style={{ fontSize: 10, color: '#cbb78e', whiteSpace: 'nowrap' }}>
                     ID:{c.code} · {c.memberCount}人 · {c.activeTables}桌
                   </div>
                 </button>
@@ -896,14 +975,14 @@ export const TeahouseModal: React.FC<{
           {/* Active club details */}
           {activeClub ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 200px' }}>
                   <img
                     src="./art/ui_teahouse_jade_plaque.webp"
                     alt="茶楼玉牌"
                     draggable={false}
                     style={{
-                      height: 40,
+                      height: isStacked ? 36 : 40,
                       width: 'auto',
                       objectFit: 'contain',
                       flexShrink: 0,
@@ -911,7 +990,7 @@ export const TeahouseModal: React.FC<{
                     }}
                   />
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: isStacked ? 14 : 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {activeClub.name}
                     </div>
                     <div style={{ fontSize: 10.5, color: '#cbb78e', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -923,8 +1002,8 @@ export const TeahouseModal: React.FC<{
                         style={{
                           fontSize: 10.5,
                           color: '#f3dfba',
-                          lineHeight: 1.35,
-                          marginTop: 1,
+                          lineHeight: 1.4,
+                          marginTop: 2,
                           wordBreak: 'break-word',
                         }}
                       >
@@ -933,20 +1012,126 @@ export const TeahouseModal: React.FC<{
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onQuickStartTable(activeClub);
-                  }}
-                  className="btn-gold"
-                  style={{ padding: '6px 15px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
-                >
-                  + 茶楼开桌
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onQuickStartTable(activeClub);
+                    }}
+                    className="btn-gold"
+                    style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    + 茶楼开桌
+                  </button>
+                  {isClubOwner && onDissolveClub ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setConfirmAction({ type: 'dissolve', clubId: activeClub.id, clubName: activeClub.name });
+                      }}
+                      className="btn-wood"
+                      style={{
+                        padding: '5px 10px',
+                        fontSize: 11,
+                        color: '#fca5a5',
+                        borderColor: 'rgba(248, 113, 113, 0.45)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      解散茶楼
+                    </button>
+                  ) : !isClubOwner && onLeaveClub ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setConfirmAction({ type: 'leave', clubId: activeClub.id, clubName: activeClub.name });
+                      }}
+                      className="btn-wood"
+                      style={{
+                        padding: '5px 10px',
+                        fontSize: 11,
+                        color: '#fcd34d',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      退出茶楼
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
+              {confirmAction && confirmAction.clubId === activeClub.id && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    padding: '7px 10px',
+                    borderRadius: 9,
+                    background: 'rgba(127, 29, 29, 0.36)',
+                    border: '1px solid rgba(248, 113, 113, 0.55)',
+                    fontSize: 11.5,
+                    color: '#fee2e2',
+                  }}
+                >
+                  <span>
+                    {confirmAction.type === 'dissolve'
+                      ? `确认永久解散茶楼「${confirmAction.clubName}」？`
+                      : `确认退出茶楼「${confirmAction.clubName}」？`}
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction(null)}
+                      className="btn-wood"
+                      style={{ padding: '3px 10px', fontSize: 11 }}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setMsg(null);
+                        try {
+                          if (confirmAction.type === 'dissolve' && onDissolveClub) {
+                            await onDissolveClub(confirmAction.clubId);
+                            setMsg(`已解散茶楼「${confirmAction.clubName}」`);
+                          } else if (confirmAction.type === 'leave' && onLeaveClub) {
+                            await onLeaveClub(confirmAction.clubId);
+                            setMsg(`已退出茶楼「${confirmAction.clubName}」`);
+                          }
+                          setConfirmAction(null);
+                        } catch (e) {
+                          setMsg(e instanceof Error ? e.message : '操作失败');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="btn-red"
+                      style={{ padding: '3px 12px', fontSize: 11 }}
+                    >
+                      {busy ? '处理中...' : confirmAction.type === 'dissolve' ? '确认解散' : '确认退出'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: isStacked ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))',
+                  gap: 8,
+                }}
+              >
                 {activeClub.tables.length === 0 ? (
                   <div
                     style={{
@@ -1285,17 +1470,28 @@ export const LeaderboardModal: React.FC<{
                       </span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#cbb78e', flexWrap: 'wrap' }}>
-                    <span>累计胜局：{e.wins} 场</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: isPortrait ? 7 : 5,
+                      marginTop: isPortrait ? 2 : 0,
+                      fontSize: isPortrait ? 10.5 : 11,
+                      color: '#cbb78e',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span style={{ whiteSpace: 'nowrap' }}>累计胜局：{e.wins} 场</span>
                     {isPortrait && e.title && (
                       <span
                         style={{
                           fontSize: 9.5,
                           background: '#991b1b',
                           color: '#fde68a',
-                          padding: '0 4.5px',
+                          padding: '1px 5px',
                           borderRadius: 4,
-                          lineHeight: '14px',
+                          lineHeight: '13px',
+                          whiteSpace: 'nowrap',
                           flexShrink: 0,
                         }}
                       >

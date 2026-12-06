@@ -586,6 +586,7 @@ export class Table3DEngine {
   private activeTileMeshCount = 0;
   private currentTurnRel = -1;
   private dragOverDiscardZone = false;
+  private selfHandLeftMaxHeight = 0;
 
   // Camera animation state
   private curCamPos = new THREE.Vector3();
@@ -725,8 +726,8 @@ export class Table3DEngine {
     this.flatFaceGeometry = createFlatFaceTileGeometry();
     this.instancedFlatFaceGeometry = createFlatFaceTileGeometry();
     this.flatFaceAtlasAttr = new THREE.InstancedBufferAttribute(
-      new Float32Array(MAX_FLAT_FACE_INSTANCES * 3),
-      3,
+      new Float32Array(MAX_FLAT_FACE_INSTANCES * 4),
+      4,
     );
     this.flatFaceAtlasAttr.setUsage(THREE.DynamicDrawUsage);
     this.instancedFlatFaceGeometry.setAttribute('aTileAtlas', this.flatFaceAtlasAttr);
@@ -1184,11 +1185,16 @@ export class Table3DEngine {
     return new THREE.Vector3(-5.5, 0.72, -0.35);
   }
 
+  private getSelfMeldZ(): number {
+    if (!this.hand3DEnabled || this.selfHandLeftMaxHeight < 3) return 1.54;
+    return this.selfHandLeftMaxHeight >= 4 ? 1.19 : 1.28;
+  }
+
   private getSeatMeldCenter(relSeat: number): THREE.Vector3 {
-    if (relSeat === 0) return new THREE.Vector3(-3.35, 0.02, 1.54);
-    if (relSeat === 1) return new THREE.Vector3(4.64, 0.02, -1.08);
+    if (relSeat === 0) return new THREE.Vector3(-3.35, 0.02, this.getSelfMeldZ());
+    if (relSeat === 1) return new THREE.Vector3(4.64, 0.02, -1.16);
     if (relSeat === 2) return new THREE.Vector3(0, 0.02, -2.62);
-    return new THREE.Vector3(-4.64, 0.02, -1.08);
+    return new THREE.Vector3(-4.64, 0.02, -1.16);
   }
 
   private getActiveDeckTopPos(deckCount: number): THREE.Vector3 {
@@ -1489,11 +1495,20 @@ export class Table3DEngine {
   }
 
   public setHand3DEnabled(enabled: boolean): void {
-    this.hand3DEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    const prevZ = this.getSelfMeldZ();
+    this.hand3DEnabled = next;
     if (!this.hand3DEnabled) {
       this.dragOverDiscardZone = false;
     }
     this.handController?.setEnabled(this.hand3DEnabled);
+    if (prevZ !== this.getSelfMeldZ() && this.lastState) {
+      const selfSeat = this.lastState.seats.find((s) => s.seatIndex === this.lastState?.mySeat);
+      if (selfSeat && selfSeat.melds.length > 0) {
+        this.syncState(this.lastState);
+        return;
+      }
+    }
     this.publishDebug();
   }
 
@@ -1508,6 +1523,27 @@ export class Table3DEngine {
   }): void {
     if (!this.active || this.disposed) return;
     this.handController?.syncHand(params);
+
+    // Detect tall (>=3 card) Kan/stack columns on the left side of Self's 3D hand
+    // so Self's 3D meld row steps gracefully toward table center without colliding with the Kan top!
+    const cols = params.columns || [];
+    let nextLeftTall = 0;
+    if (cols.length >= 3) {
+      const checkCount = cols.length >= 5 ? 2 : 1;
+      for (let i = 0; i < checkCount; i++) {
+        if (cols[i].length > nextLeftTall) nextLeftTall = cols[i].length;
+      }
+    }
+    const prevZ = this.getSelfMeldZ();
+    this.selfHandLeftMaxHeight = nextLeftTall;
+    if (prevZ !== this.getSelfMeldZ() && this.lastState) {
+      const selfSeat = this.lastState.seats.find((s) => s.seatIndex === this.lastState?.mySeat);
+      if (selfSeat && selfSeat.melds.length > 0) {
+        this.syncState(this.lastState);
+        return;
+      }
+    }
+
     this.publishDebug();
   }
 
@@ -1758,7 +1794,7 @@ export class Table3DEngine {
       this.dummyObj.updateMatrix();
       this.flatFaceInstanced.setMatrixAt(idx, this.dummyObj.matrix);
       const uv = getTileAtlasUvOffset(value, isBig);
-      this.flatFaceAtlasAttr.setXYZ(idx, uv.u, uv.v, matched ? 1.0 : 0.0);
+      this.flatFaceAtlasAttr.setXYZW(idx, uv.u, uv.v, matched ? 1.0 : 0.0, 0.0);
       return idx;
     };
 
@@ -2054,13 +2090,14 @@ export class Table3DEngine {
 
       const finalSpan =
         totalTiles * intraStep + Math.max(0, melds.length - 1) * groupGap - (intraStep - tileW);
+      const selfMeldZ = this.getSelfMeldZ();
 
       let cursor =
         rel === 0
           ? -5.10 + tileW / 2
           : rel === 2
             ? -finalSpan / 2 + tileW / 2
-            : -1.08 - finalSpan / 2 + tileW / 2;
+            : -1.16 - finalSpan / 2 + tileW / 2;
 
       const rotY = rel === 0 || rel === 2 ? 0 : rel === 1 ? Math.PI / 2 : -Math.PI / 2;
       const animateNewest = newlyMeldedRels.has(rel);
@@ -2081,7 +2118,7 @@ export class Table3DEngine {
           if (isHorizontal) {
             this.dummyObj.rotation.set(0, 0, 0);
             this.dummyObj.scale.set(groupWidth, 1, tileL + trayPad);
-            this.dummyObj.position.set(groupCenter, 0.006, rel === 0 ? 1.54 : -2.62);
+            this.dummyObj.position.set(groupCenter, 0.006, rel === 0 ? selfMeldZ : -2.62);
           } else {
             // Rotate 90deg so horizontal 256x128 rosewood-bronze tray texture maps cleanly along long axis!
             this.dummyObj.rotation.set(0, Math.PI / 2, 0);
@@ -2116,7 +2153,7 @@ export class Table3DEngine {
 
           const baseY = tileH * 0.5 + 0.013;
           const px = rel === 0 || rel === 2 ? cursor : rel === 3 ? -4.64 : 4.64;
-          const pz = rel === 0 ? 1.54 : rel === 2 ? -2.62 : cursor;
+          const pz = rel === 0 ? selfMeldZ : rel === 2 ? -2.62 : cursor;
 
           if (isFaceDown) {
             pushBackShadow(px, baseY, pz, 0, rotY, Math.PI, sx, sy, sz);
@@ -2283,13 +2320,13 @@ export class Table3DEngine {
           x = startX - col * step;
           z = -1.42 - Math.min(row, 2) * 0.22;
         } else if (rel === 3) {
-          // West discards: Row 1+ shingles neatly rightward, strictly clear of West melds, Self melds (z=1.54), and 2-col deck!
+          // West discards: Row 1+ shingles neatly rightward, strictly clear of West melds, Self melds (even shifted z=1.19), and 2-col deck!
           x = -3.48 + Math.min(row, 1) * 0.64 + Math.max(0, row - 1) * 0.42;
-          z = -2.26 + col * step;
+          z = -2.32 + col * step;
         } else {
           // East discards: Row 1+ shingles neatly leftward, strictly clear of East melds and spotlight hero tile!
           x = 3.48 - Math.min(row, 1) * 0.64 - Math.max(0, row - 1) * 0.42;
-          z = 0.72 - col * step;
+          z = 0.68 - col * step;
         }
 
         const baseY = tileH * 0.5 + extraY;

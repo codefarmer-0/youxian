@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   codeToRank,
   codeToSize,
@@ -539,6 +539,8 @@ const SeatPlate: React.FC<{
   onAddAi?: () => void;
   onRemoveAi?: () => void;
   kanCount?: number;
+  bubbleOffsetY?: number;
+  bubbleAlignLeft?: boolean;
 }> = ({
   seat,
   isActive,
@@ -556,6 +558,8 @@ const SeatPlate: React.FC<{
   onAddAi,
   onRemoveAi,
   kanCount = 0,
+  bubbleOffsetY = 0,
+  bubbleAlignLeft = false,
 }) => {
   const combinedScore = seat.score + (seat.actionScore || 0);
   const prevScoreRef = useRef<number>(combinedScore);
@@ -798,8 +802,8 @@ const SeatPlate: React.FC<{
                 className="emoji-sticker-pop"
                 style={{
                   position: 'absolute',
-                  top: -54,
-                  left: '50%',
+                  top: -54 - bubbleOffsetY,
+                  left: bubbleAlignLeft ? 6 : '50%',
                   zIndex: 46,
                   pointerEvents: 'none',
                 }}
@@ -825,8 +829,8 @@ const SeatPlate: React.FC<{
                 className="emoji-sticker-pop"
                 style={{
                   position: 'absolute',
-                  top: -42,
-                  left: '50%',
+                  top: -42 - bubbleOffsetY,
+                  left: bubbleAlignLeft ? 8 : '50%',
                   zIndex: 46,
                   fontSize: 36,
                   lineHeight: 1,
@@ -848,9 +852,9 @@ const SeatPlate: React.FC<{
             }}
             style={{
               position: 'absolute',
-              top: -34,
-              left: '50%',
-              transform: 'translateX(-50%)',
+              top: -34 - bubbleOffsetY,
+              left: bubbleAlignLeft ? 0 : '50%',
+              transform: bubbleAlignLeft ? 'none' : 'translateX(-50%)',
               zIndex: 46,
               whiteSpace: 'nowrap',
               display: 'inline-flex',
@@ -878,9 +882,9 @@ const SeatPlate: React.FC<{
           <div
             style={{
               position: 'absolute',
-              top: -32,
-              left: '50%',
-              transform: 'translateX(-50%)',
+              top: -32 - bubbleOffsetY,
+              left: bubbleAlignLeft ? 0 : '50%',
+              transform: bubbleAlignLeft ? 'none' : 'translateX(-50%)',
               zIndex: 44,
               whiteSpace: 'nowrap',
               maxWidth: 195,
@@ -1287,14 +1291,18 @@ const SeatPlate: React.FC<{
               }}
               title="移除该座位 AI 腾出空位给好友"
               style={{
-                fontSize: 9.5,
+                fontSize: 10.5,
                 fontWeight: 800,
                 background: 'linear-gradient(180deg, rgba(168, 32, 24, 0.92), rgba(92, 14, 12, 0.96))',
                 color: '#fff6df',
                 border: '1px solid rgba(254, 202, 202, 0.78)',
                 borderRadius: 999,
-                padding: '1px 7px',
-                lineHeight: '14px',
+                padding: '4px 10px',
+                minHeight: 28,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                lineHeight: 1.2,
                 boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
                 cursor: 'pointer',
               }}
@@ -2155,8 +2163,59 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   ]);
 
   const isCompactTopHud = vp.width < 1024;
+  const lastRenderToggleAtRef = useRef<number>(0);
+  const selfMeldStripRef = useRef<HTMLDivElement | null>(null);
+  const [selfMeldStripHeight, setSelfMeldStripHeight] = useState(0);
+
+  const selfMaxMeldTiles = useMemo(
+    () => selfSeat.melds.reduce((mx, m) => Math.max(mx, m.tiles.length), 0),
+    [selfSeat.melds],
+  );
+
+  useLayoutEffect(() => {
+    if (isTrue3D) {
+      setSelfMeldStripHeight(0);
+      return;
+    }
+    const el = selfMeldStripRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      setSelfMeldStripHeight((prev) => (prev === h ? prev : h));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [isTrue3D, selfSeat.melds.length, selfMaxMeldTiles, selfSeat.discards.length, vp.width, vp.height]);
+
+  const selfBubbleOffsetY = useMemo(() => {
+    if (isTrue3D) return 0;
+    const fallbackH =
+      selfMaxMeldTiles >= 4
+        ? 116
+        : selfMaxMeldTiles === 3
+          ? 94
+          : selfMaxMeldTiles > 0
+            ? 72
+            : selfSeat.discards.length > 0
+              ? 56
+              : 0;
+    const effectiveH = Math.max(selfMeldStripHeight, fallbackH);
+    if (vp.isNarrowPortrait) {
+      return Math.max(36, effectiveH > 44 ? effectiveH - 2 : 36);
+    }
+    return effectiveH > 0 ? effectiveH + 18 : 0;
+  }, [isTrue3D, selfMeldStripHeight, selfMaxMeldTiles, selfSeat.discards.length, vp.isNarrowPortrait]);
 
   const handleToggleRenderMode = () => {
+    const now = performance.now();
+    if (now - lastRenderToggleAtRef.current < 400) {
+      return;
+    }
+    lastRenderToggleAtRef.current = now;
     soundEngine.playClick();
     if (themePrefs.renderMode === '3d') {
       setThemePrefs({ renderMode: '2d' });
@@ -2387,7 +2446,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 fs.enterLandscape();
               }}
               className="btn-gold"
-              style={{ padding: '2px 9px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              style={{
+                padding: '4px 10px',
+                minHeight: 28,
+                fontSize: 10.5,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 3,
+              }}
             >
               <FullscreenIcon size={11} /> 一键全屏横屏
             </button>
@@ -2396,7 +2463,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             type="button"
             onClick={() => setDismissPortraitTip(true)}
             className="btn-wood"
-            style={{ padding: '2px 7px', fontSize: 10 }}
+            style={{
+              padding: '4px 9px',
+              minHeight: 28,
+              fontSize: 10.5,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
             继续竖屏
           </button>
@@ -2665,10 +2739,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 onClick={handleToggleRenderMode}
                 className={isTrue3D ? 'btn-gold' : 'game-hud-plaque'}
                 style={{
-                  height: 26,
-                  padding: '0 8px',
+                  height: 28,
+                  minHeight: 28,
+                  padding: '0 9px',
                   borderRadius: 999,
-                  fontSize: 10,
+                  fontSize: 10.5,
                   fontWeight: 900,
                   color: isTrue3D ? '#2b1004' : '#fae8be',
                   whiteSpace: 'nowrap',
@@ -2683,10 +2758,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onClick={handleToggleCameraPreset}
                   className="game-hud-plaque"
                   style={{
-                    height: 26,
-                    padding: '0 8px',
+                    height: 28,
+                    minHeight: 28,
+                    padding: '0 9px',
                     borderRadius: 999,
-                    fontSize: 10,
+                    fontSize: 10.5,
                     fontWeight: 800,
                     color: '#a7f3d0',
                     whiteSpace: 'nowrap',
@@ -2705,10 +2781,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   }}
                   className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
                   style={{
-                    height: 26,
-                    padding: '0 8px',
+                    height: 28,
+                    minHeight: 28,
+                    padding: '0 9px',
                     borderRadius: 999,
-                    fontSize: 10,
+                    fontSize: 10.5,
                     fontWeight: 800,
                     color: selfSeat.hosted ? '#2b1004' : '#fae8be',
                   }}
@@ -2721,10 +2798,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 onClick={handleCycleAiSpeed}
                 className="game-hud-plaque"
                 style={{
-                  height: 26,
-                  padding: '0 8px',
+                  height: 28,
+                  minHeight: 28,
+                  padding: '0 9px',
                   borderRadius: 999,
-                  fontSize: 10,
+                  fontSize: 10.5,
                   fontWeight: 800,
                   color: '#fde68a',
                   whiteSpace: 'nowrap',
@@ -2746,10 +2824,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 }}
                 className="game-hud-plaque"
                 style={{
-                  height: 26,
-                  padding: '0 8px',
+                  height: 28,
+                  minHeight: 28,
+                  padding: '0 9px',
                   borderRadius: 999,
-                  fontSize: 10,
+                  fontSize: 10.5,
                   fontWeight: 800,
                   color: '#fde047',
                 }}
@@ -2764,7 +2843,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   setShowChat(true);
                 }}
                 className="game-orb-btn"
-                style={{ width: 26, height: 26 }}
+                style={{ width: 28, height: 28 }}
                 title="快捷语与表情"
               >
                 <ChatIcon size={13} />
@@ -2776,7 +2855,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
                 }}
                 className="game-orb-btn"
-                style={{ width: 26, height: 26, opacity: bgmActive ? 1 : 0.48 }}
+                style={{ width: 28, height: 28, opacity: bgmActive ? 1 : 0.48 }}
                 title={bgmActive ? '关闭音乐' : '开启音乐'}
               >
                 <MusicIcon size={13} muted={!bgmActive} />
@@ -2788,7 +2867,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   if (!audio.sfxEnabled) soundEngine.playClick();
                 }}
                 className="game-orb-btn"
-                style={{ width: 26, height: 26, opacity: sfxActive ? 1 : 0.48 }}
+                style={{ width: 28, height: 28, opacity: sfxActive ? 1 : 0.48 }}
                 title={sfxActive ? '关闭音效' : '开启音效'}
               >
                 <SoundIcon size={13} muted={!sfxActive} />
@@ -2800,7 +2879,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
                 }}
                 className="game-orb-btn"
-                style={{ width: 26, height: 26, opacity: voiceActive ? 1 : 0.48 }}
+                style={{ width: 28, height: 28, opacity: voiceActive ? 1 : 0.48 }}
                 title={voiceActive ? '关闭报牌语音' : '开启报牌语音'}
               >
                 <VoiceIcon size={13} muted={!voiceActive} />
@@ -2813,13 +2892,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     fs.toggleFullscreen();
                   }}
                   className="game-orb-btn"
-                  style={{ width: 26, height: 26 }}
+                  style={{ width: 28, height: 28 }}
                   title={fs.isFullscreen ? '退出全屏' : '全屏模式'}
                 >
                   <FullscreenIcon size={12} active={fs.isFullscreen} />
                 </button>
               )}
-              {state.mode === 'online' && (
+              {state.mode === 'online' && state.config.mode !== 'gold' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2827,7 +2906,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     onRequestDismiss();
                   }}
                   className="game-hud-plaque"
-                  style={{ height: 26, padding: '0 8px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: '#fca5a5' }}
+                  style={{ height: 28, minHeight: 28, padding: '0 9px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, color: '#fca5a5' }}
                 >
                   解散
                 </button>
@@ -2839,7 +2918,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onOpenSettings();
                 }}
                 className="game-orb-btn"
-                style={{ width: 26, height: 26 }}
+                style={{ width: 28, height: 28 }}
                 title="设置"
               >
                 <SettingsIcon size={13} />
@@ -3020,7 +3099,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   {fs.isFullscreen ? '退全屏' : '全屏'}
                 </button>
               )}
-              {state.mode === 'online' && (
+              {state.mode === 'online' && state.config.mode !== 'gold' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -3088,7 +3167,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             gap: 8,
             marginTop:
               vp.isNarrowPortrait && !dismissPortraitTip
-                ? 36
+                ? 44
                 : state.phase === 'waiting'
                   ? 10
                   : isTrue3D
@@ -3642,7 +3721,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             position: 'fixed',
             left: 0,
             right: 0,
-            bottom: isShortActionScreen ? 174 : 204,
+            bottom: vp.isNarrowPortrait && !isTrue3D ? 316 : isShortActionScreen ? 174 : 204,
             display: 'flex',
             justifyContent: 'center',
             pointerEvents: 'none',
@@ -3660,8 +3739,38 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               maxWidth: 'min(440px, 88vw)',
             }}
           >
-            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center' }}>
-              请选择吃牌组合（含必填下比门子）
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ width: 28, flexShrink: 0 }} aria-hidden="true" />
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center', flex: 1 }}>
+                请选择吃牌组合（含必填下比门子）
+              </div>
+              <button
+                type="button"
+                aria-label="收起选吃面板"
+                title="收起选吃面板"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowChiPicker(false);
+                }}
+                className="btn-wood"
+                style={{
+                  minWidth: 28,
+                  minHeight: 28,
+                  width: 28,
+                  height: 28,
+                  padding: 0,
+                  borderRadius: '50%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 14,
+                  fontWeight: 900,
+                  color: '#fef08a',
+                  flexShrink: 0,
+                }}
+              >
+                ×
+              </button>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               {state.actionPrompt.chiOptions.map((opt) => (
@@ -3712,7 +3821,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         <div
           style={{
             position: 'absolute',
-            bottom: isShortActionScreen ? 'clamp(92px, 24dvh, 108px)' : 'clamp(112px, 24dvh, 146px)',
+            bottom:
+              vp.isNarrowPortrait && !isTrue3D
+                ? 'clamp(236px, 29.5dvh, 272px)'
+                : isShortActionScreen
+                  ? 'clamp(92px, 24dvh, 108px)'
+                  : 'clamp(112px, 24dvh, 146px)',
             right: vp.isNarrowPortrait ? 12 : 'clamp(18px, 3.5vw, 48px)',
             zIndex: 42,
             display: 'flex',
@@ -3965,17 +4079,40 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       >
         {/* Self Seat + Current Ting Pill + Self Melds + Discards */}
         <div
-          style={{
-            display: 'flex',
-            flexDirection: vp.isNarrowPortrait ? 'row' : 'column',
-            gap: 4,
-            alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
-            justifyContent: 'space-between',
-            pointerEvents: 'auto',
-          }}
+          style={
+            vp.isNarrowPortrait && isTrue3D && state.phase === 'playing'
+              ? {
+                  position: 'fixed',
+                  left: 10,
+                  bottom: 248,
+                  zIndex: 28,
+                  display: 'flex',
+                  flexDirection: 'row',
+                  gap: 6,
+                  alignItems: 'center',
+                  pointerEvents: 'auto',
+                }
+              : {
+                  display: 'flex',
+                  flexDirection: vp.isNarrowPortrait ? (isTrue3D ? 'row' : 'row-reverse') : 'column',
+                  gap: 4,
+                  alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
+                  justifyContent: 'space-between',
+                  marginBottom: state.phase === 'waiting' && vp.height <= 420 && !vp.isNarrowPortrait ? 12 : 0,
+                  pointerEvents: 'auto',
+                }
+          }
         >
           {!isTrue3D && (
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5 }}>
+            <div
+              ref={selfMeldStripRef}
+              style={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 5,
+                marginBottom: !vp.isNarrowPortrait ? 10 : 0,
+              }}
+            >
               <MeldCluster
                 melds={selfSeat.melds}
                 compact
@@ -3994,6 +4131,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               fx={fxForSeat(selfSeat.seatIndex)}
               fxDirection="up"
               bubble={bubbleForSeat(selfSeat.seatIndex)}
+              bubbleOffsetY={selfBubbleOffsetY}
+              bubbleAlignLeft={!isTrue3D}
               compact
               kanCount={state.phase === 'playing' ? protectedKanKindSet.size : 0}
             />

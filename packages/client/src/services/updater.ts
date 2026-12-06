@@ -3,9 +3,9 @@ import { getApiBaseUrl, isNativeCapacitorApp } from './serverConfig';
 const _envVersion = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim();
 const _envCode = Number(import.meta.env.VITE_APP_VERSION_CODE);
 
-export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.6.0';
+export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.7.0';
 export const APP_VERSION_CODE =
-  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 15;
+  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 16;
 export const PUBLIC_LATEST_MANIFEST_URL = 'https://youxianserver.petsanything.com/apk/latest.json';
 export const FALLBACK_LATEST_MANIFEST_URL = 'https://fail2banclientaws4.petsanything.com/apk/latest.json';
 

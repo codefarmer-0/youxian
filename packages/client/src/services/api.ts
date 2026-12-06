@@ -156,11 +156,20 @@ export const api = {
 
   getShopItems: () => request<ShopItem[]>('/api/shop/products'),
 
-  createOrder: (itemId: string) =>
-    request<OrderRecord & { orderNo?: string }>('/api/shop/orders', {
+  createOrder: (itemId: string, idempotencyKey?: string) => {
+    const idemKey =
+      idempotencyKey ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `ord_${crypto.randomUUID()}`
+        : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+    return request<OrderRecord & { orderNo?: string }>('/api/shop/orders', {
       method: 'POST',
-      body: JSON.stringify({ itemId, channel: 'sandbox' }),
-    }),
+      headers: {
+        'X-Idempotency-Key': idemKey,
+      },
+      body: JSON.stringify({ itemId, channel: 'sandbox', idempotencyKey: idemKey }),
+    });
+  },
 
   paySandboxOrder: (orderNo: string) =>
     request<{ order: OrderRecord; deduplicated: boolean; gold: number; roomCards: number }>(
@@ -219,6 +228,17 @@ export const api = {
 
   getClubTables: (clubId: string) =>
     request<ClubTableSummary[]>(`/api/clubs/${encodeURIComponent(clubId)}/tables`),
+
+  leaveClub: (clubId: string) =>
+    request<{ left?: boolean; clubId?: string }>(`/api/clubs/${encodeURIComponent(clubId)}/leave`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  dissolveClub: (clubId: string) =>
+    request<{ dissolved?: boolean; clubId?: string }>(`/api/clubs/${encodeURIComponent(clubId)}`, {
+      method: 'DELETE',
+    }),
 
   // ---- Match History & Replays ----
   getMatchHistory: () => request<MatchHistoryItem[]>('/api/records'),

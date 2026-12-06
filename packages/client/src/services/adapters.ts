@@ -466,6 +466,7 @@ export function clubToVM(club: ClubInfo, tables: ClubTableSummary[] = []): Teaho
     id: club.id,
     code: club.clubCode,
     name: club.name,
+    ownerUserId: club.ownerUserId,
     ownerName: club.ownerNickname,
     memberCount: club.memberCount,
     activeTables: tables.length,

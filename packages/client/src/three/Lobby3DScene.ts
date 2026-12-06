@@ -803,7 +803,7 @@ interface OrbitDust {
   phase: number;
 }
 
-const SMOKE_COUNT = 32;
+const SMOKE_COUNT = 40;
 const ORBIT_DUST_COUNT = 34;
 
 const BASE_CAM_POS = new THREE.Vector3(0, 1.56, 7.65);
@@ -920,6 +920,9 @@ export class Lobby3DScene {
   private fpsAccumSec = 0;
   private currentFps = 60;
   private lowFpsSeconds = 0;
+  private lastFrameDrawCalls = 0;
+  private lastFrameTriangles = 0;
+  private firstFramePublished = false;
   private pageHidden = false;
   private active = false;
   private disposed = false;
@@ -929,6 +932,8 @@ export class Lobby3DScene {
     if (this.disposed) return;
     this.active = false;
     this.rendererKind = 'fallback';
+    this.lastFrameDrawCalls = 0;
+    this.lastFrameTriangles = 0;
     this.stopLoop();
     this.publishDebug();
     this.onWebGLFallback?.('webglcontextlost');
@@ -1071,6 +1076,11 @@ export class Lobby3DScene {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.active = true;
+    // Render the first scene frame synchronously so telemetry reports true scene drawCalls (never PMREM's 1)
+    renderer.render(this.scene, this.camera);
+    this.lastFrameDrawCalls = renderer.info.render.calls;
+    this.lastFrameTriangles = renderer.info.render.triangles;
+    this.firstFramePublished = true;
     this.publishDebug();
     this.startLoop();
   }
@@ -1436,8 +1446,8 @@ export class Lobby3DScene {
 
     const specs: { value: number; x: number; y: number; z: number; rotY: number; rotZ: number; phase: number }[] = [
       { value: 2, x: -0.88, y: -0.06, z: -0.18, rotY: 0.23, rotZ: 0.14, phase: 0.0 },
-      { value: 7, x: 0.0, y: 0.07, z: 0.12, rotY: 0.0, rotZ: 0.0, phase: 1.5 },
-      { value: 10, x: 0.88, y: -0.06, z: -0.18, rotY: -0.23, rotZ: -0.14, phase: 3.0 },
+      { value: 7, x: 0.0, y: 0.07, z: 0.10, rotY: 0.0, rotZ: 0.0, phase: 1.5 },
+      { value: 10, x: 1.00, y: -0.06, z: -0.18, rotY: -0.23, rotZ: -0.14, phase: 3.0 },
     ];
 
     for (const s of specs) {
@@ -1481,11 +1491,11 @@ export class Lobby3DScene {
     const smokeKinds = new Float32Array(SMOKE_COUNT);
 
     for (let i = 0; i < SMOKE_COUNT; i++) {
-      // 16 celadon teapot spout wisps + 16 Boshan censer sandalwood wisps (still 1 DC)
-      const isTea = i >= 16;
+      // 20 celadon teapot spout wisps + 20 Boshan censer sandalwood wisps (still 1 DC)
+      const isTea = i >= SMOKE_COUNT / 2;
       const life = 2.8 + rand() * 1.4;
       const phase = rand() * Math.PI * 2;
-      const baseSize = isTea ? 0.38 + rand() * 0.14 : 0.44 + rand() * 0.18;
+      const baseSize = isTea ? 0.45 + rand() * 0.16 : 0.52 + rand() * 0.20;
       this.smokeWisps.push({
         age: rand() * life,
         life,
@@ -1516,9 +1526,9 @@ export class Lobby3DScene {
     this.ownedGeometries.push(smokeGeom);
 
     this.smokeMat = createWispySmokeShaderMaterial(smokeTex, {
-      color: 0xfff4df,
-      opacity: 0.64,
-      incenseOpacity: 0.58,
+      color: 0xfff8ec,
+      opacity: 0.92,
+      incenseOpacity: 0.86,
       swayAmp: 0.06,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
@@ -1673,13 +1683,13 @@ export class Lobby3DScene {
   }
 
   private updateHeroTiles(elapsed: number): void {
-    const showcaseYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.28;
+    const showcaseYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.20;
     this.heroTilesGroup.rotation.y = showcaseYaw;
 
     for (let i = 0; i < this.heroTiles.length; i++) {
       const t = this.heroTiles[i];
       const bob = this.reducedMotion ? 0 : Math.sin(elapsed * 1.45 + t.bobPhase) * 0.065;
-      const microYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.95 + t.bobPhase) * 0.08;
+      const microYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.95 + t.bobPhase) * 0.05;
       // Staggered subtle pitch catches morning sunrise sheen across the dual-roughness lacquer calligraphy
       const microPitch = this.reducedMotion ? 0 : Math.sin(elapsed * 1.15 + t.bobPhase) * 0.048;
       t.mesh.position.set(t.baseX, t.baseY + bob, t.baseZ);
@@ -1872,6 +1882,7 @@ export class Lobby3DScene {
 
       this.fpsFrames++;
       this.fpsAccumSec += dt;
+      let shouldPublishDebug = false;
       if (this.fpsAccumSec >= 0.6) {
         this.currentFps = Math.round(this.fpsFrames / this.fpsAccumSec);
         if (this.qualitySetting === 'auto') {
@@ -1888,7 +1899,7 @@ export class Lobby3DScene {
         }
         this.fpsFrames = 0;
         this.fpsAccumSec = 0;
-        this.publishDebug();
+        shouldPublishDebug = true;
       }
 
       this.updateLanterns(this.elapsedSec);
@@ -1898,6 +1909,12 @@ export class Lobby3DScene {
       this.updateCamera(dt);
 
       this.renderer.render(this.scene, this.camera);
+      this.lastFrameDrawCalls = this.renderer.info.render.calls;
+      this.lastFrameTriangles = this.renderer.info.render.triangles;
+      if (shouldPublishDebug || !this.firstFramePublished) {
+        this.firstFramePublished = true;
+        this.publishDebug();
+      }
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -1934,6 +1951,7 @@ export class Lobby3DScene {
     this.lowFpsSeconds = 0;
     this.effectiveQuality = next === 'auto' ? 'high' : next;
     this.applyQualityAndMotion();
+    this.firstFramePublished = false;
     this.publishDebug();
   }
 
@@ -1952,6 +1970,7 @@ export class Lobby3DScene {
     this.updateLanterns(0);
     this.updateHeroTiles(0);
     this.updateCamera(0.016);
+    this.firstFramePublished = false;
   }
 
   public setCardBack(backId: CardBackId): void {
@@ -1997,12 +2016,11 @@ export class Lobby3DScene {
   }
 
   public getDebugState(): Lobby3DDebugState {
-    const info = this.renderer?.info;
     return {
       active: this.active && !this.disposed,
       renderer: this.rendererKind,
-      drawCalls: info ? info.render.calls : 0,
-      triangles: info ? info.render.triangles : 0,
+      drawCalls: this.disposed ? 0 : this.lastFrameDrawCalls,
+      triangles: this.disposed ? 0 : this.lastFrameTriangles,
       disposed: this.disposed,
       qualityTier: this.effectiveQuality,
       enteringTable: this.enteringTable,
@@ -2022,6 +2040,8 @@ export class Lobby3DScene {
     if (this.disposed) return;
     this.disposed = true;
     this.active = false;
+    this.lastFrameDrawCalls = 0;
+    this.lastFrameTriangles = 0;
 
     this.stopLoop();
     this.flushDiveResolvers();

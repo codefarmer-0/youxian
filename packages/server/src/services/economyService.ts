@@ -23,6 +23,7 @@ export interface LedgerMutationResult extends LedgerEntry {
 export interface OrderWithPayParams extends OrderRecord {
   orderNo: string;
   payParams?: Record<string, string>;
+  deduplicated?: boolean;
 }
 
 export interface PaymentGatewayAdapter {
@@ -354,10 +355,88 @@ export class EconomyService {
     }));
   }
 
-  public createOrder(userId: string, productId: string, rawProvider?: string): OrderWithPayParams {
+  public createOrder(
+    userId: string,
+    productId: string,
+    rawProvider?: string,
+    rawIdempotencyKey?: string
+  ): OrderWithPayParams {
     const provider = this.normalizeProvider(rawProvider);
     if (provider === 'sandbox' && !this.config.sandboxPayment) {
       throw new HttpError(403, 'SANDBOX_DISABLED', 'Sandbox payment mode is disabled');
+    }
+
+    const cleanIdemKey =
+      typeof rawIdempotencyKey === 'string'
+        ? rawIdempotencyKey.trim().slice(0, 128) || null
+        : null;
+
+    const findExistingByIdempotencyKey = (key: string): OrderWithPayParams | null => {
+      const existing = this.db.db
+        .prepare(
+          `SELECT o.*, p.name AS product_name, p.description AS product_description,
+                  p.category AS product_category, p.price_cents AS product_price_cents,
+                  p.reward_gold, p.reward_diamonds, p.bonus_text
+           FROM payment_orders o
+           JOIN shop_products p ON p.id = o.product_id
+           WHERE o.user_id = ? AND o.idempotency_key = ?`
+        )
+        .get(userId, key) as
+        | {
+            order_no: string;
+            user_id: string;
+            product_id: string;
+            provider: string;
+            amount_cents: number;
+            status: string;
+            paid_at: number | null;
+            created_at: number;
+            product_name: string;
+            product_description: string;
+            product_category: string;
+            product_price_cents: number;
+            reward_gold: number;
+            reward_diamonds: number;
+            bonus_text: string;
+          }
+        | undefined;
+      if (!existing) return null;
+      const existingProvider = this.normalizeProvider(existing.provider);
+      const existingItem: ShopItem = {
+        id: existing.product_id,
+        name: existing.product_name,
+        description: existing.product_description,
+        category: toSharedCategory(existing.product_category),
+        priceCents: existing.product_price_cents,
+        goldAmount: existing.reward_gold,
+        roomCardAmount: existing.reward_diamonds,
+        bonusTag: existing.bonus_text || undefined,
+      };
+      const existingOrder: OrderWithPayParams = {
+        orderId: existing.order_no,
+        orderNo: existing.order_no,
+        userId: existing.user_id,
+        itemId: existing.product_id,
+        itemName: existing.product_name,
+        priceCents: existing.amount_cents,
+        channel: toSharedChannel(existingProvider),
+        status: toSharedOrderStatus(existing.status),
+        createdAt: new Date(existing.created_at).toISOString(),
+        paidAt: existing.paid_at ? new Date(existing.paid_at).toISOString() : undefined,
+        deduplicated: true,
+      };
+      existingOrder.payParams = this.adapters[existingProvider].createPayParams(
+        existingOrder,
+        existingItem
+      );
+      return existingOrder;
+    };
+
+    if (cleanIdemKey) {
+      const existingOrder = findExistingByIdempotencyKey(cleanIdemKey);
+      if (existingOrder) {
+        return existingOrder;
+      }
     }
 
     const prodRow = this.db.db
@@ -398,13 +477,23 @@ export class EconomyService {
     const id = randomId('ord');
     const orderNo = `YX${new Date(now).toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}${randomDigits(6)}`;
 
-    this.db.db
-      .prepare(
-        `INSERT INTO payment_orders
-         (id, order_no, user_id, product_id, provider, amount_cents, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
-      )
-      .run(id, orderNo, userId, prodRow.id, provider, prodRow.price_cents, now, now);
+    try {
+      this.db.db
+        .prepare(
+          `INSERT INTO payment_orders
+           (id, order_no, user_id, product_id, provider, amount_cents, status, idempotency_key, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
+        )
+        .run(id, orderNo, userId, prodRow.id, provider, prodRow.price_cents, cleanIdemKey, now, now);
+    } catch (err) {
+      if (cleanIdemKey) {
+        const raced = findExistingByIdempotencyKey(cleanIdemKey);
+        if (raced) {
+          return raced;
+        }
+      }
+      throw err;
+    }
 
     const item: ShopItem = {
       id: prodRow.id,

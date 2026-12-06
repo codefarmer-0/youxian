@@ -176,6 +176,7 @@ export class AppDatabase {
         provider TEXT NOT NULL CHECK (provider IN ('wechat', 'alipay', 'sandbox')),
         amount_cents INTEGER NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'failed', 'refunded')),
+        idempotency_key TEXT,
         provider_trade_no TEXT,
         callback_idempotency_key TEXT UNIQUE,
         paid_at INTEGER,
@@ -314,6 +315,16 @@ export class AppDatabase {
         created_at INTEGER NOT NULL
       );
     `);
+
+    // Idempotent schema migrations for existing SQLite databases
+    try {
+      this.db.exec('ALTER TABLE payment_orders ADD COLUMN idempotency_key TEXT;');
+    } catch {
+      // Column already exists
+    }
+    this.db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_user_idem ON payment_orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;'
+    );
   }
 
   private seedDefaults(): void {

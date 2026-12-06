@@ -205,7 +205,17 @@ export class ClubService {
     };
   }
 
+  private assertActiveClubExists(clubId: string): void {
+    const row = this.db.db
+      .prepare("SELECT id FROM clubs WHERE id = ? AND status = 'active'")
+      .get(clubId) as { id: string } | undefined;
+    if (!row) {
+      throw new HttpError(404, 'CLUB_NOT_FOUND', 'Club not found');
+    }
+  }
+
   public listMembers(clubId: string): ClubMember[] {
+    this.assertActiveClubExists(clubId);
     const rows = this.db.db
       .prepare(
         `SELECT cm.user_id, u.nickname, u.avatar, cm.role, cm.status, cm.joined_at
@@ -264,6 +274,7 @@ export class ClubService {
     targetUserId: string,
     approve: boolean
   ): { userId: string; status: 'APPROVED' | 'REJECTED' } {
+    this.assertActiveClubExists(clubId);
     const reviewer = this.db.db
       .prepare('SELECT role, status FROM club_members WHERE club_id = ? AND user_id = ?')
       .get(clubId, reviewerId) as { role: string; status: string } | undefined;
@@ -295,7 +306,79 @@ export class ClubService {
     return { userId: targetUserId, status: approve ? 'APPROVED' : 'REJECTED' };
   }
 
+  public leaveClub(clubId: string, userId: string): { clubId: string; left: true } {
+    const club = this.getClubSummary(clubId);
+    const member = this.db.db
+      .prepare('SELECT role, status FROM club_members WHERE club_id = ? AND user_id = ?')
+      .get(clubId, userId) as { role: string; status: string } | undefined;
+
+    if (!member || member.status === 'rejected') {
+      throw new HttpError(404, 'NOT_CLUB_MEMBER', 'You are not a member of this club');
+    }
+    if (member.role === 'owner' || club.ownerUserId === userId) {
+      throw new HttpError(
+        400,
+        'OWNER_CANNOT_LEAVE',
+        '馆主不可直接退出茶楼，请使用解散茶楼功能'
+      );
+    }
+
+    this.db.db
+      .prepare('DELETE FROM club_members WHERE club_id = ? AND user_id = ?')
+      .run(clubId, userId);
+
+    return { clubId, left: true };
+  }
+
+  public dissolveClub(
+    clubId: string,
+    actorId: string,
+    activeTableCount: number
+  ): { clubId: string; dissolved: true } {
+    const club = this.db.db
+      .prepare("SELECT id, club_code, name, owner_id FROM clubs WHERE id = ? AND status = 'active'")
+      .get(clubId) as
+      | { id: string; club_code: string; name: string; owner_id: string }
+      | undefined;
+
+    if (!club) {
+      throw new HttpError(404, 'CLUB_NOT_FOUND', 'Club not found');
+    }
+    if (club.owner_id !== actorId) {
+      throw new HttpError(403, 'CLUB_FORBIDDEN', 'Only club owner can dissolve this club');
+    }
+    if (activeTableCount > 0) {
+      throw new HttpError(
+        409,
+        'CLUB_HAS_ACTIVE_TABLES',
+        '当前茶楼仍有进行中或等待中的牌桌，无法解散'
+      );
+    }
+
+    const now = Date.now();
+    this.db.transaction(() => {
+      this.db.db.prepare('DELETE FROM club_members WHERE club_id = ?').run(clubId);
+      this.db.db.prepare('DELETE FROM club_tables WHERE club_id = ?').run(clubId);
+      this.db.db.prepare('DELETE FROM clubs WHERE id = ?').run(clubId);
+      this.db.db
+        .prepare(
+          `INSERT INTO audit_logs (id, actor_id, action, target_id, detail_json, created_at)
+           VALUES (?, ?, 'CLUB_DISSOLVED', ?, ?, ?)`
+        )
+        .run(
+          randomId('aud'),
+          actorId,
+          clubId,
+          JSON.stringify({ clubCode: club.club_code, name: club.name }),
+          now
+        );
+    });
+
+    return { clubId, dissolved: true };
+  }
+
   public assertApprovedMember(clubId: string, userId: string): void {
+    this.assertActiveClubExists(clubId);
     const row = this.db.db
       .prepare('SELECT status FROM club_members WHERE club_id = ? AND user_id = ?')
       .get(clubId, userId) as { status: string } | undefined;

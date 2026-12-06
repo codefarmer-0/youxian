@@ -889,24 +889,29 @@ export const FinalResultModal: React.FC<{
 
           <div
             style={{
-              padding: '10px 16px',
+              padding: vp.width <= 430 ? '8px 10px' : '10px 16px',
               borderTop: '1px solid rgba(230,182,71,0.3)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
+              gap: vp.width <= 430 ? 6 : 10,
+              flexWrap: vp.width <= 430 ? 'nowrap' : 'wrap',
             }}
           >
             <button
               type="button"
               onClick={handleCopyFinalReport}
               className="btn-wood"
-              style={{ padding: '8px 16px', fontSize: 12.5 }}
+              style={{
+                padding: vp.width <= 430 ? '8px 9px' : '8px 16px',
+                fontSize: vp.width <= 430 ? 11.5 : 12.5,
+                whiteSpace: 'nowrap',
+                flex: vp.width <= 430 ? 1 : undefined,
+              }}
             >
-              {copiedToast ? '✓ 本场战报已复制' : '复制本场战报'}
+              {copiedToast ? '✓ 已复制' : vp.width <= 430 ? '复制战报' : '复制本场战报'}
             </button>
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', gap: vp.width <= 430 ? 6 : 12, flex: vp.width <= 430 ? 1.85 : undefined }}>
               <button
                 type="button"
                 onClick={() => {
@@ -914,7 +919,12 @@ export const FinalResultModal: React.FC<{
                   onBackLobby();
                 }}
                 className="btn-wood"
-                style={{ padding: '9px 24px', fontSize: 13 }}
+                style={{
+                  padding: vp.width <= 430 ? '8px 10px' : '9px 24px',
+                  fontSize: vp.width <= 430 ? 12 : 13,
+                  whiteSpace: 'nowrap',
+                  flex: vp.width <= 430 ? 1 : undefined,
+                }}
               >
                 返回大厅
               </button>
@@ -925,7 +935,12 @@ export const FinalResultModal: React.FC<{
                   onPlayAgain();
                 }}
                 className="btn-gold"
-                style={{ padding: '9px 28px', fontSize: 14 }}
+                style={{
+                  padding: vp.width <= 430 ? '8px 10px' : '9px 28px',
+                  fontSize: vp.width <= 430 ? 12 : 14,
+                  whiteSpace: 'nowrap',
+                  flex: vp.width <= 430 ? 1 : undefined,
+                }}
               >
                 再来一桌
               </button>

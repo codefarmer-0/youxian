@@ -400,15 +400,27 @@
     }
     .modal-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--gold); }
     .modal-close {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      min-height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
       background: transparent;
-      border: none;
+      border: 1px solid transparent;
       color: var(--text-muted);
       font-size: 20px;
       cursor: pointer;
-      padding: 2px 6px;
+      padding: 0;
       line-height: 1;
     }
-    .modal-close:hover { color: var(--gold); }
+    .modal-close:hover {
+      color: var(--gold);
+      border-color: var(--border-gold);
+      background: rgba(245, 203, 92, 0.08);
+    }
     .modal-foot {
       margin-top: 16px;
       display: flex;
@@ -443,6 +455,10 @@
       gap: 6px;
       margin-top: 8px;
     }
+    .quick-row .btn {
+      min-height: 28px;
+      padding: 4px 10px;
+    }
     .info-strip {
       padding: 10px 12px;
       border-radius: 8px;
@@ -458,7 +474,7 @@
       cursor: pointer;
       padding: 6px 0;
     }
-    .check-row input { width: 16px; height: 16px; accent-color: var(--gold); }
+    .check-row input, #profRealName { width: 16px; height: 16px; accent-color: #f5cb5c; }
 
     /* ---- Toast ---- */
     .toast {

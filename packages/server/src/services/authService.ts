@@ -191,10 +191,17 @@ export class AuthService {
   public guestLogin(nickname?: string): AuthResponse {
     const now = Date.now();
     const id = randomId('usr');
-    const guestNick =
-      nickname && nickname.trim().length > 0
-        ? nickname.trim().slice(0, 20)
-        : `游客_${randomDigits(5)}`;
+    let guestNick = `游客_${randomDigits(5)}`;
+    if (nickname !== undefined && nickname.trim().length > 0) {
+      const cleaned = nickname
+        .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (/[<>]/.test(cleaned)) {
+        throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must not contain < or > characters');
+      }
+      guestNick = cleaned.slice(0, 20);
+    }
     const avatar = 'portrait-player';
     const bal = this.initialBalances(true);
 
@@ -232,7 +239,16 @@ export class AuthService {
     const now = Date.now();
     const id = randomId('usr');
     const { hash, salt } = hashPassword(password);
-    const nick = (nickname?.trim() || cleanUser).slice(0, 20);
+    const cleanedNick = nickname
+      ? nickname
+          .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : '';
+    if (cleanedNick && /[<>]/.test(cleanedNick)) {
+      throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must not contain < or > characters');
+    }
+    const nick = (cleanedNick || cleanUser).slice(0, 20);
     const avatar = 'portrait-player';
     const bal = this.initialBalances(false);
 
@@ -569,6 +585,9 @@ export class AuthService {
         .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
+      if (/[<>]/.test(cleaned)) {
+        throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must not contain < or > characters');
+      }
       const charLen = Array.from(cleaned).length;
       if (charLen < 1 || charLen > 16) {
         throw new HttpError(400, 'INVALID_NICKNAME', 'Nickname must be 1-16 characters');
