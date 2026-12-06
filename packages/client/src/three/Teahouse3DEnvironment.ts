@@ -1223,21 +1223,40 @@ export function createTeahouseEnvironment(
     lanternHaloInstanced.visible = quality !== 'low';
   };
 
+  let staticPoseUploaded = false;
+  let envFrameCounter = 0;
+  let steamAccumDt = 0;
+
   applyThemePalette();
   applyQualityAndMotion();
   updateLanternTransforms(0);
   updateSteam(0.016, 0);
   updateDust(0);
+  staticPoseUploaded = true;
 
   return {
     group,
 
     update(dt: number, elapsed: number): void {
       if (disposed) return;
+      // Zero GPU buffer uploads when reducedMotion is active after initial static pose upload!
+      if (reducedMotion) {
+        if (!staticPoseUploaded) {
+          updateLanternTransforms(0);
+          staticPoseUploaded = true;
+        }
+        return;
+      }
+      // Throttle distant lanterns, tea/incense steam & ambient dust to 30Hz (every 2 frames) for 50% lower GPU upload load
       const safeDt = Math.min(Math.max(dt, 0), 0.1);
+      steamAccumDt += safeDt;
+      envFrameCounter++;
+      if ((envFrameCounter & 1) !== 0) return;
+
       updateLanternTransforms(elapsed);
-      updateSteam(safeDt, elapsed);
+      updateSteam(steamAccumDt, elapsed);
       updateDust(elapsed);
+      steamAccumDt = 0;
     },
 
     setTheme(nextTheme: string): void {
@@ -1254,6 +1273,10 @@ export function createTeahouseEnvironment(
       if (normalized === quality) return;
       quality = normalized;
       applyQualityAndMotion();
+      if (reducedMotion) {
+        updateLanternTransforms(0);
+        staticPoseUploaded = true;
+      }
     },
 
     setReducedMotion(v: boolean): void {
@@ -1261,8 +1284,11 @@ export function createTeahouseEnvironment(
       const next = Boolean(v);
       if (next === reducedMotion) return;
       reducedMotion = next;
+      envFrameCounter = 0;
+      steamAccumDt = 0;
       applyQualityAndMotion();
       updateLanternTransforms(0);
+      staticPoseUploaded = true;
     },
 
     dispose(): void {

@@ -362,6 +362,7 @@ export const WinCelebration3D: React.FC<{
             src={isMegaFan ? './art/crest_mega_fan_dragon.webp' : './art/hu_victory_crest.webp'}
             alt={isMegaFan ? '特级大番水墨双龙玉印' : '双龙胡牌玉印'}
             draggable={false}
+            decoding="async"
             style={{
               width: '100%',
               height: '100%',

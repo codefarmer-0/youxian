@@ -92,6 +92,8 @@ export interface Table3DCanvasProps {
   /** Optional active action FX array for triggering 3D shockwaves, micro-shake & Hu celebration */
   actionFx?: ActionFxVM[];
   reducedMotion?: boolean;
+  /** Pauses the 3D WebGL rAF render loop while full-screen modals cover the tabletop */
+  paused?: boolean;
   /** Phase 2: Enable True 3D raycaster interactive hand & physical 3D drag-arrange */
   hand3DEnabled?: boolean;
   /** Sorted/manually arranged hand columns (max 10 cols x 4 tiles) */

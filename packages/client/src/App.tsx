@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GOLD_TIER_CONFIGS,
   INTERACTIVE_PROPS,
@@ -36,39 +36,16 @@ import { AudioSettings, soundEngine } from './utils/audio';
 import { voicePlaybackQueue, type RecordedVoiceClip } from './utils/voiceRecorder';
 import { LoginScreen } from './components/LoginScreen';
 import { LobbyScreen } from './components/LobbyScreen';
-import { GameTableScreen } from './components/GameTableScreen';
 import { BronzeCornerClasps } from './components/GuofengIcons';
-import {
-  CreateRoomModal,
-  JoinRoomModal,
-  OfflineSetupModal,
-  OnlineRequiredModal,
-  RealNameModal,
-  RulesModal,
-  ScoringQuickModal,
-  SettingsModal,
-  type OfflineLaunchOptions,
-} from './components/Modals';
-import { ProfileModal } from './components/ProfileModal';
-import { UpdateModal } from './components/UpdateModal';
+import type { OfflineLaunchOptions } from './components/Modals';
 import {
   checkAppUpdate,
   isUpdateDismissedToday,
   type UpdateCheckResult,
 } from './services/updater';
 import { isNativeCapacitorApp } from './services/serverConfig';
-import {
-  LeaderboardModal,
-  ReliefModal,
-  ShopModal,
-  SignInModal,
-  TeahouseModal,
-} from './components/CommercialModals';
-import { FinalResultModal, RoundResultModal } from './components/SettlementModals';
-import { WinCelebration3D } from './components/WinCelebration3D';
 import { getThemePrefs, useThemePrefs } from './utils/themePrefs';
 import { useViewport } from './utils/fullscreen';
-import { ReplayViewerModal } from './components/ReplayViewerModal';
 import { api, clearTokens, getSavedToken, saveTokens } from './services/api';
 import { gameWs } from './services/wsClient';
 import {
@@ -109,6 +86,97 @@ import {
   OfflinePracticeSession,
 } from './services/offlinePractice';
 
+// ---- Lazy-Loaded Heavy Table & Commercial Modal Chunks (keeps initial boot tiny!) ----
+const loadGameTableModule = () => import('./components/GameTableScreen');
+const loadModalsModule = () => import('./components/Modals');
+const loadCommercialModalsModule = () => import('./components/CommercialModals');
+const loadSettlementModalsModule = () => import('./components/SettlementModals');
+
+const GameTableScreen = lazy(() => loadGameTableModule().then((m) => ({ default: m.GameTableScreen })));
+const CreateRoomModal = lazy(() => loadModalsModule().then((m) => ({ default: m.CreateRoomModal })));
+const JoinRoomModal = lazy(() => loadModalsModule().then((m) => ({ default: m.JoinRoomModal })));
+const OfflineSetupModal = lazy(() => loadModalsModule().then((m) => ({ default: m.OfflineSetupModal })));
+const OnlineRequiredModal = lazy(() => loadModalsModule().then((m) => ({ default: m.OnlineRequiredModal })));
+const RealNameModal = lazy(() => loadModalsModule().then((m) => ({ default: m.RealNameModal })));
+const RulesModal = lazy(() => loadModalsModule().then((m) => ({ default: m.RulesModal })));
+const ScoringQuickModal = lazy(() => loadModalsModule().then((m) => ({ default: m.ScoringQuickModal })));
+const SettingsModal = lazy(() => loadModalsModule().then((m) => ({ default: m.SettingsModal })));
+const ProfileModal = lazy(() => import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })));
+const UpdateModal = lazy(() => import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal })));
+const LeaderboardModal = lazy(() => loadCommercialModalsModule().then((m) => ({ default: m.LeaderboardModal })));
+const ReliefModal = lazy(() => loadCommercialModalsModule().then((m) => ({ default: m.ReliefModal })));
+const ShopModal = lazy(() => loadCommercialModalsModule().then((m) => ({ default: m.ShopModal })));
+const SignInModal = lazy(() => loadCommercialModalsModule().then((m) => ({ default: m.SignInModal })));
+const TeahouseModal = lazy(() => loadCommercialModalsModule().then((m) => ({ default: m.TeahouseModal })));
+const RoundResultModal = lazy(() => loadSettlementModalsModule().then((m) => ({ default: m.RoundResultModal })));
+const FinalResultModal = lazy(() => loadSettlementModalsModule().then((m) => ({ default: m.FinalResultModal })));
+const WinCelebration3D = lazy(() => import('./components/WinCelebration3D').then((m) => ({ default: m.WinCelebration3D })));
+const ReplayViewerModal = lazy(() => import('./components/ReplayViewerModal').then((m) => ({ default: m.ReplayViewerModal })));
+
+/** Isolated Matchmaking Elapsed Timer (eliminates root <App /> 500ms re-render storm!) */
+const MatchElapsedClock: React.FC<{
+  startedAt: number;
+  queueCount: number;
+  isUltraShortMatch: boolean;
+  onFillAi: () => void;
+  onCancel: () => void;
+}> = React.memo(({ startedAt, queueCount, isUltraShortMatch, onFillAi, onCancel }) => {
+  const [elapsedSec, setElapsedSec] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+  );
+
+  useEffect(() => {
+    setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+
+  const waitedLong = elapsedSec >= 5;
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div
+          style={{
+            fontSize: isUltraShortMatch ? 12.5 : 13,
+            fontWeight: 800,
+            color: '#fef08a',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          当前 {queueCount}/4 位牌友匹配中 · 已等待 {elapsedSec}s
+        </div>
+        <div style={{ fontSize: 11, color: waitedLong ? '#fde68a' : '#d7c094', fontWeight: waitedLong ? 700 : 500 }}>
+          {waitedLong
+            ? `已等待 ${elapsedSec}s · 可点击下方按钮秒配 AI 开局`
+            : '若不想等待，可随时选 AI 凑齐开局'}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 1 }}>
+        <button
+          type="button"
+          onClick={onFillAi}
+          className={`btn-gold animate-pulse-gold${waitedLong ? ' claimable-sheen-card' : ''}`}
+          style={{ padding: isUltraShortMatch ? '6px 18px' : '8px 20px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
+        >
+          AI凑人立即开局
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="btn-wood"
+          style={{ padding: isUltraShortMatch ? '6px 16px' : '8px 18px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
+        >
+          取消匹配
+        </button>
+      </div>
+    </>
+  );
+});
+MatchElapsedClock.displayName = 'MatchElapsedClock';
+
 type ActiveModal =
   | null
   | 'createRoom'
@@ -147,6 +215,83 @@ function writeLastMode(mode: AppMode | null) {
   }
 }
 
+/** Zero-external-asset 140ms-delayed lacquer reveal for lazy chunks (0 flash when prewarmed, graceful feedback on cold fetch) */
+const LacquerSuspenseFallback: React.FC<{ variant: 'table' | 'modal' }> = ({ variant }) => (
+  <div
+    className="lacquer-suspense-reveal"
+    role="status"
+    aria-live="polite"
+    style={
+      variant === 'table'
+        ? {
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'radial-gradient(ellipse at center, #0e4730 0%, #061e14 68%, #04110b 100%)',
+          }
+        : {
+            position: 'fixed',
+            inset: 0,
+            zIndex: 82,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'rgba(10, 4, 2, 0.42)',
+            pointerEvents: 'none',
+          }
+    }
+  >
+    <div
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: variant === 'table' ? '10px 22px' : '8px 18px',
+        borderRadius: 999,
+        background: 'linear-gradient(180deg, rgba(46, 18, 9, 0.96) 0%, rgba(22, 8, 4, 0.98) 100%)',
+        border: '1.5px solid rgba(245, 203, 92, 0.72)',
+        boxShadow: '0 12px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 245, 205, 0.28)',
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: '50%',
+          background: 'radial-gradient(circle at 35% 28%, #c9201a 0%, #7d0f0d 65%, #470707 100%)',
+          border: '1.5px solid #fde047',
+          color: '#fef08a',
+          fontFamily: 'var(--font-serif)',
+          fontSize: 12,
+          fontWeight: 900,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          boxShadow: '0 0 10px rgba(250, 204, 21, 0.4)',
+          flexShrink: 0,
+        }}
+      >
+        湘
+      </span>
+      <span
+        style={{
+          color: '#fde68a',
+          fontFamily: 'var(--font-serif)',
+          fontSize: variant === 'table' ? 14 : 12.5,
+          fontWeight: 800,
+          letterSpacing: 1.8,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {variant === 'table' ? '正在铺展攸县碰胡牌桌…' : '正在展卷…'}
+      </span>
+    </div>
+  </div>
+);
+
 export const App: React.FC = () => {
   const appVp = useViewport();
   // ---- Top-level Dual Mode State (null = Launch/Login Screen) ----
@@ -167,7 +312,6 @@ export const App: React.FC = () => {
   const [onlineRoom, setOnlineRoom] = useState<RoomSnapshot | null>(null);
   const [onlineGame, setOnlineGame] = useState<SanitizedGameState | null>(null);
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
-  const [turnCountdownSec, setTurnCountdownSec] = useState(15);
   const [onlineRoundRes, setOnlineRoundRes] = useState<RoundSettlementVM | null>(null);
   const [onlineFinalRes, setOnlineFinalRes] = useState<FinalSettlementVM | null>(null);
 
@@ -346,18 +490,6 @@ export const App: React.FC = () => {
       });
   }, [refreshOnlineLobbyData]);
 
-  // Countdown tick for active online turn
-  useEffect(() => {
-    if (!turnDeadlineAt) return;
-    const tick = () => {
-      const rem = Math.max(0, Math.ceil((turnDeadlineAt - Date.now()) / 1000));
-      setTurnCountdownSec(rem);
-    };
-    tick();
-    const id = window.setInterval(tick, 500);
-    return () => window.clearInterval(id);
-  }, [turnDeadlineAt]);
-
   // Subscribe to WebSocket messages (online mode)
   const onlineRoomRef = useRef<RoomSnapshot | null>(null);
   onlineRoomRef.current = onlineRoom;
@@ -369,17 +501,9 @@ export const App: React.FC = () => {
     queueCount: number;
     startedAt: number;
   } | null>(null);
-  const [matchElapsedSec, setMatchElapsedSec] = useState(0);
 
   useEffect(() => {
-    if (!matchingState) {
-      setMatchElapsedSec(0);
-      return;
-    }
-    setMatchElapsedSec(Math.max(0, Math.floor((Date.now() - matchingState.startedAt) / 1000)));
-    const tick = window.setInterval(() => {
-      setMatchElapsedSec(Math.max(0, Math.floor((Date.now() - matchingState.startedAt) / 1000)));
-    }, 500);
+    if (!matchingState) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         gameWs.send({ type: 'CANCEL_MATCH' });
@@ -388,7 +512,6 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearInterval(tick);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [matchingState]);
@@ -898,21 +1021,37 @@ export const App: React.FC = () => {
   const activeUser: UserProfileVM | null =
     appMode === 'offline' ? offlineUser : appMode === 'online' ? onlineUser : null;
 
-  const activeTable: TableStateVM | null =
-    appMode === 'offline'
-      ? offlineTable
-      : appMode === 'online' && onlineRoom && onlineUser
-        ? buildTableStateVM({
-            room: onlineRoom,
-            game: onlineGame,
-            myUserId: onlineUser.id,
-            mode: 'online',
-            connectionStatus: wsStatus,
-            turnCountdownSec,
-            roundResult: onlineRoundRes,
-            finalResult: onlineFinalRes,
-          })
-        : null;
+  const activeTable: TableStateVM | null = useMemo(
+    () =>
+      appMode === 'offline'
+        ? offlineTable
+        : appMode === 'online' && onlineRoom && onlineUser
+          ? buildTableStateVM({
+              room: onlineRoom,
+              game: onlineGame,
+              myUserId: onlineUser.id,
+              mode: 'online',
+              connectionStatus: wsStatus,
+              turnCountdownSec: turnDeadlineAt
+                ? Math.max(0, Math.ceil((turnDeadlineAt - Date.now()) / 1000))
+                : 15,
+              turnDeadlineAt,
+              roundResult: onlineRoundRes,
+              finalResult: onlineFinalRes,
+            })
+          : null,
+    [
+      appMode,
+      offlineTable,
+      onlineRoom,
+      onlineGame,
+      onlineUser,
+      wsStatus,
+      turnDeadlineAt,
+      onlineRoundRes,
+      onlineFinalRes,
+    ],
+  );
 
   // Silent once-per-session update check:
   // - Native Capacitor APK: always checks on launch/lobby (both online & offline modes, 10s timeout silent ignore if truly offline)
@@ -979,7 +1118,51 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     soundEngine.setBgmScene(inTable ? 'table' : 'lobby');
+    if (inTable) {
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        const id = ric(() => soundEngine.prewarmCoreActionVoices(), { timeout: 1800 });
+        return () => {
+          const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+          cic?.(id);
+        };
+      }
+      const timer = window.setTimeout(() => soundEngine.prewarmCoreActionVoices(), 600);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [inTable]);
+
+  // Idle-prefetch Table & Modals chunks (and 3D tile atlas canvases in 3D mode) once inside Lobby
+  const idlePrefetchedRef = useRef(false);
+  useEffect(() => {
+    if (!appMode || inTable || idlePrefetchedRef.current) return;
+    idlePrefetchedRef.current = true;
+    const runPrefetch = () => {
+      loadGameTableModule().catch(() => {});
+      loadModalsModule().catch(() => {});
+      loadCommercialModalsModule().catch(() => {});
+      soundEngine.prewarmCoreActionVoices();
+      if (getThemePrefs().renderMode === '3d') {
+        import('./three/tileTextures')
+          .then((mod) => {
+            const fn = (mod as { prewarmTileAtlasCanvases?: () => void }).prewarmTileAtlasCanvases;
+            fn?.();
+          })
+          .catch(() => {});
+      }
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      const id = ric(runPrefetch, { timeout: 2200 });
+      return () => {
+        const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+        cic?.(id);
+      };
+    }
+    const timer = window.setTimeout(runPrefetch, 900);
+    return () => window.clearTimeout(timer);
+  }, [appMode, inTable]);
 
   const handleUpdateProfile = (patch: { nickname?: string; avatar?: string }) => {
     if (appMode === 'offline') {
@@ -1325,27 +1508,42 @@ export const App: React.FC = () => {
     setModal('onlineRequired');
   };
 
+  const isAnyModalOpen = Boolean(
+    modal ||
+      showUpdateModal ||
+      (matchingState && appMode === 'online') ||
+      activeTable?.roundResult ||
+      activeTable?.finalResult ||
+      activeTable?.dismissVote,
+  );
+
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-      {/* Global Toast */}
+    <div
+      data-modal-open={isAnyModalOpen ? 'true' : undefined}
+      style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}
+    >
+      {/* Global Toast (dedicated toastDropIn keeps translate3d(-50%, ...) zero right-jump; offset below Table top HUD!) */}
       {globalToast && (
         <div
-          className="animate-pop"
+          className="toast-drop-in"
           style={{
             position: 'fixed',
-            top: 14,
+            top: activeTable ? 50 : 14,
             left: '50%',
-            transform: 'translateX(-50%)',
             zIndex: 79,
-            background: 'rgba(28, 12, 7, 0.94)',
+            background: 'linear-gradient(180deg, rgba(38, 16, 8, 0.96), rgba(22, 9, 5, 0.97))',
             border: '1.5px solid #f5cb5c',
             borderRadius: 999,
             padding: '6px 18px',
             fontSize: 12.5,
             fontWeight: 700,
             color: '#fff6d6',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,245,205,0.28)',
             pointerEvents: 'none',
+            whiteSpace: 'nowrap',
+            maxWidth: '92vw',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }}
         >
           {globalToast}
@@ -1354,26 +1552,30 @@ export const App: React.FC = () => {
 
       {/* Main Screen Router: Launch/Login -> Dual-Mode Lobby -> Table */}
       {!appMode || !activeUser ? (
-        <LoginScreen
-          loading={authLoading}
-          error={authError}
-          audio={audio}
-          onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
-          initialMode={loginInitialMode}
-          defaultOfflineNickname={offlineUser.nickname}
-          hasSavedOfflineMatch={Boolean(savedOfflineMatch)}
-          onGuestLogin={handleGuestLogin}
-          onAccountLogin={handleAccountLogin}
-          onRegister={handleRegister}
-          onEnterOfflineLobby={handleEnterOfflineLobby}
-          onResumeOfflineMatch={handleResumeOfflineMatch}
-        />
-      ) : activeTable ? (
-        <>
-          <GameTableScreen
-            state={activeTable}
+        <div key="stage-login" className="screen-stage-enter" style={{ width: '100%', height: '100%' }}>
+          <LoginScreen
+            loading={authLoading}
+            error={authError}
             audio={audio}
-            actionFx={actionFx}
+            onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
+            initialMode={loginInitialMode}
+            defaultOfflineNickname={offlineUser.nickname}
+            hasSavedOfflineMatch={Boolean(savedOfflineMatch)}
+            onGuestLogin={handleGuestLogin}
+            onAccountLogin={handleAccountLogin}
+            onRegister={handleRegister}
+            onEnterOfflineLobby={handleEnterOfflineLobby}
+            onResumeOfflineMatch={handleResumeOfflineMatch}
+          />
+        </div>
+      ) : activeTable ? (
+        <div key="stage-table" className="screen-stage-enter" style={{ width: '100%', height: '100%' }}>
+          <Suspense fallback={<LacquerSuspenseFallback variant="table" />}>
+            <GameTableScreen
+              state={activeTable}
+              audio={audio}
+              modalOpen={isAnyModalOpen}
+              actionFx={actionFx}
             chatBubbles={chatBubbles}
             chatHistory={chatHistory}
             flyingProps={flyingProps}
@@ -1481,13 +1683,16 @@ export const App: React.FC = () => {
               onBackLobby={handleLeaveTable}
             />
           )}
-        </>
+          </Suspense>
+        </div>
       ) : (
-        <LobbyScreen
-          appMode={appMode}
-          user={activeUser}
-          audio={audio}
-          onlineConnected={wsStatus === 'connected'}
+        <div key="stage-lobby" className="screen-stage-enter" style={{ width: '100%', height: '100%' }}>
+          <LobbyScreen
+            appMode={appMode}
+            user={activeUser}
+            audio={audio}
+            modalOpen={isAnyModalOpen}
+            onlineConnected={wsStatus === 'connected'}
           announcementText={announcementText}
           savedOfflineMatch={savedOfflineMatch}
           onSwitchMode={handleSwitchMode}
@@ -1537,10 +1742,12 @@ export const App: React.FC = () => {
               ? activeUser.coins < offlineRelief.threshold && offlineRelief.remainingToday > 0
               : activeUser.coins < onlineReliefState.threshold && onlineReliefState.remainingToday > 0
           }
-        />
+          />
+        </div>
       )}
 
-      {/* ===== Global Modals ===== */}
+      {/* ===== Global Modals (Lazy-Loaded Chunk) ===== */}
+      <Suspense fallback={isAnyModalOpen ? <LacquerSuspenseFallback variant="modal" /> : null}>
       {modal === 'offlineSetup' && (
         <OfflineSetupModal
           initialSubMode={offlineSetupSubMode}
@@ -1703,12 +1910,12 @@ export const App: React.FC = () => {
       {showUpdateModal && updateInfo && (
         <UpdateModal info={updateInfo} onClose={() => setShowUpdateModal(false)} />
       )}
+      </Suspense>
 
       {/* Online Quick Match Live Dialog (with Sculpted Auspicious Compass & Instant AI-Fill!) */}
       {matchingState && appMode === 'online' && (() => {
         const isUltraShortMatch = appVp.height <= 400;
         const compassSize = isUltraShortMatch ? 46 : 58;
-        const waitedLong = matchElapsedSec >= 5;
         return (
           <div
             className="modal-backdrop"
@@ -1757,6 +1964,7 @@ export const App: React.FC = () => {
                   src="./art/ui_matchmaking_compass.webp"
                   alt=""
                   aria-hidden="true"
+                  decoding="async"
                   draggable={false}
                   className="compass-spin-slow"
                   style={{
@@ -1841,49 +2049,20 @@ export const App: React.FC = () => {
                 })}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div
-                  style={{
-                    fontSize: isUltraShortMatch ? 12.5 : 13,
-                    fontWeight: 800,
-                    color: '#fef08a',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  当前 {matchingState.queueCount}/4 位牌友匹配中 · 已等待 {matchElapsedSec}s
-                </div>
-                <div style={{ fontSize: 11, color: waitedLong ? '#fde68a' : '#d7c094', fontWeight: waitedLong ? 700 : 500 }}>
-                  {waitedLong
-                    ? `已等待 ${matchElapsedSec}s · 可点击下方按钮秒配 AI 开局`
-                    : '若不想等待，可随时选 AI 凑齐开局'}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 1 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
-                  }}
-                  className={`btn-gold animate-pulse-gold${waitedLong ? ' claimable-sheen-card' : ''}`}
-                  style={{ padding: isUltraShortMatch ? '6px 18px' : '8px 20px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
-                >
-                  AI凑人立即开局
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    gameWs.send({ type: 'CANCEL_MATCH' });
-                    setMatchingState(null);
-                  }}
-                  className="btn-wood"
-                  style={{ padding: isUltraShortMatch ? '6px 16px' : '8px 18px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
-                >
-                  取消匹配
-                </button>
-              </div>
+              <MatchElapsedClock
+                startedAt={matchingState.startedAt}
+                queueCount={matchingState.queueCount}
+                isUltraShortMatch={isUltraShortMatch}
+                onFillAi={() => {
+                  soundEngine.playClick();
+                  gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
+                }}
+                onCancel={() => {
+                  soundEngine.playClick();
+                  gameWs.send({ type: 'CANCEL_MATCH' });
+                  setMatchingState(null);
+                }}
+              />
             </div>
           </div>
         );

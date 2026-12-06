@@ -116,6 +116,7 @@ export const PlayerAvatar: React.FC<{
             src={portraitSrc}
             alt={name}
             draggable={false}
+            decoding="async"
             style={{
               width: '100%',
               height: '100%',
@@ -207,6 +208,7 @@ export const PlayerAvatar: React.FC<{
           alt=""
           aria-hidden="true"
           draggable={false}
+          decoding="async"
           style={{
             position: 'absolute',
             top: '50%',

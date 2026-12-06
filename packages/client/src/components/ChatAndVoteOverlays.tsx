@@ -12,7 +12,7 @@ import { useViewport } from '../utils/fullscreen';
 import { voicePlaybackQueue } from '../utils/voiceRecorder';
 import { BellIcon, ChatIcon, EmojiMaskIcon, GiftPropIcon, MicIcon, VoiceIcon } from './GuofengIcons';
 import { PlayerAvatar } from './Avatars';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 
 export const PROP_ART_MAP: Record<string, string> = {
   p_flower: './art/prop_flower.webp',
@@ -64,7 +64,7 @@ export const QuickChatDrawer: React.FC<{
   onSendText: (text: string) => void;
   onSendProp: (propId: string, targetSeat: SeatIndex) => void;
   onClose: () => void;
-}> = ({
+}> = React.memo(({
   seats,
   mySeat,
   history,
@@ -134,6 +134,7 @@ export const QuickChatDrawer: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
               type="button"
+              className="tactile-pill"
               onClick={() => {
                 soundEngine.playClick();
                 onToggleMuteOthers();
@@ -202,6 +203,7 @@ export const QuickChatDrawer: React.FC<{
               <button
                 key={k}
                 type="button"
+                className="tactile-pill"
                 onClick={() => {
                   soundEngine.playClick();
                   setTab(k);
@@ -229,7 +231,7 @@ export const QuickChatDrawer: React.FC<{
 
         {/* Tab 1: Text Chat + Voice Replay History */}
         {tab === 'text' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 170 }}>
+          <div key="chat-tab-text" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 170 }}>
             <div
               ref={listRef}
               style={{
@@ -246,8 +248,41 @@ export const QuickChatDrawer: React.FC<{
               }}
             >
               {history.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: '#a89678', textAlign: 'center', marginTop: 32 }}>
-                  暂无消息，发一句问候牌友吧！
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    padding: '12px 6px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <div style={{ fontSize: 11.5, color: '#b7a281', letterSpacing: 0.4 }}>
+                    茶室静雅，发句问候热热场吧
+                  </div>
+                  <button
+                    type="button"
+                    className="tactile-pill"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onSendText('各位牌友手气长虹！');
+                    }}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: 999,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      color: '#fef08a',
+                      background: 'linear-gradient(180deg, rgba(164, 96, 18, 0.36), rgba(74, 34, 8, 0.48))',
+                      border: '1px solid rgba(245, 203, 92, 0.56)',
+                      boxShadow: 'inset 0 1px 0 rgba(255, 245, 205, 0.22)',
+                    }}
+                  >
+                    👋 各位牌友手气长虹！
+                  </button>
                 </div>
               ) : (
                 history.map((item) => (
@@ -328,7 +363,7 @@ export const QuickChatDrawer: React.FC<{
 
         {/* Tab 2: 12 Hand-Painted Guofeng Chibi Sticker Emojis */}
         {tab === 'emoji' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+          <div key="chat-tab-emoji" className="tab-panel-fade" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
             {CHAT_EMOJIS.map((em) => {
               const artSrc = resolveEmojiArt(em.id, em.symbol);
               return (
@@ -356,6 +391,8 @@ export const QuickChatDrawer: React.FC<{
                       src={artSrc}
                       alt={em.label}
                       draggable={false}
+                      decoding="async"
+                      loading="lazy"
                       style={{
                         width: 38,
                         height: 38,
@@ -377,7 +414,7 @@ export const QuickChatDrawer: React.FC<{
 
         {/* Tab 3: Xiang Dialect Quick Phrases (with real voice!) */}
         {tab === 'quick' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div key="chat-tab-quick" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {QUICK_CHAT_MESSAGES.map((phrase) => (
               <button
                 key={phrase.id}
@@ -410,13 +447,14 @@ export const QuickChatDrawer: React.FC<{
 
         {/* Tab 4: Interactive Flying Props */}
         {tab === 'prop' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div key="chat-tab-prop" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 11, color: '#e6b647', fontWeight: 700 }}>丢给：</span>
               {opponents.map((op) => (
                 <button
                   key={op.seatIndex}
                   type="button"
+                  className="tactile-pill"
                   onClick={() => {
                     soundEngine.playClick();
                     setTargetSeat(op.seatIndex as SeatIndex);
@@ -465,6 +503,8 @@ export const QuickChatDrawer: React.FC<{
                     src={resolvePropArt(prop.id, prop.symbol, prop.label)}
                     alt={prop.label}
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{
                       width: 36,
                       height: 36,
@@ -484,7 +524,8 @@ export const QuickChatDrawer: React.FC<{
       </div>
     </div>
   );
-};
+});
+QuickChatDrawer.displayName = 'QuickChatDrawer';
 
 export const DismissVoteModal: React.FC<{
   vote: DismissVoteVM;

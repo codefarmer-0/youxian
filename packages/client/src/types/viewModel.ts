@@ -215,6 +215,7 @@ export interface TableStateVM {
   } | null;
   actionPrompt: ActionPromptVM | null;
   turnCountdownSec: number;
+  turnDeadlineAt?: number | null;
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected' | 'offline';
   roundResult: RoundSettlementVM | null;
   finalResult: FinalSettlementVM | null;

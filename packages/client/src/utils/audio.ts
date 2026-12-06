@@ -87,6 +87,8 @@ function normalizeAudioPath(p: string): string {
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private clackNoiseBuffer: AudioBuffer | null = null;
+  private clackNoiseCtx: AudioContext | null = null;
   private settings: AudioSettings = loadSettings();
   private listeners = new Set<(s: AudioSettings) => void>();
 
@@ -95,6 +97,7 @@ class SoundEngine {
   private manifestLoaded = false;
   private availableVoicePacks: VoicePackId[] = ['female', 'male'];
   private voiceAudioCache = new Map<string, HTMLAudioElement>();
+  private prewarmedVoicePack: VoicePackId | null = null;
   private currentVoiceEl: HTMLAudioElement | null = null;
 
   // Dual BGM players
@@ -105,16 +108,54 @@ class SoundEngine {
   private fadeTimer: number | null = null;
   private unlocked = false;
   private bgmDucked = false;
+  private bgmPausedByVisibility = false;
+  private boundUnlockHandler: (() => void) | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
       this.loadManifest();
-      const unlockHandler = () => {
+      this.boundUnlockHandler = () => {
         this.unlockAudio();
       };
-      window.addEventListener('pointerdown', unlockHandler, { passive: true });
-      window.addEventListener('touchstart', unlockHandler, { passive: true });
-      window.addEventListener('keydown', unlockHandler, { passive: true });
+      window.addEventListener('pointerdown', this.boundUnlockHandler, { passive: true });
+      window.addEventListener('touchstart', this.boundUnlockHandler, { passive: true });
+      window.addEventListener('keydown', this.boundUnlockHandler, { passive: true });
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          this.handleVisibilityChange();
+        });
+      }
+    }
+  }
+
+  private removeUnlockListeners() {
+    if (typeof window === 'undefined' || !this.boundUnlockHandler) return;
+    window.removeEventListener('pointerdown', this.boundUnlockHandler);
+    window.removeEventListener('touchstart', this.boundUnlockHandler);
+    window.removeEventListener('keydown', this.boundUnlockHandler);
+    this.boundUnlockHandler = null;
+  }
+
+  private handleVisibilityChange() {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      if (this.activeScene !== 'none' || this.bgmFallbackTimer !== null) {
+        this.bgmPausedByVisibility = true;
+        this.stopAllBgm();
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else {
+      const shouldResume = this.bgmPausedByVisibility;
+      this.bgmPausedByVisibility = false;
+      if (this.ctx && this.ctx.state === 'suspended' && this.unlocked) {
+        this.ctx.resume().catch(() => {});
+      }
+      if ((shouldResume || this.activeScene !== this.desiredScene) && this.unlocked && this.desiredScene !== 'none' && this.shouldPlayBgm()) {
+        this.applyBgmScene(this.desiredScene);
+      }
     }
   }
 
@@ -160,8 +201,60 @@ class SoundEngine {
     return () => this.listeners.delete(fn);
   }
 
+  private clearVoiceAudioCache() {
+    if (this.currentVoiceEl) {
+      try {
+        this.currentVoiceEl.pause();
+        this.currentVoiceEl.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.currentVoiceEl = null;
+    }
+    for (const el of this.voiceAudioCache.values()) {
+      try {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        // ignore
+      }
+    }
+    this.voiceAudioCache.clear();
+    this.prewarmedVoicePack = null;
+  }
+
+  /** Silently pre-warm the 6 highest-frequency action voice clips during idle time */
+  prewarmCoreActionVoices() {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (this.settings.muted || !this.settings.voiceEnabled) return;
+    const pack = this.availableVoicePacks.includes(this.settings.voicePack)
+      ? this.settings.voicePack
+      : this.availableVoicePacks[0] || 'female';
+    if (this.prewarmedVoicePack === pack) return;
+    this.prewarmedVoicePack = pack;
+
+    const coreKeys = ['act_chi', 'act_peng', 'act_sao', 'act_pao', 'act_ti', 'act_hu'] as const;
+    for (const key of coreKeys) {
+      const url = this.resolveVoiceUrl(key);
+      if (!url || this.voiceAudioCache.has(url)) continue;
+      try {
+        const audioEl = new Audio();
+        audioEl.preload = 'auto';
+        audioEl.src = url;
+        this.voiceAudioCache.set(url, audioEl);
+      } catch {
+        // ignore preload failures on restricted browsers
+      }
+    }
+  }
+
   updateSettings(patch: Partial<AudioSettings>) {
+    const prevPack = this.settings.voicePack;
     this.settings = { ...this.settings, ...patch };
+    if (patch.voicePack && patch.voicePack !== prevPack) {
+      this.clearVoiceAudioCache();
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
     } catch {
@@ -178,18 +271,22 @@ class SoundEngine {
   private unlockAudio() {
     if (!this.unlocked) {
       this.unlocked = true;
+      this.removeUnlockListeners();
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
       if (this.desiredScene !== 'none' && this.shouldPlayBgm()) {
         this.applyBgmScene(this.desiredScene);
       }
-    } else if (
-      this.desiredScene !== 'none' &&
-      this.shouldPlayBgm() &&
-      this.activeScene !== this.desiredScene
-    ) {
-      this.applyBgmScene(this.desiredScene);
+    } else {
+      this.removeUnlockListeners();
+      if (
+        this.desiredScene !== 'none' &&
+        this.shouldPlayBgm() &&
+        this.activeScene !== this.desiredScene
+      ) {
+        this.applyBgmScene(this.desiredScene);
+      }
     }
   }
 
@@ -254,6 +351,10 @@ class SoundEngine {
 
   private applyBgmScene(scene: 'lobby' | 'table') {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.bgmPausedByVisibility = true;
+      return;
+    }
     if (this.activeScene === scene) {
       const current = this.bgmEls[scene];
       if (current && !current.paused) {
@@ -482,7 +583,22 @@ class SoundEngine {
     this.speakFallback(fallbackText);
   }
 
-  /** Realistic wooden Zipai card slap on table */
+  private getClackNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.clackNoiseBuffer && this.clackNoiseCtx === ctx) {
+      return this.clackNoiseBuffer;
+    }
+    const bufferSize = Math.floor(ctx.sampleRate * 0.04);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+    }
+    this.clackNoiseBuffer = buffer;
+    this.clackNoiseCtx = ctx;
+    return buffer;
+  }
+
+  /** Realistic wooden Zipai card slap on table (zero per-call AudioBuffer allocation!) */
   playTileClack(pitchScale = 1) {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -499,14 +615,8 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.08);
 
-    const bufferSize = Math.floor(ctx.sampleRate * 0.04);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getClackNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';

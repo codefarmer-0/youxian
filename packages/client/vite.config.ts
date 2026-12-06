@@ -29,10 +29,57 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     target: 'es2020',
+    modulePreload: {
+      resolveDependencies: (_filename, deps) => deps.filter((dep) => !/(?:^|\/)three[-.]/i.test(dep) && !dep.includes('three')),
+    },
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ['three'],
+        manualChunks(id) {
+          if (id.includes('node_modules/three') || id.includes('/src/three/')) {
+            return 'three';
+          }
+          if (
+            id.includes('node_modules/react') ||
+            id.includes('node_modules/scheduler') ||
+            id.includes('commonjsHelpers') ||
+            id.includes('preload-helper')
+          ) {
+            return 'react-vendor';
+          }
+          if (
+            id.includes('/src/components/GameTableScreen') ||
+            id.includes('/src/components/ChatAndVoteOverlays') ||
+            id.includes('/src/components/ClimaxEventBanner') ||
+            id.includes('/src/components/WinCelebration3D')
+          ) {
+            return 'game-table';
+          }
+          if (
+            id.includes('/src/components/Modals') ||
+            id.includes('/src/components/CommercialModals') ||
+            id.includes('/src/components/SettlementModals') ||
+            id.includes('/src/components/ProfileModal') ||
+            id.includes('/src/components/ReplayViewerModal') ||
+            id.includes('/src/components/UpdateModal')
+          ) {
+            return 'modals';
+          }
+          if (
+            id.includes('/packages/shared/') ||
+            id.includes('/src/utils/') ||
+            id.includes('/src/services/') ||
+            id.includes('/src/types/') ||
+            id.includes('/src/components/Avatars') ||
+            id.includes('/src/components/CurrencyUI') ||
+            id.includes('/src/components/GuofengIcons') ||
+            id.includes('/src/components/TileSVG') ||
+            id.includes('/src/components/ModalShell') ||
+            id.includes('/src/components/AmbientDust3D') ||
+            id.includes('/src/components/ServerConfigControl')
+          ) {
+            return 'app-core';
+          }
+          return undefined;
         },
       },
     },

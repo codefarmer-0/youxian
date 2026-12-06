@@ -106,6 +106,8 @@ export const RoundResultModal: React.FC<{
           src={crestSrc}
           alt={crestAlt}
           draggable={false}
+          decoding="async"
+          loading="lazy"
           style={{
             position: 'absolute',
             left: '50%',
@@ -659,6 +661,8 @@ export const FinalResultModal: React.FC<{
           src="./art/crest_grand_champion.webp"
           alt="御赐大赢家金冠龙凤头徽"
           draggable={false}
+          decoding="async"
+          loading="lazy"
           style={{
             position: 'absolute',
             left: '50%',
@@ -791,6 +795,8 @@ export const FinalResultModal: React.FC<{
                         src="./art/crest_grand_champion.webp"
                         alt=""
                         draggable={false}
+                        decoding="async"
+                        loading="lazy"
                         style={{ height: 15, width: 'auto', display: 'block' }}
                       />
                       大赢家

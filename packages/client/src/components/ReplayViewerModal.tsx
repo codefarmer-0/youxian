@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MatchRecordVM } from '../types/viewModel';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 import { TileSVG } from './TileSVG';
 import { soundEngine } from '../utils/audio';
 import { useViewport } from '../utils/fullscreen';
@@ -21,6 +21,24 @@ export const ReplayViewerModal: React.FC<{
 
   const frames = selected?.replayFrames || [];
   const currentFrame = frames[stepIdx] || null;
+  const progressRatio = frames.length > 1 ? stepIdx / (frames.length - 1) : 1;
+
+  useEffect(() => {
+    if (!selected || frames.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPlaying(false);
+        setStepIdx((i) => Math.max(0, i - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPlaying(false);
+        setStepIdx((i) => Math.min(frames.length - 1, i + 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selected, frames.length]);
 
   useEffect(() => {
     if (!playing || !selected || frames.length === 0) return;
@@ -108,7 +126,7 @@ export const ReplayViewerModal: React.FC<{
             >
               倍速 {speedMs === 1100 ? '1x' : '2x'}
             </button>
-            {/* Clickable Warm-Gold Progress Rail + Sculpted Gilded Thumb */}
+            {/* Clickable Warm-Gold Progress Rail + Pure-GPU Sculpted Gilded Thumb (0 Layout!) */}
             <div
               role="slider"
               aria-label="回放进度"
@@ -116,6 +134,17 @@ export const ReplayViewerModal: React.FC<{
               aria-valuemax={frames.length}
               aria-valuenow={stepIdx + 1}
               tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Home') {
+                  e.preventDefault();
+                  setPlaying(false);
+                  setStepIdx(0);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  setPlaying(false);
+                  setStepIdx(Math.max(0, frames.length - 1));
+                }
+              }}
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -148,12 +177,14 @@ export const ReplayViewerModal: React.FC<{
               >
                 <div
                   style={{
-                    width: `${frames.length > 1 ? (stepIdx / (frames.length - 1)) * 100 : 100}%`,
+                    width: '100%',
                     height: '100%',
                     borderRadius: 999,
                     background: 'linear-gradient(90deg, #b45309 0%, #f59e0b 60%, #fef08a 100%)',
                     boxShadow: '0 0 8px rgba(253, 224, 71, 0.55)',
-                    transition: 'width 0.14s ease-out',
+                    transformOrigin: 'left center',
+                    transform: `scaleX(${progressRatio})`,
+                    transition: 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                 />
               </div>
@@ -161,19 +192,27 @@ export const ReplayViewerModal: React.FC<{
                 aria-hidden="true"
                 style={{
                   position: 'absolute',
-                  left: `${frames.length > 1 ? (stepIdx / (frames.length - 1)) * 100 : 100}%`,
-                  top: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  width: 15,
-                  height: 15,
-                  borderRadius: '50%',
-                  background: 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 52%, #92400e 100%)',
-                  border: '1.5px solid #fef08a',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.72), 0 0 8px rgba(253,224,71,0.5)',
+                  inset: 0,
                   pointerEvents: 'none',
-                  transition: 'left 0.14s ease-out',
+                  transform: `translate3d(${(progressRatio - 1) * 100}%, 0, 0)`,
+                  transition: 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
-              />
+              >
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: -7.5,
+                    top: '50%',
+                    transform: 'translate3d(0, -50%, 0)',
+                    width: 15,
+                    height: 15,
+                    borderRadius: '50%',
+                    background: 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 52%, #92400e 100%)',
+                    border: '1.5px solid #fef08a',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.72), 0 0 8px rgba(253,224,71,0.5)',
+                  }}
+                />
+              </span>
             </div>
           </div>
         ) : undefined
@@ -196,6 +235,8 @@ export const ReplayViewerModal: React.FC<{
                 src="./art/ui_empty_teahouse_scroll.webp"
                 alt="清茶古谱虚席图"
                 draggable={false}
+                decoding="async"
+                loading="lazy"
                 style={{
                   width: 148,
                   height: 111,
@@ -205,9 +246,9 @@ export const ReplayViewerModal: React.FC<{
                   boxShadow: '0 8px 20px rgba(0,0,0,0.55)',
                 }}
               />
-              <div style={{ fontSize: 12.5, color: '#e6cfa0', lineHeight: 1.55 }}>
+              <div style={{ fontSize: 12.5, color: '#e6cfa0', lineHeight: 1.55, textWrap: 'balance' }}>
                 茶席初开，暂无对局牌谱记录。<br />
-                快去大厅开一局攸县碰胡，留下您的精彩胡牌瞬间！
+                快去大厅开一局，留下您的精彩胡牌瞬间！
               </div>
               <button
                 type="button"

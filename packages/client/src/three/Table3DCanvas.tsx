@@ -53,6 +53,7 @@ export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
   highlightKind = null,
   actionFx,
   reducedMotion = false,
+  paused = false,
   hand3DEnabled = false,
   handColumns,
   selectedTileId = null,
@@ -161,6 +162,7 @@ export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
       if (activePropEvent) engine.triggerPropEvent(activePropEvent);
       if (huEffectEvent) engine.triggerHuEffectEvent(huEffectEvent);
       engine.renderNow();
+      if (paused) engine.setPaused(true);
     }
 
     const handleResize = () => {
@@ -208,6 +210,10 @@ export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
   useEffect(() => {
     engineRef.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
+
+  useEffect(() => {
+    engineRef.current?.setPaused(paused);
+  }, [paused]);
 
   useEffect(() => {
     engineRef.current?.setHighlightKind(highlightKind);

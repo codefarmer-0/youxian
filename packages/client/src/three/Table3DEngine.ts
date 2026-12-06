@@ -588,14 +588,22 @@ export class Table3DEngine {
   private dragOverDiscardZone = false;
   private selfHandLeftMaxHeight = 0;
 
-  // Camera animation state
+  // Camera animation state (reusable scratch vectors eliminate 180+ Vector3 allocations/sec!)
   private curCamPos = new THREE.Vector3();
   private curCamLook = new THREE.Vector3();
   private camStartPos = new THREE.Vector3();
   private camStartLook = new THREE.Vector3();
+  private readonly camTargetPosScratch = new THREE.Vector3();
+  private readonly camTargetLookScratch = new THREE.Vector3();
+  private readonly camTargetOffsetScratch = new THREE.Vector3();
+  private readonly camTargetScratch = {
+    pos: this.camTargetPosScratch,
+    lookAt: this.camTargetLookScratch,
+  };
   private camAnimElapsed = 1;
   private camAnimDuration = 0.45;
   private viewportAspect = 16 / 9;
+  private topDeckHoverStaticUploaded = false;
 
   // Micro-shake, Hu 3-stage cinematic zoom & warm glory pulse state
   private shakeTimeLeft = 0;
@@ -621,15 +629,25 @@ export class Table3DEngine {
   private lastFrameDrawCalls = 0;
   private lastFrameTriangles = 0;
   private firstFramePublished = false;
+  private pageHidden = typeof document !== 'undefined' && document.hidden;
+  private externalPaused = false;
 
   private active = false;
   private disposed = false;
+
+  private readonly handleVisibilityChange = () => {
+    this.pageHidden = typeof document !== 'undefined' && document.hidden;
+    this.syncLoopPauseState(false);
+  };
 
   private readonly handleContextLost = (ev: Event) => {
     ev.preventDefault();
     this.active = false;
     this.rendererKind = 'fallback';
     this.stopLoop();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
     this.publishDebug();
     this.onWebGLFallback?.('webglcontextlost');
   };
@@ -799,6 +817,10 @@ export class Table3DEngine {
     this.camera.lookAt(this.curCamLook);
 
     this.active = true;
+    this.pageHidden = typeof document !== 'undefined' && document.hidden;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
     this.publishDebug();
     this.startLoop();
   }
@@ -1171,11 +1193,13 @@ export class Table3DEngine {
           ? Math.min(1.24, 1.78 / this.viewportAspect)
           : Math.min(1.95, 1.78 / Math.max(0.88, this.viewportAspect));
     }
-    const offset = cfg.pos.clone().sub(cfg.lookAt).multiplyScalar(distScale * zoomMultiplier);
-    return {
-      pos: cfg.lookAt.clone().add(offset),
-      lookAt: cfg.lookAt.clone(),
-    };
+    this.camTargetOffsetScratch
+      .copy(cfg.pos)
+      .sub(cfg.lookAt)
+      .multiplyScalar(distScale * zoomMultiplier);
+    this.camTargetPosScratch.copy(cfg.lookAt).add(this.camTargetOffsetScratch);
+    this.camTargetLookScratch.copy(cfg.lookAt);
+    return this.camTargetScratch;
   }
 
   private getSeatAnchorPos(relSeat: number): THREE.Vector3 {
@@ -1468,6 +1492,7 @@ export class Table3DEngine {
 
   public setReducedMotion(reduced: boolean): void {
     this.reducedMotion = Boolean(reduced);
+    this.topDeckHoverStaticUploaded = false;
     this.teahouseEnv?.setReducedMotion(this.reducedMotion);
     this.propsFx?.setReducedMotion(this.reducedMotion);
     this.handController?.setReducedMotion(this.reducedMotion);
@@ -1847,6 +1872,7 @@ export class Table3DEngine {
     this.activeDeckCount = deckCount;
     this.deckBaseRing.visible = deckCount > 0;
     this.topDeckHover = null;
+    this.topDeckHoverStaticUploaded = false;
 
     const leftColCount = Math.min(deckCount, DECK_MAX_PER_COL);
     const rightColCount = Math.max(0, deckCount - DECK_MAX_PER_COL);
@@ -2578,12 +2604,52 @@ export class Table3DEngine {
     this.publishDebug();
   }
 
+  public setPaused(paused: boolean): void {
+    const next = Boolean(paused);
+    if (next === this.externalPaused) return;
+    this.externalPaused = next;
+    this.syncLoopPauseState(true);
+  }
+
+  private isEffectivelyPaused(): boolean {
+    return this.pageHidden || this.externalPaused;
+  }
+
+  private syncLoopPauseState(renderFrameOnResume: boolean): void {
+    if (this.disposed || !this.active || !this.renderer) return;
+    if (this.isEffectivelyPaused()) {
+      this.stopLoop();
+      return;
+    }
+    // Reset frame clock & Auto-LOD counters so resuming never spikes dt or triggers false LOD drops
+    this.lastFrameMs = performance.now();
+    this.fpsFrames = 0;
+    this.fpsAccumSec = 0;
+    this.lowFpsStreakSec = 0;
+    if (renderFrameOnResume) {
+      this.renderNow();
+    }
+    if (this.rafId === null) {
+      this.scheduleLoop();
+    }
+  }
+
   private startLoop(): void {
     this.stopLoop();
     this.lastFrameMs = performance.now();
     this.renderNow();
+    if (!this.isEffectivelyPaused()) {
+      this.scheduleLoop();
+    }
+  }
+
+  private scheduleLoop(): void {
+    if (this.rafId !== null || this.disposed || !this.active || !this.renderer) return;
     const tick = (nowMs: number) => {
-      if (this.disposed || !this.active || !this.renderer) return;
+      if (this.disposed || !this.active || !this.renderer || this.isEffectivelyPaused()) {
+        this.rafId = null;
+        return;
+      }
       this.rafId = window.requestAnimationFrame(tick);
 
       const rawDt = (nowMs - this.lastFrameMs) / 1000;
@@ -2742,14 +2808,19 @@ export class Table3DEngine {
     if (this.topDeckHover && this.activeDeckCount > 0) {
       const hover = this.topDeckHover;
       const isEndgame = this.activeDeckCount <= 8;
-      const floatY = this.reducedMotion ? 0.018 : 0.024 + 0.016 * Math.sin(t * 2.6);
-      this.dummyObj.position.set(hover.x, hover.baseY + floatY, hover.z);
-      this.dummyObj.rotation.order = 'YXZ';
-      this.dummyObj.rotation.set(0, hover.rotY, Math.PI);
-      this.dummyObj.scale.set(DECK_TILE_SCALE_XZ, DECK_TILE_SCALE_Y, DECK_TILE_SCALE_XZ);
-      this.dummyObj.updateMatrix();
-      this.backShadowInstanced.setMatrixAt(hover.instanceIndex, this.dummyObj.matrix);
-      this.backShadowInstanced.instanceMatrix.needsUpdate = true;
+      if (!this.reducedMotion || !this.topDeckHoverStaticUploaded) {
+        const floatY = this.reducedMotion ? 0.018 : 0.024 + 0.016 * Math.sin(t * 2.6);
+        this.dummyObj.position.set(hover.x, hover.baseY + floatY, hover.z);
+        this.dummyObj.rotation.order = 'YXZ';
+        this.dummyObj.rotation.set(0, hover.rotY, Math.PI);
+        this.dummyObj.scale.set(DECK_TILE_SCALE_XZ, DECK_TILE_SCALE_Y, DECK_TILE_SCALE_XZ);
+        this.dummyObj.updateMatrix();
+        this.backShadowInstanced.setMatrixAt(hover.instanceIndex, this.dummyObj.matrix);
+        this.backShadowInstanced.instanceMatrix.needsUpdate = true;
+        if (this.reducedMotion) {
+          this.topDeckHoverStaticUploaded = true;
+        }
+      }
 
       const targetRingColor = isEndgame ? this.deckRingEndgame : this.deckRingGold;
       if (this.reducedMotion) {
@@ -2865,10 +2936,11 @@ export class Table3DEngine {
     // 5. Latest discard tabletop halo pulse & 3D faceted golden diamond plumb-pin breathing hover
     let flatFaceMatrixDirty = false;
 
-    // 6. Smooth spotlight -> discard river settle glides (batched flatFaceInstanced, felt skid-stop + bounce + pitch)
+    // 6. Smooth spotlight -> discard river settle glides (batched flatFaceInstanced, in-place compaction = 0 GC!)
     if (this.discardSettleAnims.length > 0) {
-      const remaining: DiscardSettleAnim[] = [];
-      for (const a of this.discardSettleAnims) {
+      let writeIdx = 0;
+      for (let i = 0; i < this.discardSettleAnims.length; i++) {
+        const a = this.discardSettleAnims[i];
         if (a.instanceIndex >= this.flatFaceInstanced.count) continue;
         a.elapsed += dt;
         const raw = Math.min(1, a.elapsed / a.duration);
@@ -2911,7 +2983,7 @@ export class Table3DEngine {
           curSx = THREE.MathUtils.lerp(a.startScaleX, a.endScaleX, p);
           curSy = THREE.MathUtils.lerp(a.startScaleY, a.endScaleY, p);
           curSz = THREE.MathUtils.lerp(a.startScaleZ, a.endScaleZ, p);
-          remaining.push(a);
+          this.discardSettleAnims[writeIdx++] = a;
         }
 
         this.dummyObj.position.set(curX, curY, curZ);
@@ -2928,7 +3000,7 @@ export class Table3DEngine {
           this.latestDiscardAnchor.curZ = curZ;
         }
       }
-      this.discardSettleAnims = remaining;
+      this.discardSettleAnims.length = writeIdx;
     }
 
     if (this.latestDiscardFrame.visible) {
@@ -2961,10 +3033,11 @@ export class Table3DEngine {
       }
     }
 
-    // 7b. Staggered 3D physical slam animations for newly formed meld tiles (batched flatFaceInstanced, +0 DC!)
+    // 7b. Staggered 3D physical slam animations for newly formed meld tiles (in-place compaction = 0 GC!)
     if (this.meldSlamAnims.length > 0) {
-      const remainingSlams: MeldSlamAnim[] = [];
-      for (const a of this.meldSlamAnims) {
+      let writeIdx = 0;
+      for (let i = 0; i < this.meldSlamAnims.length; i++) {
+        const a = this.meldSlamAnims[i];
         if (a.instanceIndex >= this.flatFaceInstanced.count) continue;
         a.elapsed += dt;
         let slamY = a.baseY;
@@ -2973,7 +3046,7 @@ export class Table3DEngine {
         if (a.elapsed < 0) {
           slamY = a.baseY + 0.54;
           sc = 1.06;
-          remainingSlams.push(a);
+          this.meldSlamAnims[writeIdx++] = a;
         } else {
           const raw = Math.min(1, a.elapsed / a.duration);
           if (raw < 1) {
@@ -2988,7 +3061,7 @@ export class Table3DEngine {
               slamY = a.baseY + 0.042 * sinB;
               slamRotX = -0.048 * sinB;
             }
-            remainingSlams.push(a);
+            this.meldSlamAnims[writeIdx++] = a;
           }
         }
         this.dummyObj.position.set(a.x, slamY, a.z);
@@ -2999,7 +3072,7 @@ export class Table3DEngine {
         this.flatFaceInstanced.setMatrixAt(a.instanceIndex, this.dummyObj.matrix);
         flatFaceMatrixDirty = true;
       }
-      this.meldSlamAnims = remainingSlams;
+      this.meldSlamAnims.length = writeIdx;
     }
 
     if (flatFaceMatrixDirty) {
@@ -3107,6 +3180,9 @@ export class Table3DEngine {
     this.active = false;
 
     this.stopLoop();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
 
     this.handController?.dispose();
     this.handController = null;

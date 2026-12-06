@@ -136,18 +136,67 @@ function readViewport(): ViewportMetrics {
   };
 }
 
+let sharedViewport: ViewportMetrics = readViewport();
+const viewportListeners = new Set<(m: ViewportMetrics) => void>();
+let viewportRafId = 0;
+let viewportBound = false;
+
+function scheduleViewportBroadcast() {
+  if (viewportRafId) return;
+  viewportRafId = window.requestAnimationFrame(() => {
+    viewportRafId = 0;
+    const next = readViewport();
+    if (next.width === sharedViewport.width && next.height === sharedViewport.height) {
+      return;
+    }
+    sharedViewport = next;
+    viewportListeners.forEach((cb) => cb(next));
+  });
+}
+
+function bindSharedViewport() {
+  if (viewportBound || typeof window === 'undefined') return;
+  viewportBound = true;
+  window.addEventListener('resize', scheduleViewportBroadcast, { passive: true });
+  window.addEventListener('orientationchange', scheduleViewportBroadcast, { passive: true });
+  window.visualViewport?.addEventListener('resize', scheduleViewportBroadcast);
+}
+
+function unbindSharedViewportIfEmpty() {
+  if (!viewportBound || viewportListeners.size > 0 || typeof window === 'undefined') return;
+  viewportBound = false;
+  if (viewportRafId) {
+    window.cancelAnimationFrame(viewportRafId);
+    viewportRafId = 0;
+  }
+  window.removeEventListener('resize', scheduleViewportBroadcast);
+  window.removeEventListener('orientationchange', scheduleViewportBroadcast);
+  window.visualViewport?.removeEventListener('resize', scheduleViewportBroadcast);
+}
+
 export function useViewport(): ViewportMetrics {
-  const [metrics, setMetrics] = useState<ViewportMetrics>(() => readViewport());
+  const [metrics, setMetrics] = useState<ViewportMetrics>(() => {
+    const cur = readViewport();
+    if (cur.width !== sharedViewport.width || cur.height !== sharedViewport.height) {
+      sharedViewport = cur;
+    }
+    return sharedViewport;
+  });
 
   useEffect(() => {
-    const update = () => setMetrics(readViewport());
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
-    window.visualViewport?.addEventListener('resize', update);
+    bindSharedViewport();
+    const onUpdate = (next: ViewportMetrics) => {
+      setMetrics((prev) => (prev.width === next.width && prev.height === next.height ? prev : next));
+    };
+    viewportListeners.add(onUpdate);
+    const cur = readViewport();
+    if (cur.width !== sharedViewport.width || cur.height !== sharedViewport.height) {
+      sharedViewport = cur;
+      setMetrics(cur);
+    }
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
-      window.visualViewport?.removeEventListener('resize', update);
+      viewportListeners.delete(onUpdate);
+      unbindSharedViewportIfEmpty();
     };
   }, []);
 

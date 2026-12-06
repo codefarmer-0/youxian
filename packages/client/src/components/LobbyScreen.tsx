@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { GOLD_TIER_CONFIGS, type GoldTier } from '@youxian/shared';
 import {
   AI_DIFFICULTY_META,
@@ -24,12 +24,17 @@ import {
 import { AudioSettings, soundEngine } from '../utils/audio';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { useThemePrefs } from '../utils/themePrefs';
-import { Lobby3DCanvas, detectWebGLSupport } from '../three';
+import { detectWebGLSupport } from '../utils/webglSupport';
+
+const Lobby3DCanvas = lazy(() =>
+  import('../three/Lobby3DCanvas').then((m) => ({ default: m.Lobby3DCanvas })),
+);
 
 interface LobbyScreenProps {
   appMode: AppMode;
   user: UserProfileVM;
   audio: AudioSettings;
+  modalOpen?: boolean;
   onlineConnected: boolean;
   announcementText?: string;
   savedOfflineMatch: OfflineSavedSummaryVM | null;
@@ -168,6 +173,7 @@ const GamePlaqueEntry: React.FC<{
           src={EMBLEM_ART_MAP[emblem]}
           alt={title}
           draggable={false}
+          decoding="async"
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
       </div>
@@ -273,6 +279,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   hasAppUpdate = false,
   canSignInToday = false,
   canClaimRelief = false,
+  modalOpen = false,
 }) => {
   const [tierIdx, setTierIdx] = useState(0);
   const [offlineDiff, setOfflineDiff] = useState<AiDifficultyVM>('NORMAL');
@@ -348,13 +355,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       }}
     >
       {isLobby3D ? (
-        <Lobby3DCanvas
-          qualityTier={themePrefs.qualityTier}
-          reducedMotion={themePrefs.reducedMotion}
-          enteringTable={enteringTable}
-          cardBack={themePrefs.cardBack}
-          onWebGLFallback={() => setLobbyWebglFallback(true)}
-        />
+        <Suspense fallback={null}>
+          <Lobby3DCanvas
+            qualityTier={themePrefs.qualityTier}
+            reducedMotion={themePrefs.reducedMotion}
+            paused={modalOpen}
+            enteringTable={enteringTable}
+            cardBack={themePrefs.cardBack}
+            onWebGLFallback={() => setLobbyWebglFallback(true)}
+          />
+        </Suspense>
       ) : (
         <AmbientDust3D />
       )}
@@ -631,9 +641,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           width: 'min(540px, 88vw)',
           marginTop: 2,
           height: 20,
-          background: 'rgba(14, 7, 4, 0.54)',
-          backdropFilter: 'blur(3px)',
-          border: '1px solid rgba(242, 196, 86, 0.3)',
+          background: 'linear-gradient(180deg, rgba(42, 18, 9, 0.88) 0%, rgba(16, 6, 3, 0.92) 100%)',
+          border: '1px solid rgba(242, 196, 86, 0.36)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 236, 188, 0.2)',
           borderRadius: 999,
           display: 'flex',
           alignItems: 'center',
@@ -725,6 +735,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 src={EMBLEM_ART_MAP.ingot}
                 alt="金币场徽章"
                 draggable={false}
+                decoding="async"
                 style={{
                   width: compact ? 28 : 34,
                   height: compact ? 28 : 34,
@@ -1205,6 +1216,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     src={nav.art}
                     alt={nav.label}
                     draggable={false}
+                    decoding="async"
                     style={{
                       width: artSize,
                       height: artSize,

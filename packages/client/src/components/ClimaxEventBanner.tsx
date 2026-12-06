@@ -1,5 +1,5 @@
 import React from 'react';
-import { RuyiCloudEndSVG } from './Modals';
+import { RuyiCloudEndSVG } from './ModalShell';
 
 export type ClimaxBannerTier = 'crimson' | 'gold' | 'jade';
 
@@ -91,7 +91,6 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
           alignItems: 'center',
           justifyContent: 'center',
           gap: 10,
-          backdropFilter: 'blur(4px)',
         }}
       >
         {(event.tier === 'crimson' || event.tier === 'gold') && (
@@ -99,6 +98,7 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
             src="./art/ui_climax_cloud_crest.webp"
             alt=""
             aria-hidden="true"
+            decoding="async"
             draggable={false}
             style={{
               position: 'absolute',

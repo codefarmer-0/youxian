@@ -3,46 +3,13 @@ import type { AppMode, UserProfileVM } from '../types/viewModel';
 import { GUOFENG_AVATAR_PRESETS, HAND_PAINTED_PORTRAITS, PlayerAvatar } from './Avatars';
 import { formatAssetAmount, GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
 import { OfflinePadIcon, SparkBoltIcon } from './GuofengIcons';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 import { CARD_BACKS, TABLE_THEMES, useThemePrefs } from '../utils/themePrefs';
 import { soundEngine } from '../utils/audio';
 import { useViewport } from '../utils/fullscreen';
+import { getCareerRankMeta, type CareerRankMeta } from '../utils/careerRank';
 
-export interface CareerRankMeta {
-  title: string;
-  art: string;
-  color: string;
-  border: string;
-  bg: string;
-}
-
-export function getCareerRankMeta(wins: number): CareerRankMeta {
-  if (wins >= 80) {
-    return {
-      title: '攸县雀圣',
-      art: './art/badge_rank_gold_qilin.webp',
-      color: '#fef08a',
-      border: 'rgba(253, 224, 71, 0.72)',
-      bg: 'linear-gradient(135deg, rgba(168, 28, 24, 0.72), rgba(146, 82, 12, 0.62))',
-    };
-  }
-  if (wins >= 20) {
-    return {
-      title: '洣水名家',
-      art: './art/badge_rank_jade_crane.webp',
-      color: '#a7f3d0',
-      border: 'rgba(110, 231, 183, 0.62)',
-      bg: 'linear-gradient(135deg, rgba(10, 82, 58, 0.72), rgba(6, 50, 36, 0.64))',
-    };
-  }
-  return {
-    title: '初涉茶寮',
-    art: './art/badge_rank_bronze_lotus.webp',
-    color: '#f3d299',
-    border: 'rgba(217, 155, 78, 0.6)',
-    bg: 'linear-gradient(135deg, rgba(96, 54, 24, 0.66), rgba(48, 24, 10, 0.64))',
-  };
-}
+export { getCareerRankMeta, type CareerRankMeta };
 
 export const ProfileModal: React.FC<{
   appMode: AppMode;
@@ -191,6 +158,8 @@ export const ProfileModal: React.FC<{
                     src={careerRank.art}
                     alt={careerRank.title}
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{ width: 22, height: 22, objectFit: 'contain', display: 'block' }}
                   />
                   <span style={{ fontSize: 10.5, fontWeight: 900, color: careerRank.color, whiteSpace: 'nowrap' }}>
@@ -387,6 +356,8 @@ export const ProfileModal: React.FC<{
                   src={careerRank.art}
                   alt={careerRank.title}
                   draggable={false}
+                  decoding="async"
+                  loading="lazy"
                   style={{
                     width: isUltraShortH ? 28 : isCompactH ? 34 : 44,
                     height: isUltraShortH ? 28 : isCompactH ? 34 : 44,
@@ -438,6 +409,7 @@ export const ProfileModal: React.FC<{
               <button
                 key={id}
                 type="button"
+                className="tactile-pill"
                 onClick={() => {
                   soundEngine.playClick();
                   setProfileTab(id);
@@ -462,7 +434,7 @@ export const ProfileModal: React.FC<{
 
         {/* Tab 1: 角色立绘与印章 */}
         {profileTab === 'avatar' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isUltraShortH ? 4 : isCompactH ? 6 : 10 }}>
+          <div key="profile-avatar" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: isUltraShortH ? 4 : isCompactH ? 6 : 10 }}>
             {/* 6 Hand-Painted Character Portraits */}
             <div>
               <div style={{ fontSize: isUltraShortH ? 10.5 : isCompactH ? 11 : 11.5, color: '#e6b647', fontWeight: 700, marginBottom: isUltraShortH ? 2 : isCompactH ? 3 : 4 }}>
@@ -601,7 +573,7 @@ export const ProfileModal: React.FC<{
 
         {/* Tab 2: 牌桌皮肤与牌背 */}
         {profileTab === 'skins' && (
-          <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '1fr 1fr', gap: isCompactH ? 8 : 10 }}>
+          <div key="profile-skins" className="tab-panel-fade" style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '1fr 1fr', gap: isCompactH ? 8 : 10 }}>
             <div>
               <div style={{ fontSize: 11.5, color: '#e6b647', fontWeight: 700, marginBottom: 5 }}>
                 牌桌国风皮肤（3款）
@@ -640,6 +612,8 @@ export const ProfileModal: React.FC<{
                           src={thumbSrc}
                           alt={t.name}
                           draggable={false}
+                          decoding="async"
+                          loading="lazy"
                           style={{
                             width: 44,
                             height: 26,
@@ -698,6 +672,8 @@ export const ProfileModal: React.FC<{
                           src={backThumb}
                           alt={b.name}
                           draggable={false}
+                          decoding="async"
+                          loading="lazy"
                           style={{
                             width: 24,
                             height: isCompactH ? 38 : 44,

@@ -923,7 +923,11 @@ export class Lobby3DScene {
   private lastFrameDrawCalls = 0;
   private lastFrameTriangles = 0;
   private firstFramePublished = false;
-  private pageHidden = false;
+  private pageHidden = typeof document !== 'undefined' && document.hidden;
+  private externalPaused = false;
+  private staticPoseUploaded = false;
+  private ambientFrameCounter = 0;
+  private smokeAccumDt = 0;
   private active = false;
   private disposed = false;
 
@@ -972,9 +976,7 @@ export class Lobby3DScene {
 
   private readonly handleVisibilityChange = () => {
     this.pageHidden = typeof document !== 'undefined' && document.hidden;
-    if (!this.pageHidden) {
-      this.lastFrameMs = performance.now();
-    }
+    this.syncLoopPauseState(false);
   };
 
   constructor(options: Lobby3DSceneOptions) {
@@ -1067,6 +1069,7 @@ export class Lobby3DScene {
     this.updateSmoke(0.016, 0);
     this.updateOrbitDust(0);
     this.updateCamera(0.016);
+    this.staticPoseUploaded = true;
 
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     window.addEventListener('touchstart', this.handleTouchStart, { passive: true });
@@ -1865,16 +1868,52 @@ export class Lobby3DScene {
 
   // ===== Render Loop =====
 
+  private isEffectivelyPaused(): boolean {
+    return this.pageHidden || this.externalPaused;
+  }
+
+  private renderSingleFrame(): void {
+    if (this.disposed || !this.active || !this.renderer) return;
+    this.renderer.render(this.scene, this.camera);
+    this.lastFrameDrawCalls = this.renderer.info.render.calls;
+    this.lastFrameTriangles = this.renderer.info.render.triangles;
+    this.firstFramePublished = true;
+    this.publishDebug();
+  }
+
+  private syncLoopPauseState(renderOnResume: boolean): void {
+    if (this.disposed || !this.active || !this.renderer) return;
+    if (this.isEffectivelyPaused()) {
+      this.stopLoop();
+      return;
+    }
+    this.lastFrameMs = performance.now();
+    this.fpsFrames = 0;
+    this.fpsAccumSec = 0;
+    this.lowFpsSeconds = 0;
+    if (renderOnResume) {
+      this.renderSingleFrame();
+    }
+    this.startLoop();
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.disposed) return;
+    const next = Boolean(paused);
+    if (next === this.externalPaused) return;
+    this.externalPaused = next;
+    this.syncLoopPauseState(true);
+  }
+
   private startLoop(): void {
-    if (this.rafId !== null || this.disposed) return;
+    if (this.rafId !== null || this.disposed || this.isEffectivelyPaused()) return;
     this.lastFrameMs = performance.now();
     const tick = (nowMs: number) => {
-      if (this.disposed || !this.active || !this.renderer) {
+      if (this.disposed || !this.active || !this.renderer || this.isEffectivelyPaused()) {
         this.rafId = null;
         return;
       }
       this.rafId = requestAnimationFrame(tick);
-      if (this.pageHidden) return;
 
       const dt = Math.min(0.08, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
       this.lastFrameMs = nowMs;
@@ -1902,10 +1941,24 @@ export class Lobby3DScene {
         shouldPublishDebug = true;
       }
 
-      this.updateLanterns(this.elapsedSec);
-      this.updateHeroTiles(this.elapsedSec);
-      this.updateSmoke(dt, this.elapsedSec);
-      this.updateOrbitDust(this.elapsedSec);
+      if (this.reducedMotion) {
+        if (!this.staticPoseUploaded) {
+          this.updateLanterns(0);
+          this.updateHeroTiles(0);
+          this.staticPoseUploaded = true;
+        }
+      } else {
+        this.updateHeroTiles(this.elapsedSec);
+        // Distant lanterns, tea/incense smoke & dust motes update at 30Hz (every 2 frames) for 50% lower GPU upload load!
+        this.smokeAccumDt += dt;
+        this.ambientFrameCounter++;
+        if ((this.ambientFrameCounter & 1) === 0) {
+          this.updateLanterns(this.elapsedSec);
+          this.updateSmoke(this.smokeAccumDt, this.elapsedSec);
+          this.updateOrbitDust(this.elapsedSec);
+          this.smokeAccumDt = 0;
+        }
+      }
       this.updateCamera(dt);
 
       this.renderer.render(this.scene, this.camera);
@@ -1970,6 +2023,9 @@ export class Lobby3DScene {
     this.updateLanterns(0);
     this.updateHeroTiles(0);
     this.updateCamera(0.016);
+    this.staticPoseUploaded = true;
+    this.ambientFrameCounter = 0;
+    this.smokeAccumDt = 0;
     this.firstFramePublished = false;
   }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   codeToRank,
   codeToSize,
@@ -23,8 +23,8 @@ import {
 } from '../types/viewModel';
 import { BIG_CHARS, SMALL_CHARS, TileSVG } from './TileSVG';
 import { PlayerAvatar } from './Avatars';
-import { RuyiCloudEndSVG } from './Modals';
-import { getCareerRankMeta } from './ProfileModal';
+import { RuyiCloudEndSVG } from './ModalShell';
+import { getCareerRankMeta } from '../utils/careerRank';
 import {
   BronzeCornerClasps,
   ChatIcon,
@@ -55,18 +55,24 @@ import { AudioSettings, soundEngine } from '../utils/audio';
 import { AI_SPEED_PRESETS, useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
-import { DismissVoteModal, QuickChatDrawer, resolveEmojiArt, resolvePropArt } from './ChatAndVoteOverlays';
-import { ClimaxEventBanner, type ClimaxBannerEvent, type ClimaxBannerTier } from './ClimaxEventBanner';
 import {
-  Table3DCanvas,
-  detectWebGLSupport,
-  type ActivePropEvent3D,
-  type Hand3DDragState,
-} from '../three';
+  DismissVoteModal,
+  QuickChatDrawer,
+  resolveEmojiArt,
+  resolvePropArt,
+} from './ChatAndVoteOverlays';
+import { ClimaxEventBanner, type ClimaxBannerEvent, type ClimaxBannerTier } from './ClimaxEventBanner';
+import { detectWebGLSupport } from '../utils/webglSupport';
+import type { ActivePropEvent3D, Hand3DDragState } from '../three/types';
+
+const Table3DCanvas = lazy(() =>
+  import('../three/Table3DCanvas').then((m) => ({ default: m.Table3DCanvas })),
+);
 
 interface GameTableScreenProps {
   state: TableStateVM;
   audio: AudioSettings;
+  modalOpen?: boolean;
   actionFx: ActionFxVM[];
   chatBubbles: ChatBubbleVM[];
   chatHistory: ChatHistoryItemVM[];
@@ -193,7 +199,7 @@ const MeldCluster: React.FC<{
   compact?: boolean;
   matchTile?: { value: number; isBig: boolean } | null;
   cardBack?: 'brocade' | 'celadon';
-}> = ({ melds, isOpponent = false, compact = false, matchTile = null, cardBack }) => {
+}> = React.memo(({ melds, isOpponent = false, compact = false, matchTile = null, cardBack }) => {
   if (!melds || melds.length === 0) return null;
   const tileW = compact ? 22 : 26;
   const tileH = Math.round(tileW * (61 / 46));
@@ -280,14 +286,15 @@ const MeldCluster: React.FC<{
       })}
     </div>
   );
-};
+});
+MeldCluster.displayName = 'MeldCluster';
 
 const DiscardStrip: React.FC<{
   tiles: TileVM[];
   maxShow?: number;
   matchTile?: { value: number; isBig: boolean } | null;
   compactSide?: boolean;
-}> = ({ tiles, maxShow = 10, matchTile = null, compactSide = false }) => {
+}> = React.memo(({ tiles, maxShow = 10, matchTile = null, compactSide = false }) => {
   if (!tiles || tiles.length === 0) return null;
   const visible = tiles.slice(-maxShow);
   return (
@@ -316,15 +323,15 @@ const DiscardStrip: React.FC<{
       })}
     </div>
   );
-};
+});
+DiscardStrip.displayName = 'DiscardStrip';
 
 const TingHintStrip: React.FC<{
   title: string;
   hints: TingTileHint[];
   onClose?: () => void;
-}> = ({ title, hints, onClose }) => {
-  if (hints.length === 0) return null;
-  const totalRemain = hints.reduce((acc, h) => acc + h.remaining, 0);
+}> = React.memo(({ title, hints, onClose }) => {
+  // Always invoke hooks unconditionally BEFORE early return!
   const sortedHints = useMemo(
     () =>
       [...hints].sort((a, b) => {
@@ -336,12 +343,14 @@ const TingHintStrip: React.FC<{
       }),
     [hints],
   );
+  if (hints.length === 0) return null;
+  const totalRemain = hints.reduce((acc, h) => acc + h.remaining, 0);
   const visibleHints = sortedHints.slice(0, 8);
   const showScrollFade = visibleHints.length > 4;
 
   return (
     <div
-      className="wood-panel animate-pop"
+      className="wood-panel ting-strip-enter"
       style={{
         position: 'relative',
         padding: '6px 10px',
@@ -483,11 +492,20 @@ const TingHintStrip: React.FC<{
               top: 0,
               right: 0,
               bottom: 0,
-              width: 18,
-              background: 'linear-gradient(90deg, transparent, rgba(24, 9, 5, 0.96))',
+              width: 24,
+              background: 'linear-gradient(90deg, transparent 0%, rgba(245, 203, 92, 0.14) 44%, rgba(22, 8, 5, 0.96) 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              paddingRight: 2,
+              color: 'rgba(253, 224, 71, 0.85)',
+              fontSize: 12,
+              fontWeight: 900,
               pointerEvents: 'none',
             }}
-          />
+          >
+            ›
+          </span>
         )}
       </div>
       {onClose && (
@@ -503,7 +521,8 @@ const TingHintStrip: React.FC<{
       )}
     </div>
   );
-};
+});
+TingHintStrip.displayName = 'TingHintStrip';
 
 const MiniTileCountIcon: React.FC = () => (
   <svg width="9" height="12" viewBox="0 0 10 14" fill="none" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-1.5px', flexShrink: 0 }}>
@@ -522,11 +541,117 @@ const MiniDeckStackIcon: React.FC = () => (
   </svg>
 );
 
+/** Isolated 1Hz Turn Countdown Ring + Badge (eliminates root <App /> 500ms polling & 0.15s ring stutter!) */
+const TurnCountdownRing: React.FC<{
+  isActive: boolean;
+  deadlineAt?: number | null;
+  fallbackSec: number;
+  turnMaxSec: number;
+  avSize: number;
+}> = React.memo(({ isActive, deadlineAt, fallbackSec, turnMaxSec, avSize }) => {
+  const computeSec = () => {
+    if (!isActive) return 0;
+    if (deadlineAt && deadlineAt > 0) {
+      return Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+    }
+    return fallbackSec;
+  };
+  const [sec, setSec] = useState<number>(computeSec);
+
+  useEffect(() => {
+    setSec(computeSec());
+    if (!isActive || !deadlineAt || deadlineAt <= 0) return;
+    const id = window.setInterval(() => {
+      const next = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+      setSec((prev) => (prev === next ? prev : next));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isActive, deadlineAt, fallbackSec]);
+
+  if (!isActive || sec <= 0) return null;
+  const ringSvgSize = avSize + 10;
+  const ringR = avSize / 2 + 3.2;
+  const ringCirc = 2 * Math.PI * ringR;
+  const maxSec = Math.max(10, turnMaxSec);
+  const progress = Math.max(0, Math.min(1, sec / maxSec));
+  const isUrgent = sec <= 5;
+
+  return (
+    <>
+      <svg
+        width={ringSvgSize}
+        height={ringSvgSize}
+        viewBox={`0 0 ${ringSvgSize} ${ringSvgSize}`}
+        aria-hidden="true"
+        className={isUrgent ? 'countdown-urgent-pulse' : undefined}
+        style={{
+          position: 'absolute',
+          top: -5,
+          left: -5,
+          transform: 'rotate(-90deg)',
+          pointerEvents: 'none',
+          zIndex: 4,
+        }}
+      >
+        <circle
+          cx={ringSvgSize / 2}
+          cy={ringSvgSize / 2}
+          r={ringR}
+          fill="none"
+          stroke="rgba(255, 240, 190, 0.16)"
+          strokeWidth="2.4"
+        />
+        <circle
+          cx={ringSvgSize / 2}
+          cy={ringSvgSize / 2}
+          r={ringR}
+          fill="none"
+          stroke={isUrgent ? '#ef4444' : '#fde047'}
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeDasharray={ringCirc}
+          strokeDashoffset={ringCirc * (1 - progress)}
+          style={{ transition: 'stroke-dashoffset 1s linear, stroke 0.25s ease' }}
+        />
+      </svg>
+      <span
+        style={{
+          position: 'absolute',
+          right: -5,
+          bottom: -4,
+          zIndex: 7,
+          minWidth: 16,
+          height: 15,
+          padding: '0 3.5px',
+          borderRadius: 999,
+          background: isUrgent
+            ? 'linear-gradient(180deg, #dc2626, #7f1d1d)'
+            : 'linear-gradient(180deg, #92400e, #451a03)',
+          border: `1px solid ${isUrgent ? '#fecaca' : '#fde047'}`,
+          color: '#fffbeb',
+          fontSize: 8.5,
+          fontWeight: 900,
+          fontVariantNumeric: 'tabular-nums',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          boxShadow: '0 2px 5px rgba(0,0,0,0.72)',
+          pointerEvents: 'none',
+        }}
+      >
+        {sec}
+      </span>
+    </>
+  );
+});
+TurnCountdownRing.displayName = 'TurnCountdownRing';
+
 const SeatPlate: React.FC<{
   seat: SeatVM;
   isActive: boolean;
   isWaiting?: boolean;
   countdownSec: number;
+  turnDeadlineAt?: number | null;
   turnMaxSec?: number;
   fx?: ActionFxVM;
   fxDirection?: 'down' | 'right' | 'left' | 'up';
@@ -541,11 +666,12 @@ const SeatPlate: React.FC<{
   kanCount?: number;
   bubbleOffsetY?: number;
   bubbleAlignLeft?: boolean;
-}> = ({
+}> = React.memo(({
   seat,
   isActive,
   isWaiting = false,
   countdownSec,
+  turnDeadlineAt = null,
   turnMaxSec = 20,
   fx,
   fxDirection = 'up',
@@ -642,6 +768,7 @@ const SeatPlate: React.FC<{
             src="./art/ui_seat_empty_chair.webp"
             alt="虚位以待"
             draggable={false}
+            decoding="async"
             style={{
               width: portraitSide ? 28 : compact ? 32 : 36,
               height: portraitSide ? 28 : compact ? 32 : 36,
@@ -812,6 +939,7 @@ const SeatPlate: React.FC<{
                   src={emojiArt}
                   alt={bubble.text}
                   draggable={false}
+                  decoding="async"
                   style={{
                     width: 52,
                     height: 52,
@@ -921,7 +1049,7 @@ const SeatPlate: React.FC<{
             : 'linear-gradient(180deg, rgba(32,15,9,0.88), rgba(14,7,5,0.9))',
           border: isActive ? '1.5px solid #fef08a' : '1px solid rgba(236,190,82,0.44)',
           boxShadow: isActive
-            ? '0 0 18px rgba(253,224,71,0.52), inset 0 1px 0 rgba(255,255,255,0.28)'
+            ? '0 4px 12px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.32)'
             : '0 4px 12px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,235,175,0.12)',
           minWidth: portraitSide ? 0 : compact ? 104 : 118,
           width: portraitSide ? 80 : undefined,
@@ -984,16 +1112,10 @@ const SeatPlate: React.FC<{
           </span>
         )}
 
-        {/* Avatar + Smooth SVG Circular Countdown Progress Ring */}
+        {/* Avatar + Isolated Smooth SVG Circular Countdown Progress Ring */}
         {(() => {
           const avSize = portraitSide ? 28 : compact ? 32 : 36;
-          const ringSvgSize = avSize + 10;
-          const ringR = avSize / 2 + 3.2;
-          const ringCirc = 2 * Math.PI * ringR;
-          const showRing = isActive && countdownSec > 0;
-          const maxSec = Math.max(10, turnMaxSec);
-          const progress = showRing ? Math.max(0, Math.min(1, countdownSec / maxSec)) : 0;
-          const isUrgent = showRing && countdownSec <= 5;
+          const showRing = isActive && (Boolean(turnDeadlineAt && turnDeadlineAt > 0) || countdownSec > 0);
           return (
             <div
               role={onClickAvatar ? 'button' : undefined}
@@ -1013,44 +1135,6 @@ const SeatPlate: React.FC<{
               }
               title={onClickAvatar ? '查看牌友名片与互动道具' : undefined}
             >
-              {showRing && (
-                <svg
-                  width={ringSvgSize}
-                  height={ringSvgSize}
-                  viewBox={`0 0 ${ringSvgSize} ${ringSvgSize}`}
-                  aria-hidden="true"
-                  className={isUrgent ? 'countdown-urgent-pulse' : undefined}
-                  style={{
-                    position: 'absolute',
-                    top: -5,
-                    left: -5,
-                    transform: 'rotate(-90deg)',
-                    pointerEvents: 'none',
-                    zIndex: 4,
-                  }}
-                >
-                  <circle
-                    cx={ringSvgSize / 2}
-                    cy={ringSvgSize / 2}
-                    r={ringR}
-                    fill="none"
-                    stroke="rgba(255, 240, 190, 0.16)"
-                    strokeWidth="2.4"
-                  />
-                  <circle
-                    cx={ringSvgSize / 2}
-                    cy={ringSvgSize / 2}
-                    r={ringR}
-                    fill="none"
-                    stroke={isUrgent ? '#ef4444' : '#fde047'}
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringCirc * (1 - progress)}
-                    style={{ transition: 'stroke-dashoffset 0.85s linear, stroke 0.25s ease' }}
-                  />
-                </svg>
-              )}
               <PlayerAvatar
                 seed={seat.avatar || seat.userId}
                 name={seat.nickname}
@@ -1059,35 +1143,13 @@ const SeatPlate: React.FC<{
                 online={seat.online}
                 isAi={seat.isAi && !showRing}
               />
-              {showRing && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    right: -5,
-                    bottom: -4,
-                    zIndex: 7,
-                    minWidth: 16,
-                    height: 15,
-                    padding: '0 3.5px',
-                    borderRadius: 999,
-                    background: isUrgent
-                      ? 'linear-gradient(180deg, #dc2626, #7f1d1d)'
-                      : 'linear-gradient(180deg, #92400e, #451a03)',
-                    border: `1px solid ${isUrgent ? '#fecaca' : '#fde047'}`,
-                    color: '#fffbeb',
-                    fontSize: 8.5,
-                    fontWeight: 900,
-                    fontVariantNumeric: 'tabular-nums',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.72)',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {countdownSec}
-                </span>
-              )}
+              <TurnCountdownRing
+                isActive={isActive}
+                deadlineAt={turnDeadlineAt}
+                fallbackSec={countdownSec}
+                turnMaxSec={turnMaxSec}
+                avSize={avSize}
+              />
             </div>
           );
         })()}
@@ -1329,11 +1391,13 @@ const SeatPlate: React.FC<{
       )}
     </div>
   );
-};
+});
+SeatPlate.displayName = 'SeatPlate';
 
 export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   state,
   audio,
+  modalOpen = false,
   actionFx,
   chatBubbles,
   chatHistory,
@@ -1941,19 +2005,47 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     }
   };
 
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  const dragSessionRef = useRef<{
+    tile: TileVM;
+    srcColIdx: number;
+    isKan: boolean;
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    smoothVx: number;
+    dragging: boolean;
+    target: DragDropTarget;
+    zoneRect: DOMRect | null;
+    colRects: (DOMRect | null)[];
+  } | null>(null);
+
+  const sameDropTarget = (a: DragDropTarget, b: DragDropTarget): boolean => {
+    if (a.type !== b.type) return false;
+    if (a.type === 'merge' && b.type === 'merge') return a.colIdx === b.colIdx;
+    if (a.type === 'insert' && b.type === 'insert') return a.insertIdx === b.insertIdx;
+    return true;
+  };
+
   const computeDropTarget = (
     curX: number,
     curY: number,
     tileId: number,
     srcColIdx: number,
+    cachedZoneRect?: DOMRect | null,
+    cachedColRects?: (DOMRect | null)[],
   ): DragDropTarget => {
-    const zoneRect = handZoneRef.current?.getBoundingClientRect();
+    const zoneRect = cachedZoneRect ?? handZoneRef.current?.getBoundingClientRect() ?? null;
     if (zoneRect && canPlayTile(tileId) && curY < zoneRect.top - 22) {
       return { type: 'discard' };
     }
 
     const colCount = columnsRef.current.length;
-    const rects = colRefs.current.slice(0, colCount).map((el) => el?.getBoundingClientRect() || null);
+    const rects =
+      cachedColRects && cachedColRects.length === colCount
+        ? cachedColRects
+        : colRefs.current.slice(0, colCount).map((el) => el?.getBoundingClientRect() || null);
     if (rects.every((r) => !r)) return { type: 'none' };
 
     const firstValid = rects.find((r) => r !== null)!;
@@ -1986,7 +2078,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const kanKinds = getProtectedKanKinds(columnsRef.current);
     const tileKind = (tile.isBig ? 10 : 0) + tile.value;
-    setDragState({
+    const colCount = columnsRef.current.length;
+    // Snapshot DOMRects ONCE on pointerdown -> zero forced reflows during pointermove!
+    const zoneRect = handZoneRef.current?.getBoundingClientRect() ?? null;
+    const colRects = colRefs.current.slice(0, colCount).map((el) => el?.getBoundingClientRect() || null);
+    const initial = {
       tile,
       srcColIdx,
       isKan: kanKinds.has(tileKind),
@@ -1996,64 +2092,130 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       curY: e.clientY,
       smoothVx: 0,
       dragging: false,
-      target: { type: 'none' },
-    });
+      target: { type: 'none' as const },
+    };
+    dragSessionRef.current = { ...initial, zoneRect, colRects };
+    setDragState(initial);
   };
 
-  // Global Pointer Move / Up listeners for smooth 60fps cross-touch/mouse manual arranging with 3D velocity tilt
+  // Global Pointer Move / Up listeners: rAF-batched + direct GPU DOM transform (0 React rerenders per pixel!)
   useEffect(() => {
     if (!dragState) return;
+    let rafId = 0;
+    let pendingX = dragSessionRef.current?.curX ?? dragState.curX;
+    let pendingY = dragSessionRef.current?.curY ?? dragState.curY;
+    const reduced = themePrefs.reducedMotion;
+    const halfW = handTileWidth / 2;
+    const offsetY = Math.round(handTileHeight * 0.65);
+
+    const flushFrame = () => {
+      rafId = 0;
+      const cur = dragSessionRef.current;
+      if (!cur) return;
+      const dx = pendingX - cur.startX;
+      const dy = pendingY - cur.startY;
+      const stepVx = pendingX - cur.curX;
+      const smoothVx = Math.max(-24, Math.min(24, cur.smoothVx * 0.6 + stepVx * 0.4));
+      const wasDragging = cur.dragging;
+      const dragging = wasDragging || Math.hypot(dx, dy) >= 10;
+      cur.curX = pendingX;
+      cur.curY = pendingY;
+      cur.smoothVx = smoothVx;
+      cur.dragging = dragging;
+
+      if (dragging && dragGhostRef.current) {
+        const tx = pendingX - halfW;
+        const ty = pendingY - offsetY;
+        const rotZ = Math.max(-14, Math.min(14, smoothVx * 0.85));
+        const rotY = Math.max(-22, Math.min(22, smoothVx * 1.4));
+        dragGhostRef.current.style.transform = reduced
+          ? `translate3d(${tx}px, ${ty}px, 0) scale3d(1.06, 1.06, 1)`
+          : `translate3d(${tx}px, ${ty}px, 0) perspective(700px) scale3d(1.12, 1.12, 1) rotateZ(${rotZ.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateX(8deg)`;
+      }
+
+      const nextTarget = dragging
+        ? computeDropTarget(pendingX, pendingY, cur.tile.id, cur.srcColIdx, cur.zoneRect, cur.colRects)
+        : ({ type: 'none' } as DragDropTarget);
+
+      if (!wasDragging && dragging) {
+        cur.target = nextTarget;
+        setDragState({
+          tile: cur.tile,
+          srcColIdx: cur.srcColIdx,
+          isKan: cur.isKan,
+          startX: cur.startX,
+          startY: cur.startY,
+          curX: cur.curX,
+          curY: cur.curY,
+          smoothVx: cur.smoothVx,
+          dragging: true,
+          target: nextTarget,
+        });
+      } else if (dragging && !sameDropTarget(cur.target, nextTarget)) {
+        cur.target = nextTarget;
+        setDragState((prev) =>
+          prev
+            ? {
+                ...prev,
+                curX: cur.curX,
+                curY: cur.curY,
+                smoothVx: cur.smoothVx,
+                target: nextTarget,
+              }
+            : null,
+        );
+      }
+    };
+
     const onMove = (ev: PointerEvent) => {
-      setDragState((prev) => {
-        if (!prev) return null;
-        const dx = ev.clientX - prev.startX;
-        const dy = ev.clientY - prev.startY;
-        const stepVx = ev.clientX - prev.curX;
-        const smoothVx = Math.max(-24, Math.min(24, prev.smoothVx * 0.6 + stepVx * 0.4));
-        const dragging = prev.dragging || Math.hypot(dx, dy) >= 10;
-        const target = dragging
-          ? computeDropTarget(ev.clientX, ev.clientY, prev.tile.id, prev.srcColIdx)
-          : { type: 'none' as const };
-        return { ...prev, curX: ev.clientX, curY: ev.clientY, smoothVx, dragging, target };
-      });
+      pendingX = ev.clientX;
+      pendingY = ev.clientY;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flushFrame);
+      }
     };
 
     const onUp = () => {
-      setDragState((prev) => {
-        if (!prev) return null;
-        if (!prev.dragging) {
-          handleTileTap(prev.tile);
-          return null;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      const cur = dragSessionRef.current;
+      dragSessionRef.current = null;
+      setDragState(null);
+      if (!cur) return;
+      if (!cur.dragging) {
+        handleTileTap(cur.tile);
+        return;
+      }
+      if (cur.target.type === 'discard') {
+        if (canPlayTile(cur.tile.id)) {
+          soundEngine.playTileClack();
+          onDiscard(cur.tile.id);
+          setSelectedTileId(null);
         }
-        if (prev.target.type === 'discard') {
-          if (canPlayTile(prev.tile.id)) {
-            soundEngine.playTileClack();
-            onDiscard(prev.tile.id);
-            setSelectedTileId(null);
-          }
-        } else if (prev.target.type === 'merge') {
-          const movedIds = prev.isKan
-            ? (columnsRef.current[prev.srcColIdx] || []).map((t) => t.id)
-            : [prev.tile.id];
-          const res = moveTileToColumn(columnsRef.current, prev.tile.id, prev.target.colIdx, 4);
-          applyManualOp(res, movedIds);
-          setSelectedTileId(prev.tile.id);
-        } else if (prev.target.type === 'insert') {
-          const movedIds = prev.isKan
-            ? (columnsRef.current[prev.srcColIdx] || []).map((t) => t.id)
-            : [prev.tile.id];
-          const res = splitTileToNewColumn(columnsRef.current, prev.tile.id, prev.target.insertIdx, 10);
-          applyManualOp(res, movedIds);
-          setSelectedTileId(prev.tile.id);
-        }
-        return null;
-      });
+      } else if (cur.target.type === 'merge') {
+        const movedIds = cur.isKan
+          ? (columnsRef.current[cur.srcColIdx] || []).map((t) => t.id)
+          : [cur.tile.id];
+        const res = moveTileToColumn(columnsRef.current, cur.tile.id, cur.target.colIdx, 4);
+        applyManualOp(res, movedIds);
+        setSelectedTileId(cur.tile.id);
+      } else if (cur.target.type === 'insert') {
+        const movedIds = cur.isKan
+          ? (columnsRef.current[cur.srcColIdx] || []).map((t) => t.id)
+          : [cur.tile.id];
+        const res = splitTileToNewColumn(columnsRef.current, cur.tile.id, cur.target.insertIdx, 10);
+        applyManualOp(res, movedIds);
+        setSelectedTileId(cur.tile.id);
+      }
     };
 
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -2359,57 +2521,60 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     >
       {/* True Three.js Full 3D Tabletop + PBR + Teahouse + Raycaster 3D Hand + 3D Props/Dragon VFX */}
       {isTrue3D && (
-        <Table3DCanvas
-          state={state}
-          tableTheme={themePrefs.tableTheme}
-          tileBack={themePrefs.cardBack}
-          cameraPreset={themePrefs.cameraPreset}
-          qualityTier={themePrefs.qualityTier}
-          highlightKind={selectedTileObj}
-          actionFx={actionFx}
-          reducedMotion={themePrefs.reducedMotion}
-          hand3DEnabled={isHand3D}
-          handColumns={columns}
-          selectedTileId={selectedTileId}
-          canDiscard={isMyTurnDiscard}
-          discardableTileIds={state.mustDiscardTileIds ?? null}
-          discardTingIds={discardTingIds}
-          protectedKanKinds={protectedKanKinds}
-          sortWaveSeq={sortWaveSeq}
-          activePropEvent={activePropEvent}
-          onSelectTile={(tileId) => {
-            if (tileId !== null && tileId !== selectedTileId) {
-              if (skipNextSelectSoundTileIdRef.current === tileId) {
-                skipNextSelectSoundTileIdRef.current = null;
-              } else {
-                soundEngine.playClick();
+        <Suspense fallback={null}>
+          <Table3DCanvas
+            state={state}
+            tableTheme={themePrefs.tableTheme}
+            tileBack={themePrefs.cardBack}
+            cameraPreset={themePrefs.cameraPreset}
+            qualityTier={themePrefs.qualityTier}
+            highlightKind={selectedTileObj}
+            actionFx={actionFx}
+            reducedMotion={themePrefs.reducedMotion}
+            paused={modalOpen}
+            hand3DEnabled={isHand3D}
+            handColumns={columns}
+            selectedTileId={selectedTileId}
+            canDiscard={isMyTurnDiscard}
+            discardableTileIds={state.mustDiscardTileIds ?? null}
+            discardTingIds={discardTingIds}
+            protectedKanKinds={protectedKanKinds}
+            sortWaveSeq={sortWaveSeq}
+            activePropEvent={activePropEvent}
+            onSelectTile={(tileId) => {
+              if (tileId !== null && tileId !== selectedTileId) {
+                if (skipNextSelectSoundTileIdRef.current === tileId) {
+                  skipNextSelectSoundTileIdRef.current = null;
+                } else {
+                  soundEngine.playClick();
+                }
               }
-            }
-            setSelectedTileId(tileId);
-          }}
-          onDiscard={(tileId) => {
-            if (canPlayTile(tileId)) {
-              soundEngine.playTileClack();
-              onDiscard(tileId);
-              setSelectedTileId(null);
-            }
-          }}
-          onMoveTileToColumn={(tileId, targetCol) => {
-            skipNextSelectSoundTileIdRef.current = tileId;
-            const res = moveTileToColumn(columnsRef.current, tileId, targetCol, 4);
-            applyManualOp(res, [tileId]);
-          }}
-          onSplitTileToNewColumn={(tileId, insertIdx) => {
-            skipNextSelectSoundTileIdRef.current = tileId;
-            const res = splitTileToNewColumn(columnsRef.current, tileId, insertIdx, 10);
-            applyManualOp(res, [tileId]);
-          }}
-          onDragStateChange={setHand3DDrag}
-          onWebGLFallback={() => {
-            setWebglFallback(true);
-            flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
-          }}
-        />
+              setSelectedTileId(tileId);
+            }}
+            onDiscard={(tileId) => {
+              if (canPlayTile(tileId)) {
+                soundEngine.playTileClack();
+                onDiscard(tileId);
+                setSelectedTileId(null);
+              }
+            }}
+            onMoveTileToColumn={(tileId, targetCol) => {
+              skipNextSelectSoundTileIdRef.current = tileId;
+              const res = moveTileToColumn(columnsRef.current, tileId, targetCol, 4);
+              applyManualOp(res, [tileId]);
+            }}
+            onSplitTileToNewColumn={(tileId, insertIdx) => {
+              skipNextSelectSoundTileIdRef.current = tileId;
+              const res = splitTileToNewColumn(columnsRef.current, tileId, insertIdx, 10);
+              applyManualOp(res, [tileId]);
+            }}
+            onDragStateChange={setHand3DDrag}
+            onWebGLFallback={() => {
+              setWebglFallback(true);
+              flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Non-Blocking Portrait Suggestion Strip (allows immediate portrait play OR 1-tap landscape fullscreen) */}
@@ -3174,7 +3339,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     ? vp.width >= 960
                       ? -10
                       : 2
-                    : 0,
+                    : 8,
           }}
         >
           {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
@@ -3183,6 +3348,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             isActive={state.phase === 'playing' && state.currentTurnSeat === topSeat.seatIndex}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
+            turnDeadlineAt={state.turnDeadlineAt}
             fx={fxForSeat(topSeat.seatIndex)}
             fxDirection="down"
             bubble={bubbleForSeat(topSeat.seatIndex)}
@@ -3226,6 +3392,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             isActive={state.phase === 'playing' && state.currentTurnSeat === leftSeat.seatIndex}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
+            turnDeadlineAt={state.turnDeadlineAt}
             fx={fxForSeat(leftSeat.seatIndex)}
             fxDirection="right"
             bubble={bubbleForSeat(leftSeat.seatIndex)}
@@ -3277,8 +3444,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   : 'center',
             position: 'relative',
             gap: !isTrue3D && vp.height <= 420 ? 2 : 5,
-            marginTop: isTrue3D ? 0 : vp.height <= 420 ? -6 : -10,
-            paddingTop: !isTrue3D && state.phase === 'playing' && vp.height <= 420 ? 2 : 0,
+            marginTop: isTrue3D ? 0 : vp.height <= 420 ? 2 : -2,
+            paddingTop: !isTrue3D && state.phase === 'playing' && vp.height <= 420 ? 6 : 0,
             paddingBottom: isTrue3D && state.phase === 'playing' ? 2 : 0,
             pointerEvents: state.phase === 'waiting' ? 'auto' : 'none',
           }}
@@ -3635,6 +3802,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             isActive={state.phase === 'playing' && state.currentTurnSeat === rightSeat.seatIndex}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
+            turnDeadlineAt={state.turnDeadlineAt}
             fx={fxForSeat(rightSeat.seatIndex)}
             fxDirection="left"
             bubble={bubbleForSeat(rightSeat.seatIndex)}
@@ -4128,6 +4296,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               isActive={state.phase === 'playing' && state.currentTurnSeat === selfSeat.seatIndex}
               isWaiting={state.phase === 'waiting'}
               countdownSec={state.turnCountdownSec}
+              turnDeadlineAt={state.turnDeadlineAt}
               fx={fxForSeat(selfSeat.seatIndex)}
               fxDirection="up"
               bubble={bubbleForSeat(selfSeat.seatIndex)}
@@ -4328,23 +4497,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           })}
         </div>
 
-        {/* Floating 3D Velocity-Tilted Drag Ghost Preview (2D Hand mode only; True 3D Hand drags physical 3D meshes!) */}
+        {/* Floating 3D Velocity-Tilted Drag Ghost Preview (Direct GPU translate3d via ref — 0 React rerenders per pixel!) */}
         {!isHand3D && dragState?.dragging && (() => {
+          const tx = dragState.curX - handTileWidth / 2;
+          const ty = dragState.curY - Math.round(handTileHeight * 0.65);
           const rotZ = Math.max(-14, Math.min(14, dragState.smoothVx * 0.85));
           const rotY = Math.max(-22, Math.min(22, dragState.smoothVx * 1.4));
           return (
             <div
+              ref={dragGhostRef}
               style={{
                 position: 'fixed',
-                left: dragState.curX - handTileWidth / 2,
-                top: dragState.curY - Math.round(handTileHeight * 0.65),
+                left: 0,
+                top: 0,
                 zIndex: 96,
                 pointerEvents: 'none',
+                willChange: 'transform',
                 transform: themePrefs.reducedMotion
-                  ? 'scale(1.06)'
-                  : `perspective(700px) scale3d(1.12, 1.12, 1) rotateZ(${rotZ.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateX(8deg)`,
+                  ? `translate3d(${tx}px, ${ty}px, 0) scale3d(1.06, 1.06, 1)`
+                  : `translate3d(${tx}px, ${ty}px, 0) perspective(700px) scale3d(1.12, 1.12, 1) rotateZ(${rotZ.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateX(8deg)`,
                 filter: 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.78))',
-                transition: 'transform 60ms linear',
               }}
             >
               {dragState.isKan && (
@@ -4872,6 +5044,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               src={resolvePropArt(undefined, fp.symbol, fp.label)}
               alt={fp.label}
               draggable={false}
+              decoding="async"
               style={{
                 width: 38,
                 height: 38,
@@ -5004,6 +5177,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                           alt={seatRank.title}
                           title={`牌友段位：${seatRank.title}`}
                           draggable={false}
+                          decoding="async"
                           style={{
                             width: 28,
                             height: 28,
@@ -5162,6 +5336,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       src={resolvePropArt(prop.id, prop.symbol, prop.label)}
                       alt={prop.label}
                       draggable={false}
+                      decoding="async"
                       style={{
                         width: 36,
                         height: 36,
@@ -5183,18 +5358,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* 4-Tab Commercial Chat Drawer */}
       {showChat && (
-        <QuickChatDrawer
-          seats={state.seats}
-          mySeat={state.mySeat}
-          history={chatHistory}
-          muteOthersChat={muteOthersChat}
-          onToggleMuteOthers={onToggleMuteOthersChat}
-          onSendQuick={onSendQuickChat}
-          onSendEmoji={onSendEmojiChat}
-          onSendText={onSendTextChat}
-          onSendProp={onSendPropChat}
-          onClose={() => setShowChat(false)}
-        />
+        <Suspense fallback={null}>
+          <QuickChatDrawer
+            seats={state.seats}
+            mySeat={state.mySeat}
+            history={chatHistory}
+            muteOthersChat={muteOthersChat}
+            onToggleMuteOthers={onToggleMuteOthersChat}
+            onSendQuick={onSendQuickChat}
+            onSendEmoji={onSendEmojiChat}
+            onSendText={onSendTextChat}
+            onSendProp={onSendPropChat}
+            onClose={() => setShowChat(false)}
+          />
+        </Suspense>
       )}
 
       {/* Bottom 10px Dark Rosewood Ledge Grounding Anchor for 3D & 2D Hand Rail (P1 #5) */}
@@ -5248,6 +5425,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             alt=""
             aria-hidden="true"
             draggable={false}
+            decoding="async"
             style={{
               width: 34,
               height: 34,
@@ -5315,12 +5493,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* Dismiss Room Vote Modal */}
       {state.dismissVote && (
-        <DismissVoteModal
-          vote={state.dismissVote}
-          seats={state.seats}
-          mySeat={state.mySeat}
-          onVote={onVoteDismiss}
-        />
+        <Suspense fallback={null}>
+          <DismissVoteModal
+            vote={state.dismissVote}
+            seats={state.seats}
+            mySeat={state.mySeat}
+            onVote={onVoteDismiss}
+          />
+        </Suspense>
       )}
     </div>
   );

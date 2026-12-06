@@ -11,7 +11,7 @@ import {
   SettingsIcon,
 } from './GuofengIcons';
 import { ServerConfigControl } from './ServerConfigControl';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 import { AmbientDust3D } from './AmbientDust3D';
 import { APP_VERSION } from '../services/updater';
 import { AudioSettings, soundEngine } from '../utils/audio';
@@ -126,9 +126,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             display: 'inline-flex',
             alignItems: 'center',
             gap: vp.height <= 450 ? 0 : 6,
-            background: vp.height <= 450 ? 'transparent' : 'rgba(18, 8, 5, 0.62)',
-            backdropFilter: vp.height <= 450 ? undefined : 'blur(4px)',
-            border: vp.height <= 450 ? 'none' : '1px solid rgba(242, 196, 86, 0.42)',
+            background:
+              vp.height <= 450
+                ? 'transparent'
+                : 'linear-gradient(180deg, rgba(46, 20, 10, 0.88) 0%, rgba(18, 7, 3, 0.92) 100%)',
+            border: vp.height <= 450 ? 'none' : '1px solid rgba(242, 196, 86, 0.44)',
+            boxShadow: vp.height <= 450 ? undefined : 'inset 0 1px 0 rgba(255, 236, 188, 0.22)',
             borderRadius: 999,
             padding: vp.height <= 450 ? '2px 0' : '3px 10px 3px 5px',
             fontSize: 10.5,
@@ -289,6 +292,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               alt=""
               aria-hidden="true"
               draggable={false}
+              decoding="async"
               style={{
                 position: 'absolute',
                 top: vp.isUltraShort ? -19 : -23,
@@ -312,11 +316,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 padding: vp.isUltraShort ? '4px 16px 5px 12px' : '6px 20px 7px 14px',
                 borderRadius: 14,
                 background:
-                  'linear-gradient(180deg, rgba(56, 20, 10, 0.78) 0%, rgba(22, 8, 4, 0.88) 100%)',
+                  'linear-gradient(180deg, rgba(52, 20, 10, 0.9) 0%, rgba(20, 7, 3, 0.94) 100%)',
                 border: '1.5px solid rgba(245, 203, 92, 0.72)',
                 boxShadow:
-                  '0 8px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 245, 200, 0.38), 0 0 26px rgba(245, 190, 68, 0.24)',
-                backdropFilter: 'blur(4px)',
+                  '0 8px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 236, 188, 0.34), 0 0 26px rgba(245, 190, 68, 0.24)',
               }}
             >
             <BronzeCornerClasps color="#fde68a" />
@@ -411,10 +414,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               gap: 8,
               padding: 4,
               borderRadius: 16,
-              background: 'rgba(18, 8, 5, 0.64)',
-              backdropFilter: 'blur(6px)',
-              border: '1px solid rgba(242, 196, 86, 0.44)',
-              boxShadow: '0 8px 22px rgba(0,0,0,0.5)',
+              background: 'linear-gradient(180deg, rgba(44, 19, 10, 0.9) 0%, rgba(18, 7, 3, 0.94) 100%)',
+              border: '1px solid rgba(242, 196, 86, 0.46)',
+              boxShadow: '0 8px 22px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255, 236, 188, 0.24)',
             }}
           >
             <button

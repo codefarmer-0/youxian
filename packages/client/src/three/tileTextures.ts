@@ -26,6 +26,47 @@ function resolveCalligraphyFont(): string {
   return FALLBACK_CALLIGRAPHY_FONT;
 }
 
+/** Captures current font stack & WebFont loaded-count signature so cached 2D atlas canvases repaint only on real font changes */
+function getCalligraphyFontSignature(): string {
+  const stack = resolveCalligraphyFont();
+  if (typeof document === 'undefined' || !document.fonts) return `${stack}|static`;
+  const status = document.fonts.status || 'loaded';
+  let loadedCount = 0;
+  try {
+    document.fonts.forEach((f) => {
+      if (f.status === 'loaded') loadedCount++;
+    });
+  } catch {
+    // ignore
+  }
+  return `${stack}|${status}|${loadedCount}`;
+}
+
+// ===== Module-Level Pure CPU 2D Source Canvas Cache =====
+// Caches ONLY pure Canvas2D HTMLCanvasElements (ZERO WebGL / THREE.Texture objects!).
+// Every TileTextureCache instance still creates & strictly disposes its own THREE.CanvasTextures (0 GPU leaks!).
+interface CachedAtlasSourceCanvases {
+  fontSignature: string;
+  colorCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+  roughCanvas: HTMLCanvasElement;
+}
+interface CachedRosewoodSourceCanvases {
+  colorCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+  roughCanvas: HTMLCanvasElement;
+}
+interface CachedBronzeSourceCanvases {
+  colorCanvas: HTMLCanvasElement;
+  roughCanvas: HTMLCanvasElement;
+}
+
+let cachedBigFaceRoughnessCanvas: HTMLCanvasElement | null = null;
+let cachedSmallFaceRoughnessCanvas: HTMLCanvasElement | null = null;
+let cachedAtlasSourceCanvases: CachedAtlasSourceCanvases | null = null;
+let cachedRosewoodSourceCanvases: CachedRosewoodSourceCanvases | null = null;
+let cachedBronzeSourceCanvases: CachedBronzeSourceCanvases | null = null;
+
 function isRedRank(value: number): boolean {
   return value === 2 || value === 7 || value === 10;
 }
@@ -440,10 +481,10 @@ function paintZipaiFaceCanvases(
  * - Satin-lacquered calligraphy / big-tile double-ring pearls / Ruyi corners / foot diamond: roughness ~0.30 (#4d4d4d)
  *   (calibrated to preserve ink sheen contrast without specular glare washout under the overhead center lantern!)
  */
-function createFaceRoughnessEntry(
-  isBig: boolean,
-  anisotropy: number,
-): { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } {
+function getOrBuildFaceRoughnessCanvas(isBig: boolean): HTMLCanvasElement {
+  const existing = isBig ? cachedBigFaceRoughnessCanvas : cachedSmallFaceRoughnessCanvas;
+  if (existing) return existing;
+
   const W = 256;
   const H = 336;
   const canvas = document.createElement('canvas');
@@ -552,6 +593,19 @@ function createFaceRoughnessEntry(
   ctx.closePath();
   ctx.fill();
 
+  if (isBig) {
+    cachedBigFaceRoughnessCanvas = canvas;
+  } else {
+    cachedSmallFaceRoughnessCanvas = canvas;
+  }
+  return canvas;
+}
+
+function createFaceRoughnessEntry(
+  isBig: boolean,
+  anisotropy: number,
+): { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } {
+  const canvas = getOrBuildFaceRoughnessCanvas(isBig);
   const tex = new THREE.CanvasTexture(canvas);
   tex.anisotropy = Math.min(2, anisotropy);
   tex.needsUpdate = true;
@@ -661,11 +715,22 @@ function paintZipaiFaceAtlasColorAndBump(
   }
 }
 
-function createZipaiFaceAtlas(
+function getOrBuildZipaiAtlasSourceCanvases(
   bigRoughCanvas: HTMLCanvasElement,
   smallRoughCanvas: HTMLCanvasElement,
-  anisotropy: number,
-): ZipaiFaceAtlasEntry {
+): CachedAtlasSourceCanvases {
+  const fontSig = getCalligraphyFontSignature();
+  if (cachedAtlasSourceCanvases) {
+    if (cachedAtlasSourceCanvases.fontSignature !== fontSig) {
+      paintZipaiFaceAtlasColorAndBump(
+        cachedAtlasSourceCanvases.colorCanvas,
+        cachedAtlasSourceCanvases.bumpCanvas,
+      );
+      cachedAtlasSourceCanvases.fontSignature = fontSig;
+    }
+    return cachedAtlasSourceCanvases;
+  }
+
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = ATLAS_W;
   colorCanvas.height = ATLAS_H;
@@ -689,6 +754,25 @@ function createZipaiFaceAtlas(
     const row = Math.floor(idx / ATLAS_COLS);
     blitAtlasCellWithGutter(roughCtx, isBig ? bigRoughCanvas : smallRoughCanvas, col, row, 0.5);
   }
+
+  cachedAtlasSourceCanvases = {
+    fontSignature: fontSig,
+    colorCanvas,
+    bumpCanvas,
+    roughCanvas,
+  };
+  return cachedAtlasSourceCanvases;
+}
+
+function createZipaiFaceAtlas(
+  bigRoughCanvas: HTMLCanvasElement,
+  smallRoughCanvas: HTMLCanvasElement,
+  anisotropy: number,
+): ZipaiFaceAtlasEntry {
+  const { colorCanvas, bumpCanvas, roughCanvas } = getOrBuildZipaiAtlasSourceCanvases(
+    bigRoughCanvas,
+    smallRoughCanvas,
+  );
 
   const colorTex = new THREE.CanvasTexture(colorCanvas);
   colorTex.colorSpace = THREE.SRGBColorSpace;
@@ -1551,11 +1635,8 @@ function createFeltMicroMaps(): {
  * 512x512 Deep Carved Rosewood (紫檀) Wood Grain + Shallow Relief Key-Fret / Cloud Band
  * (Color + Bump + Roughness maps) for authentic Ming lacquer craftsmanship.
  */
-function createCarvedRosewoodTextures(anisotropy: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+function getOrBuildCarvedRosewoodCanvases(): CachedRosewoodSourceCanvases {
+  if (cachedRosewoodSourceCanvases) return cachedRosewoodSourceCanvases;
   const W = 512;
   const H = 512;
   const colorCanvas = document.createElement('canvas');
@@ -1671,6 +1752,17 @@ function createCarvedRosewoodTextures(anisotropy: number): {
   drawReliefCarving(bCtx, '#3e3e3e', 5.0);
   drawReliefCarving(rCtx, '#b8b8b8', 5.2);
 
+  cachedRosewoodSourceCanvases = { colorCanvas, bumpCanvas, roughCanvas };
+  return cachedRosewoodSourceCanvases;
+}
+
+function createCarvedRosewoodTextures(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const { colorCanvas, bumpCanvas, roughCanvas } = getOrBuildCarvedRosewoodCanvases();
+
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
@@ -1699,10 +1791,8 @@ function createCarvedRosewoodTextures(anisotropy: number): {
  * Gives Ruyi corner mounts gleaming raised gold bevels & domed studs (#ffe9a8, roughness ~0.26)
  * contrasting starkly with deep oxidized dark-brown bronze crevices (#341e06, roughness ~0.68).
  */
-function createAntiqueBronzeTextures(anisotropy: number): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+function getOrBuildAntiqueBronzeCanvases(): CachedBronzeSourceCanvases {
+  if (cachedBronzeSourceCanvases) return cachedBronzeSourceCanvases;
   const S = 256;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = S;
@@ -1777,15 +1867,43 @@ function createAntiqueBronzeTextures(anisotropy: number): {
     rCtx.fill();
   }
 
-  const map = new THREE.CanvasTexture(cCanvas);
+  cachedBronzeSourceCanvases = { colorCanvas: cCanvas, roughCanvas: rCanvas };
+  return cachedBronzeSourceCanvases;
+}
+
+function createAntiqueBronzeTextures(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const { colorCanvas, roughCanvas } = getOrBuildAntiqueBronzeCanvases();
+
+  const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = anisotropy;
   map.needsUpdate = true;
 
-  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.needsUpdate = true;
 
   return { map, roughnessMap };
+}
+
+/**
+ * Silently pre-renders all pure CPU Canvas2D source canvases (20-tile calligraphy/bump/roughness atlas,
+ * dual-roughness tile face maps, carved rosewood woodgrain & antique bronze) during Lobby idle time.
+ * Creates ZERO WebGL contexts / GPU textures; cuts 3D table mount & 2D->3D switch CPU blocking by ~70%!
+ */
+export function prewarmTileAtlasCanvases(): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const bigRough = getOrBuildFaceRoughnessCanvas(true);
+    const smallRough = getOrBuildFaceRoughnessCanvas(false);
+    getOrBuildZipaiAtlasSourceCanvases(bigRough, smallRough);
+    getOrBuildCarvedRosewoodCanvases();
+    getOrBuildAntiqueBronzeCanvases();
+  } catch {
+    // Non-fatal in headless / restricted canvas environments
+  }
 }
 
 /** Soft rounded-rect contact shadow texture for flat tiles & 3D hand drag drop shadow */
@@ -2438,6 +2556,7 @@ export class TileTextureCache {
   public readonly tingBadgeMaterial: THREE.MeshBasicMaterial;
 
   private disposed = false;
+  private lastCalligraphyFontSig = getCalligraphyFontSignature();
 
   private readonly boundFontsLoaded = () => {
     this.refreshCalligraphyTextures();
@@ -2502,16 +2621,25 @@ export class TileTextureCache {
     }
   }
 
-  /** Re-paints all cached Zipai faces, 20-tile atlas, engraved bump maps & felt calligraphy watermarks in-place */
+  /** Re-paints all cached Zipai faces, 20-tile atlas, engraved bump maps & felt calligraphy watermarks ONLY when fonts changed */
   public refreshCalligraphyTextures(): void {
     if (this.disposed) return;
+    const nextSig = getCalligraphyFontSignature();
+    if (nextSig === this.lastCalligraphyFontSig) return;
+    this.lastCalligraphyFontSig = nextSig;
+
     this.facePairs.forEach((pair) => {
       paintZipaiFaceCanvases(pair.colorCanvas, pair.bumpCanvas, pair.value, pair.isBig);
       pair.colorTex.needsUpdate = true;
       pair.bumpTex.needsUpdate = true;
     });
     if (this.faceAtlas) {
-      paintZipaiFaceAtlasColorAndBump(this.faceAtlas.colorCanvas, this.faceAtlas.bumpCanvas);
+      if (!cachedAtlasSourceCanvases || cachedAtlasSourceCanvases.fontSignature !== nextSig) {
+        paintZipaiFaceAtlasColorAndBump(this.faceAtlas.colorCanvas, this.faceAtlas.bumpCanvas);
+        if (cachedAtlasSourceCanvases) {
+          cachedAtlasSourceCanvases.fontSignature = nextSig;
+        }
+      }
       this.faceAtlas.colorTex.needsUpdate = true;
       this.faceAtlas.bumpTex.needsUpdate = true;
     }

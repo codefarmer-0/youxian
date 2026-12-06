@@ -12,6 +12,8 @@ export interface Lobby3DCanvasHandle {
   triggerEnterDive: () => Promise<void>;
   /** Resets the dive camera back to the roaming lobby vantage point */
   resetDive: () => void;
+  /** Pauses or resumes the 3D lobby render loop when covered by full-screen modals */
+  setPaused: (paused: boolean) => void;
   /** Returns live read-only 3D lobby telemetry */
   getDebugState: () => Lobby3DDebugState | null;
 }
@@ -19,6 +21,8 @@ export interface Lobby3DCanvasHandle {
 export interface Lobby3DCanvasProps {
   qualityTier?: QualityTier;
   reducedMotion?: boolean;
+  /** Pauses the 3D WebGL rAF render loop while modals cover the lobby */
+  paused?: boolean;
   /** Declarative trigger for the 320ms forward camera dive into the card table */
   enteringTable?: boolean;
   /** Card back skin shown on the backs of the 3 floating 贰/柒/拾 jade tiles */
@@ -43,6 +47,7 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
     {
       qualityTier = 'auto',
       reducedMotion = false,
+      paused = false,
       enteringTable = false,
       cardBack = 'brocade',
       onEnterDiveComplete,
@@ -71,6 +76,9 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
         },
         resetDive: () => {
           sceneRef.current?.resetDive();
+        },
+        setPaused: (nextPaused: boolean) => {
+          sceneRef.current?.setPaused(nextPaused);
         },
         getDebugState: () => sceneRef.current?.getDebugState() ?? null,
       }),
@@ -109,6 +117,10 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
         },
       });
       sceneRef.current = lobbyScene;
+
+      if (paused && lobbyScene.isActive()) {
+        lobbyScene.setPaused(true);
+      }
 
       if (enteringTable && lobbyScene.isActive()) {
         lobbyScene.triggerEnterDive().then(() => {
@@ -149,6 +161,10 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
     useEffect(() => {
       sceneRef.current?.setReducedMotion(reducedMotion);
     }, [reducedMotion]);
+
+    useEffect(() => {
+      sceneRef.current?.setPaused(paused);
+    }, [paused]);
 
     useEffect(() => {
       sceneRef.current?.setCardBack(cardBack);

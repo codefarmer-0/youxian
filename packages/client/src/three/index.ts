@@ -1,7 +1,7 @@
 export { Table3DCanvas, detectWebGLSupport } from './Table3DCanvas';
 export { Table3DEngine } from './Table3DEngine';
 export { Hand3DController } from './Hand3DController';
-export { TileTextureCache } from './tileTextures';
+export { TileTextureCache, prewarmTileAtlasCanvases } from './tileTextures';
 export { createTeahouseEnvMap, type TeahouseEnvMapHandle } from './pbrEnvironment';
 export {
   createBackOnlyTileGeometry,

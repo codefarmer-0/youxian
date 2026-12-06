@@ -178,6 +178,8 @@ export const ShopModal: React.FC<{
                 src="./art/ui_shop_treasury_bowl.webp"
                 alt="御赐聚宝金盆"
                 draggable={false}
+                decoding="async"
+                loading="lazy"
                 style={{
                   width: isUltraShort ? 32 : 42,
                   height: isUltraShort ? 32 : 42,
@@ -271,6 +273,8 @@ export const ShopModal: React.FC<{
         )}
 
         <div
+          key={`shop-cat-${cat}`}
+          className="tab-panel-fade"
           style={{
             display: 'grid',
             gridTemplateColumns: isNarrowShop ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(175px, 1fr))',
@@ -342,6 +346,8 @@ export const ShopModal: React.FC<{
                     src={resolveShopItemArt(item)}
                     alt={displayName}
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{
                       width: '100%',
                       height: '100%',
@@ -471,6 +477,8 @@ export const SignInModal: React.FC<{
                     src="./art/shop_imperial_bundle.webp"
                     alt="七日御赐礼盒"
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{
                       width: isNarrowSignIn ? 44 : 54,
                       height: isNarrowSignIn ? 44 : 54,
@@ -603,6 +611,8 @@ export const SignInModal: React.FC<{
                   }
                   alt={`第${d.day}天奖励`}
                   draggable={false}
+                  decoding="async"
+                  loading="lazy"
                   style={{
                     width: 32,
                     height: 32,
@@ -746,6 +756,8 @@ export const ReliefModal: React.FC<{
           src="./art/ui_relief_lantern_pouch.webp"
           alt="茶楼暖灯添金锦囊"
           draggable={false}
+          decoding="async"
+          loading="lazy"
           style={{
             width: 108,
             height: 108,
@@ -981,6 +993,8 @@ export const TeahouseModal: React.FC<{
                     src="./art/ui_teahouse_jade_plaque.webp"
                     alt="茶楼玉牌"
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{
                       height: isStacked ? 36 : 40,
                       width: 'auto',
@@ -1151,6 +1165,8 @@ export const TeahouseModal: React.FC<{
                       src="./art/ui_empty_teahouse_scroll.webp"
                       alt="茶楼空桌"
                       draggable={false}
+                      decoding="async"
+                      loading="lazy"
                       style={{
                         width: 124,
                         height: 93,
@@ -1415,6 +1431,8 @@ export const LeaderboardModal: React.FC<{
                       src={trophySrc}
                       alt={`第${e.rank}名奖杯`}
                       draggable={false}
+                      decoding="async"
+                      loading="lazy"
                       style={{
                         width: 34,
                         height: 34,

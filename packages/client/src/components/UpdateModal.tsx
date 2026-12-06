@@ -149,6 +149,8 @@ export const UpdateModal: React.FC<{
               src="./art/ui_imperial_scroll_seal.webp"
               alt="版本更新锦卷"
               draggable={false}
+              decoding="async"
+              loading="lazy"
               style={{
                 height: 46,
                 width: 'auto',

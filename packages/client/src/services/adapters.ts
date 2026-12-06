@@ -337,10 +337,11 @@ export function buildTableStateVM(params: {
   mode: 'online' | 'offline';
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected' | 'offline';
   turnCountdownSec: number;
+  turnDeadlineAt?: number | null;
   roundResult: RoundSettlementVM | null;
   finalResult: FinalSettlementVM | null;
 }): TableStateVM {
-  const { room, game, myUserId, mode, connectionStatus, turnCountdownSec, roundResult, finalResult } = params;
+  const { room, game, myUserId, mode, connectionStatus, turnCountdownSec, turnDeadlineAt, roundResult, finalResult } = params;
 
   const mySeat: SeatIndex =
     game?.viewerSeat ??
@@ -428,6 +429,7 @@ export function buildTableStateVM(params: {
         : null,
     actionPrompt: game ? buildActionPromptVM(game) : null,
     turnCountdownSec,
+    turnDeadlineAt: turnDeadlineAt ?? null,
     connectionStatus,
     roundResult,
     finalResult,

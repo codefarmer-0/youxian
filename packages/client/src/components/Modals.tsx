@@ -20,266 +20,15 @@ import { APP_VERSION, APP_VERSION_CODE, type UpdateCheckResult } from '../servic
 import { formatAssetAmount } from './CurrencyUI';
 import { TileSVG } from './TileSVG';
 import { ServerConfigControl } from './ServerConfigControl';
+import { ModalShell, RuyiCloudEndSVG } from './ModalShell';
 import {
-  BronzeCornerClasps,
   MusicIcon,
   PaletteIcon,
   SoundIcon,
   VoiceIcon,
 } from './GuofengIcons';
 
-export const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
-  <svg
-    aria-hidden="true"
-    width="18"
-    height="12"
-    viewBox="0 0 18 12"
-    fill="none"
-    style={{
-      flexShrink: 0,
-      transform: flip ? 'scaleX(-1)' : undefined,
-      opacity: 0.9,
-    }}
-  >
-    <path
-      d="M17 6 H7.5 C5.8 6 5.2 4.2 6.4 3 C7.6 1.8 9.6 2.8 9.2 4.4 M14 6 C11 6 9.5 8.8 7 8.8 C4.5 8.8 3.2 7.2 3.2 5.6 C3.2 3.6 5.2 2 7.5 2"
-      stroke="#fde047"
-      strokeWidth="1.35"
-      strokeLinecap="round"
-    />
-    <circle cx="2" cy="6" r="1.4" fill="#fef08a" />
-  </svg>
-);
-
-/* ===== Reusable Native Mobile Game Chinese Scroll Plaque Modal Shell ===== */
-export const ModalShell: React.FC<{
-  title: string;
-  subtitle?: string;
-  onClose: () => void;
-  hideClose?: boolean;
-  width?: number;
-  ornament?: 'imperial';
-  footer?: React.ReactNode;
-  children: React.ReactNode;
-}> = ({ title, subtitle, onClose, hideClose = false, width = 560, ornament, footer, children }) => {
-  const vp = useViewport();
-  const isShort = vp.height <= 430;
-  const isNarrowW = vp.width <= 430;
-
-  useEffect(() => {
-    if (hideClose) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hideClose, onClose]);
-
-  return (
-    <div
-      className="modal-backdrop"
-      onClick={hideClose ? undefined : onClose}
-      style={{ padding: isShort ? '14px 10px 8px' : 12 }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="wood-panel animate-pop"
-        style={{
-          position: 'relative',
-          width: `min(${width}px, 92vw)`,
-          maxHeight: isShort ? 'calc(100dvh - 24px)' : '88dvh',
-          marginTop: isShort ? 8 : ornament === 'imperial' ? 20 : 12,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'visible',
-          border: '2px solid rgba(245, 203, 92, 0.8)',
-          boxShadow:
-            '0 22px 54px rgba(0, 0, 0, 0.86), 0 0 0 1px #0b0402, 0 0 0 3.5px rgba(48, 18, 9, 0.92), inset 0 1.5px 0 rgba(255, 248, 214, 0.5)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* 4 Equal-Aspect Gilded Key-Fret Corner Clasps */}
-        <BronzeCornerClasps color="#f5cb5c" size={18} inset={5} opacity={0.76} />
-
-        {/* Optional Imperial Auspicious Cloud Crest atop Flagship Commercial Modals (auto-hidden on short screens to keep 0 top clip) */}
-        {ornament === 'imperial' && !isShort && (
-          <img
-            src="./art/ui_climax_cloud_crest.webp"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            style={{
-              position: 'absolute',
-              top: -42,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              height: 30,
-              width: 'auto',
-              pointerEvents: 'none',
-              zIndex: 4,
-              filter: 'drop-shadow(0 3px 8px rgba(0, 0, 0, 0.7))',
-            }}
-          />
-        )}
-
-        {/* Protruding Sculpted Gilded Top Title Plaque with Twin 6px Bronze Studs & Ruyi Cloud End Trims */}
-        <div
-          style={{
-            position: 'relative',
-            alignSelf: 'center',
-            marginTop: isShort ? -16 : -20,
-            marginBottom: subtitle ? 1 : 2,
-            padding: isNarrowW ? '4px 12px' : isShort ? '3px 18px' : '5px 24px',
-            maxWidth: isNarrowW ? 'calc(100% - 76px)' : 'calc(100% - 84px)',
-            borderRadius: 999,
-            background: 'linear-gradient(180deg, #b81d18 0%, #7f1010 60%, #4d0808 100%)',
-            border: '2px solid #fde047',
-            boxShadow:
-              '0 4px 0 #380505, 0 8px 18px rgba(0,0,0,0.68), inset 0 1px 2px rgba(255,248,210,0.58)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: isNarrowW ? 5 : 8,
-            flexShrink: 0,
-            zIndex: 5,
-          }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: 'radial-gradient(circle at 35% 30%, #fffbeb, #eab949 58%, #78350f)',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.75)',
-              flexShrink: 0,
-            }}
-          />
-          {!isNarrowW && <RuyiCloudEndSVG />}
-          <div
-            className="gold-text"
-            style={{
-              fontFamily: 'var(--font-serif)',
-              fontSize: isNarrowW ? 14 : isShort ? 16 : 19,
-              fontWeight: 900,
-              letterSpacing: isNarrowW ? 0.8 : 2.2,
-              lineHeight: 1.15,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              minWidth: 0,
-            }}
-          >
-            {title}
-          </div>
-          {!isNarrowW && <RuyiCloudEndSVG flip />}
-          <span
-            aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: 'radial-gradient(circle at 35% 30%, #fffbeb, #eab949 58%, #78350f)',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.75)',
-              flexShrink: 0,
-            }}
-          />
-        </div>
-
-        {subtitle && (
-          <div
-            style={{
-              textAlign: 'center',
-              fontSize: isShort ? 10 : 11,
-              color: '#e6cfa0',
-              paddingBottom: isShort ? 3 : 6,
-              borderBottom: '1px solid rgba(245, 203, 92, 0.24)',
-              margin: '0 16px',
-              flexShrink: 0,
-            }}
-          >
-            {subtitle}
-          </div>
-        )}
-
-        {/* Protruding Circular 3D Cinnabar Close Orb */}
-        {!hideClose && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onClose();
-            }}
-            aria-label="关闭"
-            className="btn-red"
-            style={{
-              position: 'absolute',
-              top: -11,
-              right: -11,
-              zIndex: 6,
-              width: isShort ? 32 : 34,
-              height: isShort ? 32 : 34,
-              borderRadius: '50%',
-              fontSize: isShort ? 13 : 15,
-              fontWeight: 900,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 3px 0 #4a0707, 0 6px 14px rgba(0,0,0,0.68)',
-            }}
-          >
-            ✕
-          </button>
-        )}
-
-        {/* Scrollable Body with Subtle Bottom Fade Cue */}
-        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <div
-            style={{
-              padding: isShort ? '8px 14px 12px' : '12px 16px 14px',
-              overflowY: 'auto',
-              flex: 1,
-              minHeight: 0,
-            }}
-          >
-            {children}
-          </div>
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: 6,
-              right: 6,
-              bottom: 0,
-              height: 16,
-              pointerEvents: 'none',
-              background: 'linear-gradient(180deg, rgba(26, 10, 6, 0) 0%, rgba(26, 10, 6, 0.72) 100%)',
-              borderRadius: footer ? 0 : '0 0 12px 12px',
-            }}
-          />
-        </div>
-
-        {/* Sticky Non-Scrolling Footer Action Bar (never cropped on short screens!) */}
-        {footer && (
-          <div
-            style={{
-              flexShrink: 0,
-              padding: isShort ? '6px 14px 8px' : '9px 16px 12px',
-              borderTop: '1px solid rgba(245, 203, 92, 0.3)',
-              background: 'linear-gradient(180deg, rgba(36, 14, 7, 0.92), rgba(20, 8, 4, 0.98))',
-              borderRadius: '0 0 14px 14px',
-              position: 'relative',
-              zIndex: 5,
-            }}
-          >
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+export { ModalShell, RuyiCloudEndSVG };
 
 /* ===== Create Room Modal (Full Youxian Penghu Rules) ===== */
 export const CreateRoomModal: React.FC<{
@@ -305,6 +54,7 @@ export const CreateRoomModal: React.FC<{
   }) => (
     <button
       type="button"
+      className="tactile-pill"
       onClick={() => {
         soundEngine.playClick();
         onClick();
@@ -336,6 +86,7 @@ export const CreateRoomModal: React.FC<{
   }) => (
     <button
       type="button"
+      className="tactile-pill"
       onClick={() => {
         soundEngine.playClick();
         onToggle();
@@ -581,6 +332,8 @@ export const JoinRoomModal: React.FC<{
           src="./art/ui_teahouse_jade_plaque.webp"
           alt="茶楼入座玉牌"
           draggable={false}
+          decoding="async"
+          loading="lazy"
           style={{
             height: isCompactH ? 36 : 54,
             width: 'auto',
@@ -766,6 +519,7 @@ export const SettingsModal: React.FC<{
               <button
                 key={id}
                 type="button"
+                className="tactile-pill"
                 onClick={() => {
                   soundEngine.playClick();
                   setSettingsTab(id);
@@ -806,7 +560,7 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 1: 影音播报 */}
         {settingsTab === 'audio' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
+          <div key="settings-audio" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
             {/* Master Mute */}
             <div
               style={{
@@ -998,7 +752,7 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 2: 画面与牌桌 */}
         {settingsTab === 'visual' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 8 }}>
+          <div key="settings-visual" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 8 }}>
             {/* Table Skins & Card Backs with Real Artwork Thumbnails */}
             <div
               style={{
@@ -1049,6 +803,8 @@ export const SettingsModal: React.FC<{
                         src={thumb}
                         alt={t.name}
                         draggable={false}
+                        decoding="async"
+                        loading="lazy"
                         style={{ width: 26, height: 16, borderRadius: 4, objectFit: 'cover', border: '1px solid rgba(245,203,92,0.6)', flexShrink: 0 }}
                       />
                       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
@@ -1085,6 +841,8 @@ export const SettingsModal: React.FC<{
                         src={backThumb}
                         alt={b.name}
                         draggable={false}
+                        decoding="async"
+                        loading="lazy"
                         style={{ width: 13, height: isCompactH ? 20 : 26, borderRadius: 3, objectFit: 'cover', border: '1px solid #f5cb5c', flexShrink: 0 }}
                       />
                       <span>{b.name}</span>
@@ -1276,7 +1034,7 @@ export const SettingsModal: React.FC<{
 
         {/* Tab 3: 对局与系统 */}
         {settingsTab === 'system' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
+          <div key="settings-system" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 9 }}>
             {/* Configurable AI Thinking Speed Card (Live Effective + Persisted) */}
             <div
               style={{
@@ -1425,6 +1183,8 @@ export const SettingsModal: React.FC<{
                     src="./art/dock_update.webp"
                     alt="版本更新宝匣"
                     draggable={false}
+                    decoding="async"
+                    loading="lazy"
                     style={{
                       width: isCompactH ? 22 : 26,
                       height: isCompactH ? 22 : 26,
@@ -1567,6 +1327,8 @@ export const RealNameModal: React.FC<{
             src="./art/ui_imperial_scroll_seal.webp"
             alt="御赐实名玉卷"
             draggable={false}
+            decoding="async"
+            loading="lazy"
             style={{
               height: 56,
               width: 'auto',
@@ -1648,6 +1410,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <button
                 key={id}
                 type="button"
+                className="tactile-pill"
                 onClick={() => {
                   soundEngine.playClick();
                   setTab(id);
@@ -1669,7 +1432,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         </div>
 
         {tab === 'deck' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div key="rules-deck" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             <div style={{ display: 'flex', flexDirection: isNarrow ? 'column' : 'row', alignItems: isNarrow ? 'flex-start' : 'center', gap: isNarrow ? 8 : 12, background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(236,190,82,0.28)', padding: 10, borderRadius: 10 }}>
               <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                 <TileSVG value={2} isBig={false} size="xs" />
@@ -1700,7 +1463,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         )}
 
         {tab === 'actions' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div key="rules-actions" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ background: 'rgba(16, 104, 68, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 9, padding: '6px 10px', fontSize: 11.5 }}>
               <strong style={{ color: '#6ee7b7' }}>动作优先级与有胡必胡：</strong>
               胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；<strong>有胡必胡（默认开启）</strong>：可胡时不可过，多家同胡按自摸 &gt; 下家 &gt; 对家 &gt; 上家顺位抢胡。
@@ -1732,7 +1495,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         )}
 
         {tab === 'hu' && (
-          <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 7 }}>
+          <div key="rules-hu" className="tab-panel-fade" style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 7 }}>
             {[
               ['常规胡型（自摸 / 放炮）', '平胡 4/12 · 碰胡 5/15 · 偎胡 6 · 跑/破跑胡 8/24 · 提胡 12'],
               ['三大 & 四清成胡', '碰三大胡 9/27 · 偎三大胡 10 · 碰四清胡 9/42（包付 42 倍！）· 偎四清胡 10'],
@@ -1801,6 +1564,7 @@ export const OfflineSetupModal: React.FC<{
   }) => (
     <button
       type="button"
+      className="tactile-pill"
       onClick={() => {
         soundEngine.playClick();
         onClick();
@@ -1872,6 +1636,8 @@ export const OfflineSetupModal: React.FC<{
               alt=""
               aria-hidden="true"
               draggable={false}
+              decoding="async"
+              loading="lazy"
               style={{ width: isCompactH ? 18 : 22, height: isCompactH ? 18 : 22, objectFit: 'contain', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.55))' }}
             />
             <span>AI 智能难度</span>
@@ -2112,6 +1878,8 @@ export const OnlineRequiredModal: React.FC<{
           src="./art/ui_imperial_scroll_seal.webp"
           alt="联机茶楼玉卷"
           draggable={false}
+          decoding="async"
+          loading="lazy"
           style={{
             height: 64,
             width: 'auto',
