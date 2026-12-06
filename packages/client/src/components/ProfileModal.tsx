@@ -7,6 +7,42 @@ import { ModalShell } from './Modals';
 import { CARD_BACKS, TABLE_THEMES, useThemePrefs } from '../utils/themePrefs';
 import { soundEngine } from '../utils/audio';
 
+export interface CareerRankMeta {
+  title: string;
+  art: string;
+  color: string;
+  border: string;
+  bg: string;
+}
+
+export function getCareerRankMeta(wins: number): CareerRankMeta {
+  if (wins >= 80) {
+    return {
+      title: '攸县雀圣',
+      art: './art/badge_rank_gold_qilin.webp',
+      color: '#fef08a',
+      border: 'rgba(253, 224, 71, 0.72)',
+      bg: 'linear-gradient(135deg, rgba(168, 28, 24, 0.72), rgba(146, 82, 12, 0.62))',
+    };
+  }
+  if (wins >= 20) {
+    return {
+      title: '洣水名家',
+      art: './art/badge_rank_jade_crane.webp',
+      color: '#a7f3d0',
+      border: 'rgba(110, 231, 183, 0.62)',
+      bg: 'linear-gradient(135deg, rgba(10, 82, 58, 0.72), rgba(6, 50, 36, 0.64))',
+    };
+  }
+  return {
+    title: '初涉茶寮',
+    art: './art/badge_rank_bronze_lotus.webp',
+    color: '#f3d299',
+    border: 'rgba(217, 155, 78, 0.6)',
+    bg: 'linear-gradient(135deg, rgba(96, 54, 24, 0.66), rgba(48, 24, 10, 0.64))',
+  };
+}
+
 export const ProfileModal: React.FC<{
   appMode: AppMode;
   user: UserProfileVM;
@@ -28,6 +64,7 @@ export const ProfileModal: React.FC<{
   const games = user.gamesPlayed ?? 0;
   const wins = user.wins ?? 0;
   const winRate = games > 0 ? `${Math.round((wins / games) * 100)}%` : '0%';
+  const careerRank = getCareerRankMeta(wins);
 
   const handleSave = () => {
     soundEngine.playClick();
@@ -199,6 +236,46 @@ export const ProfileModal: React.FC<{
               )}
             </div>
             {maxMsg && <div style={{ fontSize: 11, color: '#86efac' }}>{maxMsg}</div>}
+          </div>
+          {/* Sculpted 3-Tier Imperial Career Rank Crest */}
+          <div
+            title={`生涯荣誉段位：${careerRank.title}（${wins}胜）`}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 2,
+              flexShrink: 0,
+              padding: '0 2px',
+            }}
+          >
+            <img
+              src={careerRank.art}
+              alt={careerRank.title}
+              draggable={false}
+              style={{
+                width: 44,
+                height: 44,
+                objectFit: 'contain',
+                display: 'block',
+                filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.62))',
+              }}
+            />
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 900,
+                color: careerRank.color,
+                background: careerRank.bg,
+                border: `1px solid ${careerRank.border}`,
+                borderRadius: 999,
+                padding: '1px 7px',
+                whiteSpace: 'nowrap',
+                boxShadow: '0 2px 5px rgba(0,0,0,0.45)',
+              }}
+            >
+              {careerRank.title}
+            </span>
           </div>
         </div>
 

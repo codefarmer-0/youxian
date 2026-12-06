@@ -407,8 +407,85 @@ export function getAvailableActions(state: GameState, seat: SeatIndex): Availabl
   return [];
 }
 
+type TraceCollector = (snap: GameState) => void;
+
+export interface ActionTraceResult {
+  finalState: GameState;
+  frames: GameState[];
+}
+
+function captureIntermediateFrame(state: GameState, trace?: TraceCollector): void {
+  if (!trace) return;
+  const snap = cloneGameState(state);
+  // 中间展示帧设为无待决动作的 WAIT_CLAIM，使脱敏后 availableActions / waitingSeats 均为空，防止客户端在中间动画帧误操作
+  snap.phase = 'WAIT_CLAIM';
+  snap.pendingClaims = [];
+  snap.openingHuSeat = null;
+  trace(snap);
+}
+
 /** 执行玩家动作（返回全新不可变 GameState） */
 export function applyAction(prevState: GameState, action: PlayerActionInput): GameState {
+  return applyActionInternal(prevState, action);
+}
+
+/**
+ * 执行玩家动作并采集逐拍中间快照（供联机服务端与单机人机逐拍回放，彻底消除连续翻底牌/自动鸣牌 0ms 瞬移）。
+ * 保持 finalState 与 applyAction(prevState, action) 100% 字节级等价；
+ * 所有中间帧（idx < frames.length - 1）均为无待决操作的只读展示帧，仅最后一帧为真实终态 finalState。
+ */
+export function applyActionWithTrace(
+  prevState: GameState,
+  action: PlayerActionInput,
+): ActionTraceResult {
+  const rawFrames: GameState[] = [];
+  const finalState = applyActionInternal(prevState, action, (snap) => {
+    rawFrames.push(snap);
+  });
+
+  const frameKey = (s: GameState): string =>
+    `${s.lastAction?.seq ?? -1}|${s.activeTile?.seq ?? -1}`;
+
+  // 1. 按 (lastAction.seq, activeTile.seq) 合并相邻重复帧（若最后一帧中间态与 finalState 相同，则保留真实可交互的 finalState）
+  const deduped: GameState[] = [];
+  for (const frame of [...rawFrames, finalState]) {
+    if (deduped.length > 0 && frameKey(deduped[deduped.length - 1]) === frameKey(frame)) {
+      deduped[deduped.length - 1] = frame;
+    } else {
+      deduped.push(frame);
+    }
+  }
+
+  // 2. 防作弊守恒：若某张翻底牌(DRAW)紧接着被摸牌者本人暗偎(SAO, hidden===true)，
+  //    跳过该前置 DRAW 帧，直接呈现暗偎帧，严防将暗偎牌码通过 activeTile 泄露给他家
+  const frames: GameState[] = [];
+  for (let i = 0; i < deduped.length; i++) {
+    const cur = deduped[i];
+    const next = i + 1 < deduped.length ? deduped[i + 1] : null;
+    if (
+      next &&
+      cur.lastAction?.type === 'DRAW' &&
+      next.lastAction?.type === 'SAO' &&
+      next.lastAction.hidden === true &&
+      next.lastAction.seat === cur.lastAction.seat
+    ) {
+      continue;
+    }
+    frames.push(cur);
+  }
+
+  if (frames.length === 0 || frames[frames.length - 1] !== finalState) {
+    frames.push(finalState);
+  }
+
+  return { finalState, frames };
+}
+
+function applyActionInternal(
+  prevState: GameState,
+  action: PlayerActionInput,
+  trace?: TraceCollector,
+): GameState {
   const state = cloneGameState(prevState);
 
   if (state.phase === 'WAIT_DISCARD') {
@@ -451,7 +528,8 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
       label: '出牌',
     };
 
-    evaluateActiveTileClaims(state);
+    captureIntermediateFrame(state, trace);
+    evaluateActiveTileClaims(state, false, trace);
     return state;
   }
 
@@ -515,7 +593,7 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
 
       // 庄家放弃天胡（仅 mustHu=false 可达）
       if (state.players[dealerSeat].tiPaoCount >= 2 || state.players[dealerSeat].hand.length === 0) {
-        drawFromDeck(state, nextSeat(dealerSeat, 1));
+        drawFromDeck(state, nextSeat(dealerSeat, 1), trace);
       } else {
         state.phase = 'WAIT_DISCARD';
         state.currentTurnSeat = dealerSeat;
@@ -525,7 +603,7 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
     }
 
     // 常规活动牌抢动作结算
-    tryResolvePendingClaims(state);
+    tryResolvePendingClaims(state, trace);
     return state;
   }
 
@@ -562,7 +640,7 @@ function matchChiOption(options: readonly ChiOption[], input: ChiOption): ChiOpt
 }
 
 /** 摸牌（翻底牌）并进入裁决 */
-function drawFromDeck(state: GameState, drawerSeat: SeatIndex): void {
+function drawFromDeck(state: GameState, drawerSeat: SeatIndex, trace?: TraceCollector): void {
   if (state.deck.length === 0) {
     finalizeHuangZhuang(state);
     return;
@@ -586,11 +664,16 @@ function drawFromDeck(state: GameState, drawerSeat: SeatIndex): void {
     label: '翻底牌',
   };
 
-  evaluateActiveTileClaims(state);
+  captureIntermediateFrame(state, trace);
+  evaluateActiveTileClaims(state, false, trace);
 }
 
 /** 评估当前活动牌的各家合法动作，严格执行 胡 > 提 > 跑 > 扫 > 碰 > 吃 */
-function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
+function evaluateActiveTileClaims(
+  state: GameState,
+  skipHuStage = false,
+  trace?: TraceCollector,
+): void {
   const active = state.activeTile;
   if (!active) return;
 
@@ -676,7 +759,7 @@ function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
       (m) => (m.type === 'SAO' || m.type === 'CHOU_SAO') && m.tileCode === code,
     );
     if (counts[code] === 3 || saoIdx !== -1) {
-      executeTiOrPao(state, fromSeat, 'TI', saoIdx);
+      executeTiOrPao(state, fromSeat, 'TI', saoIdx, trace);
       return;
     }
   }
@@ -699,15 +782,15 @@ function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
         : -1;
 
     if (counts[code] === 3) {
-      executeTiOrPao(state, seat, 'PAO', -1);
+      executeTiOrPao(state, seat, 'PAO', -1, trace);
       return;
     }
     if (saoIdx !== -1) {
-      executeTiOrPao(state, seat, 'PAO', saoIdx);
+      executeTiOrPao(state, seat, 'PAO', saoIdx, trace);
       return;
     }
     if (pengIdx !== -1) {
-      executeTiOrPao(state, seat, 'PAO', pengIdx);
+      executeTiOrPao(state, seat, 'PAO', pengIdx, trace);
       return;
     }
   }
@@ -779,11 +862,11 @@ function evaluateActiveTileClaims(state: GameState, skipHuStage = false): void {
   }
 
   // 无人要牌 -> 归入弃牌河，下家摸牌
-  archiveActiveTileAndDrawNext(state);
+  archiveActiveTileAndDrawNext(state, trace);
 }
 
 /** 裁决挂起的多人抢动作队列 */
-function tryResolvePendingClaims(state: GameState): void {
+function tryResolvePendingClaims(state: GameState, trace?: TraceCollector): void {
   const active = state.activeTile;
   if (!active) return;
 
@@ -829,7 +912,7 @@ function tryResolvePendingClaims(state: GameState): void {
       state.players[entry.seat].passedHu = true;
     }
     state.pendingClaims = [];
-    evaluateActiveTileClaims(state, true);
+    evaluateActiveTileClaims(state, true, trace);
     return;
   }
 
@@ -879,7 +962,7 @@ function tryResolvePendingClaims(state: GameState): void {
 
   // 全部放弃 -> 归入弃牌河并轮到下家摸牌
   state.pendingClaims = [];
-  archiveActiveTileAndDrawNext(state);
+  archiveActiveTileAndDrawNext(state, trace);
 }
 
 function executeTiOrPao(
@@ -887,6 +970,7 @@ function executeTiOrPao(
   seat: SeatIndex,
   kind: 'TI' | 'PAO',
   upgradeMeldIdx: number,
+  trace?: TraceCollector,
 ): void {
   const active = state.activeTile!;
   const p = state.players[seat];
@@ -950,7 +1034,8 @@ function executeTiOrPao(
     state.phase = 'WAIT_DISCARD';
     state.currentTurnSeat = seat;
   } else {
-    drawFromDeck(state, nextSeat(seat, 1));
+    captureIntermediateFrame(state, trace);
+    drawFromDeck(state, nextSeat(seat, 1), trace);
   }
 }
 
@@ -1116,13 +1201,13 @@ function executeChi(state: GameState, seat: SeatIndex, chiOption: ChiOption): vo
   };
 }
 
-function archiveActiveTileAndDrawNext(state: GameState): void {
+function archiveActiveTileAndDrawNext(state: GameState, trace?: TraceCollector): void {
   const active = state.activeTile!;
   state.players[active.fromSeat].discards.push(active.tileId);
   state.activeTile = null;
   state.pendingClaims = [];
   state.isDealerFirstDiscard = false;
-  drawFromDeck(state, nextSeat(active.fromSeat, 1));
+  drawFromDeck(state, nextSeat(active.fromSeat, 1), trace);
 }
 
 function applyActionScore(

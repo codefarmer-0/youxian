@@ -428,13 +428,18 @@ export function solveHandDecompositions(
   };
 
   if (needPair) {
-    for (let c = 1; c <= 20; c++) {
-      if (counts[c] >= 2) {
-        const work = [...counts];
-        work[c] -= 2;
-        solveTriplets(work, [], c as TileCode);
-        if (results.length >= maxResults) break;
+    // 优先尝试纯对子（counts[c] === 2）作将牌，避免将完整手坎优先拆作将牌消耗搜索配额
+    for (const exactPairPass of [true, false]) {
+      for (let c = 1; c <= 20; c++) {
+        const matched = exactPairPass ? counts[c] === 2 : counts[c] >= 3;
+        if (matched) {
+          const work = [...counts];
+          work[c] -= 2;
+          solveTriplets(work, [], c as TileCode);
+          if (results.length >= maxResults) break;
+        }
       }
+      if (results.length >= maxResults) break;
     }
   } else {
     solveTriplets([...counts], [], null);

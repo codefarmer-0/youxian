@@ -295,7 +295,7 @@ export const QuickChatDrawer: React.FC<{
               )}
             </div>
 
-            <form onSubmit={handleSubmitText} style={{ display: 'flex', gap: 6 }}>
+            <form onSubmit={handleSubmitText} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input
                 type="text"
                 maxLength={CHAT_TEXT_MAX_LEN}
@@ -304,16 +304,21 @@ export const QuickChatDrawer: React.FC<{
                 placeholder={`输入聊天内容 (最多${CHAT_TEXT_MAX_LEN}字)`}
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   height: 32,
                   borderRadius: 8,
                   border: '1px solid rgba(230,182,71,0.45)',
-                  background: 'rgba(0,0,0,0.45)',
+                  background: 'rgba(18, 6, 4, 0.56)',
                   color: '#fff8ea',
                   padding: '0 10px',
                   fontSize: 12,
                 }}
               />
-              <button type="submit" className="btn-gold" style={{ padding: '0 14px', fontSize: 12 }}>
+              <button
+                type="submit"
+                className="btn-gold"
+                style={{ padding: '0 14px', height: 32, fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}
+              >
                 发送
               </button>
             </form>
@@ -332,9 +337,9 @@ export const QuickChatDrawer: React.FC<{
                   onClick={() => {
                     soundEngine.playClick();
                     onSendEmoji(em.id, em.symbol);
-                    onClose();
+                    window.setTimeout(onClose, 100);
                   }}
-                  className="btn-wood-tile"
+                  className="btn-wood-tile prop-tile-btn"
                   style={{
                     height: 60,
                     padding: '3px 2px',
@@ -376,18 +381,19 @@ export const QuickChatDrawer: React.FC<{
               <button
                 key={phrase.id}
                 type="button"
+                className="prop-tile-btn"
                 onClick={() => {
                   soundEngine.playClick();
                   soundEngine.playQuickChatVoice(phrase.id, phrase.text);
                   onSendQuick(phrase.id, phrase.text);
-                  onClose();
+                  window.setTimeout(onClose, 100);
                 }}
                 style={{
                   textAlign: 'left',
                   padding: '6px 10px',
                   borderRadius: 8,
-                  background: 'rgba(0,0,0,0.34)',
-                  border: '1px solid rgba(230,182,71,0.32)',
+                  background: 'rgba(18, 6, 4, 0.54)',
+                  border: '1px solid rgba(230,182,71,0.34)',
                   color: '#fff6df',
                   fontSize: 12,
                   display: 'flex',

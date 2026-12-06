@@ -353,7 +353,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
               />
               <rect x="1.5" y="1.3" width="41" height="53.6" rx="5.1" fill={`url(#zp-sheen-${uid})`} />
 
-              {/* Crisp Top Edge Ivory Highlight (makes stacked tile step boundaries unmistakable!) */}
+              {/* Crisp Top Edge Ivory Highlight + 0.5px Warm-Amber Bevel Shadow (unmistakable stacked tile steps!) */}
               <line
                 x1="6.5"
                 y1="1.65"
@@ -362,6 +362,15 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 stroke="#ffffff"
                 strokeOpacity="0.86"
                 strokeWidth="1.05"
+                strokeLinecap="round"
+              />
+              <line
+                x1="6.5"
+                y1="2.4"
+                x2="37.5"
+                y2="2.4"
+                stroke="rgba(176, 127, 54, 0.22)"
+                strokeWidth="0.5"
                 strokeLinecap="round"
               />
 
@@ -442,11 +451,15 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     strokeDasharray="2.3 1.1"
                     strokeOpacity="0.72"
                   />
-                  {/* Cardinal gold/ring pearls on medallion */}
+                  {/* 8-Pearl Classical Medallion (4 Cardinal + 4 Diagonal 45° Gold Pearls — synced with 3D!) */}
                   <circle cx="22" cy="11.0" r="0.95" fill={ringColor} opacity="0.76" />
                   <circle cx="22" cy="44.0" r="0.95" fill={ringColor} opacity="0.76" />
                   <circle cx="5.5" cy="27.5" r="0.95" fill={ringColor} opacity="0.76" />
                   <circle cx="38.5" cy="27.5" r="0.95" fill={ringColor} opacity="0.76" />
+                  <circle cx="10.3" cy="15.8" r="0.72" fill="#eab949" opacity="0.84" />
+                  <circle cx="33.7" cy="15.8" r="0.72" fill="#eab949" opacity="0.84" />
+                  <circle cx="10.3" cy="39.2" r="0.72" fill="#eab949" opacity="0.84" />
+                  <circle cx="33.7" cy="39.2" r="0.72" fill="#eab949" opacity="0.84" />
                   {/* Subtle ivory emboss highlight behind bold serif calligraphy */}
                   <text
                     x="22.35"
@@ -467,6 +480,9 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     fontSize="26.5"
                     fontWeight="900"
                     fill={inkFill}
+                    stroke={red ? 'rgba(194,29,29,0.22)' : undefined}
+                    strokeWidth={red ? '0.9' : undefined}
+                    paintOrder={red ? 'stroke' : undefined}
                   >
                     {char}
                   </text>
@@ -514,6 +530,9 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     fontSize="31.5"
                     fontWeight="900"
                     fill={inkFill}
+                    stroke={red ? 'rgba(194,29,29,0.22)' : undefined}
+                    strokeWidth={red ? '0.9' : undefined}
+                    paintOrder={red ? 'stroke' : undefined}
                   >
                     {char}
                   </text>

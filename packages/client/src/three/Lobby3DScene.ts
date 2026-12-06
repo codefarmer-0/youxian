@@ -1680,8 +1680,10 @@ export class Lobby3DScene {
       const t = this.heroTiles[i];
       const bob = this.reducedMotion ? 0 : Math.sin(elapsed * 1.45 + t.bobPhase) * 0.065;
       const microYaw = this.reducedMotion ? 0 : Math.sin(elapsed * 0.95 + t.bobPhase) * 0.08;
+      // Staggered subtle pitch catches morning sunrise sheen across the dual-roughness lacquer calligraphy
+      const microPitch = this.reducedMotion ? 0 : Math.sin(elapsed * 1.15 + t.bobPhase) * 0.048;
       t.mesh.position.set(t.baseX, t.baseY + bob, t.baseZ);
-      t.mesh.rotation.set(Math.PI / 2 - 0.10, t.baseRotY + microYaw, t.baseRotZ);
+      t.mesh.rotation.set(Math.PI / 2 - 0.10 + microPitch, t.baseRotY + microYaw, t.baseRotZ);
     }
   }
 
@@ -1766,9 +1768,12 @@ export class Lobby3DScene {
       this.camera.updateProjectionMatrix();
     }
 
-    const idleBreathY = this.reducedMotion || this.enteringTable ? 0 : Math.sin(this.elapsedSec * 0.72) * 0.035;
+    // Restrained ~9s cinematic breathing drift (< 0.06 world units, dissolves seamlessly on dive / 0 on reducedMotion)
+    const driftWeight = this.reducedMotion ? 0 : 1 - p;
+    const idleDriftX = driftWeight * Math.sin(this.elapsedSec * 0.34) * 0.055;
+    const idleBreathY = driftWeight * Math.sin(this.elapsedSec * 0.52) * 0.028;
     this.camera.position.set(
-      BASE_CAM_POS.x + this.curParallaxX * (1 - p),
+      BASE_CAM_POS.x + this.curParallaxX * (1 - p) + idleDriftX,
       BASE_CAM_POS.y + this.curParallaxY * (1 - p) + idleBreathY - p * 0.34,
       BASE_CAM_POS.z + p * DIVE_DELTA_Z,
     );
@@ -1946,6 +1951,7 @@ export class Lobby3DScene {
     this.applyQualityAndMotion();
     this.updateLanterns(0);
     this.updateHeroTiles(0);
+    this.updateCamera(0.016);
   }
 
   public setCardBack(backId: CardBackId): void {

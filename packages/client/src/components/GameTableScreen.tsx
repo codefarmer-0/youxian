@@ -21,8 +21,10 @@ import {
   type TableStateVM,
   type TileVM,
 } from '../types/viewModel';
-import { TileSVG } from './TileSVG';
+import { BIG_CHARS, SMALL_CHARS, TileSVG } from './TileSVG';
 import { PlayerAvatar } from './Avatars';
+import { RuyiCloudEndSVG } from './Modals';
+import { getCareerRankMeta } from './ProfileModal';
 import {
   BronzeCornerClasps,
   ChatIcon,
@@ -322,16 +324,30 @@ const TingHintStrip: React.FC<{
 }> = ({ title, hints, onClose }) => {
   if (hints.length === 0) return null;
   const totalRemain = hints.reduce((acc, h) => acc + h.remaining, 0);
+  const sortedHints = useMemo(
+    () =>
+      [...hints].sort((a, b) => {
+        const aAlive = a.remaining > 0 ? 1 : 0;
+        const bAlive = b.remaining > 0 ? 1 : 0;
+        if (aAlive !== bAlive) return bAlive - aAlive;
+        if (a.maxPoints !== b.maxPoints) return b.maxPoints - a.maxPoints;
+        return b.remaining - a.remaining;
+      }),
+    [hints],
+  );
+  const visibleHints = sortedHints.slice(0, 8);
+  const showScrollFade = visibleHints.length > 4;
+
   return (
     <div
       className="wood-panel animate-pop"
       style={{
+        position: 'relative',
         padding: '6px 10px',
         display: 'flex',
         alignItems: 'center',
         gap: 9,
         maxWidth: '92vw',
-        overflowX: 'auto',
         background: 'linear-gradient(180deg, rgba(46, 19, 10, 0.96), rgba(20, 8, 5, 0.98))',
         border: '1.5px solid rgba(245, 203, 92, 0.78)',
         boxShadow: '0 10px 26px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,244,196,0.28)',
@@ -342,118 +358,143 @@ const TingHintStrip: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           flexShrink: 0,
+          gap: 2,
           paddingRight: 8,
           borderRight: '1px solid rgba(245, 203, 92, 0.28)',
         }}
       >
         <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047', fontFamily: 'var(--font-serif)' }}>{title}</span>
-        <span style={{ fontSize: 9.5, color: '#6ee7b7', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-          共剩 {totalRemain} 张
+        <span
+          style={{
+            fontSize: 9.5,
+            color: totalRemain > 0 ? '#6ee7b7' : '#a8a29e',
+            fontWeight: 900,
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {totalRemain > 0 ? `共 ${totalRemain} 张活口` : '已全绝张'}
         </span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingTop: 4 }}>
-        {(() => {
-          const aliveHints = hints.filter((h) => h.remaining > 0);
-          const bestPoints = aliveHints.reduce((m, h) => Math.max(m, h.maxPoints), 0);
-          let bestMarked = false;
-          return hints.slice(0, 8).map((h) => {
-            const rank = codeToRank(h.code);
-            const isBig = codeToSize(h.code) === 'big';
-            const topHu = h.huTypes[0] ? HU_TYPE_LABELS[h.huTypes[0]] || h.huTypes[0] : '胡';
-            const isDead = h.remaining <= 0;
-            const isBest = !isDead && !bestMarked && bestPoints > 0 && h.maxPoints === bestPoints;
-            if (isBest) bestMarked = true;
-            return (
-              <div
-                key={h.code}
-                style={{
-                  position: 'relative',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  background: isBest
-                    ? 'linear-gradient(180deg, rgba(146, 82, 16, 0.56), rgba(46, 22, 8, 0.88))'
-                    : isDead
-                      ? 'rgba(24, 16, 14, 0.72)'
-                      : 'linear-gradient(180deg, rgba(16, 48, 34, 0.72), rgba(8, 22, 16, 0.85))',
-                  border: isBest
-                    ? '1.5px solid #fde047'
-                    : isDead
-                      ? '1px solid rgba(180, 164, 138, 0.35)'
-                      : '1px solid rgba(253,224,71,0.42)',
-                  borderRadius: 8,
-                  padding: '3px 6px',
-                  flexShrink: 0,
-                  opacity: isDead ? 0.56 : 1,
-                  boxShadow: isBest
-                    ? '0 0 10px rgba(253,224,71,0.34), inset 0 1px 0 rgba(255,244,196,0.28)'
-                    : 'inset 0 1px 0 rgba(255,244,196,0.14)',
-                }}
-              >
-                {isBest && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: -7,
-                      right: 4,
-                      background: 'linear-gradient(180deg, #fef08a, #d97706)',
-                      color: '#2b1004',
-                      fontSize: 8,
-                      fontWeight: 900,
-                      padding: '0 4px',
-                      borderRadius: 999,
-                      lineHeight: '12px',
-                      boxShadow: '0 1px 4px rgba(0,0,0,0.6)',
-                    }}
-                  >
-                    最佳
-                  </span>
-                )}
-                {isDead && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: -7,
-                      right: 4,
-                      background: 'rgba(68, 56, 46, 0.95)',
-                      border: '1px solid rgba(214, 198, 170, 0.55)',
-                      color: '#d6c6aa',
-                      fontSize: 8,
-                      fontWeight: 800,
-                      padding: '0 4px',
-                      borderRadius: 999,
-                      lineHeight: '12px',
-                    }}
-                  >
-                    绝张
-                  </span>
-                )}
-                <TileSVG value={rank} isBig={isBig} width={24} dimmed={isDead} />
-                <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
-                  <div
-                    style={{
-                      color: isDead ? '#a8a29e' : '#fef08a',
-                      fontWeight: 900,
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {isDead ? '已绝张' : `余 ${h.remaining} 张`}
-                  </div>
-                  <div style={{ color: isDead ? '#cbd5e1' : '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                    {topHu} <span style={{ color: isBest ? '#fffbeb' : '#fde047' }}>{h.maxPoints}分+</span>
+      <div style={{ position: 'relative', minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingTop: 4, overflowX: 'auto', paddingRight: showScrollFade ? 14 : 0 }}>
+          {(() => {
+            const aliveHints = visibleHints.filter((h) => h.remaining > 0);
+            const bestPoints = aliveHints.reduce((m, h) => Math.max(m, h.maxPoints), 0);
+            let bestMarked = false;
+            return visibleHints.map((h) => {
+              const rank = codeToRank(h.code);
+              const isBig = codeToSize(h.code) === 'big';
+              const topHu = h.huTypes[0] ? HU_TYPE_LABELS[h.huTypes[0]] || h.huTypes[0] : '胡';
+              const isDead = h.remaining <= 0;
+              const isBest = !isDead && !bestMarked && bestPoints > 0 && h.maxPoints === bestPoints;
+              if (isBest) bestMarked = true;
+              return (
+                <div
+                  key={h.code}
+                  style={{
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    background: isBest
+                      ? 'linear-gradient(180deg, rgba(146, 82, 16, 0.56), rgba(46, 22, 8, 0.88))'
+                      : isDead
+                        ? 'rgba(24, 16, 14, 0.72)'
+                        : 'linear-gradient(180deg, rgba(16, 48, 34, 0.72), rgba(8, 22, 16, 0.85))',
+                    border: isBest
+                      ? '1.5px solid #fde047'
+                      : isDead
+                        ? '1px solid rgba(180, 164, 138, 0.35)'
+                        : '1px solid rgba(253,224,71,0.42)',
+                    borderRadius: 8,
+                    padding: '3px 6px',
+                    flexShrink: 0,
+                    opacity: isDead ? 0.56 : 1,
+                    boxShadow: isBest
+                      ? '0 0 10px rgba(253,224,71,0.34), inset 0 1px 0 rgba(255,244,196,0.28)'
+                      : 'inset 0 1px 0 rgba(255,244,196,0.14)',
+                  }}
+                >
+                  {isBest && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: -7,
+                        right: 4,
+                        background: 'linear-gradient(180deg, #fef08a, #d97706)',
+                        color: '#2b1004',
+                        fontSize: 8,
+                        fontWeight: 900,
+                        padding: '0 4px',
+                        borderRadius: 999,
+                        lineHeight: '12px',
+                        boxShadow: '0 1px 4px rgba(0,0,0,0.6)',
+                      }}
+                    >
+                      最佳
+                    </span>
+                  )}
+                  {isDead && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: -7,
+                        right: 4,
+                        background: 'rgba(68, 56, 46, 0.95)',
+                        border: '1px solid rgba(214, 198, 170, 0.55)',
+                        color: '#d6c6aa',
+                        fontSize: 8,
+                        fontWeight: 800,
+                        padding: '0 4px',
+                        borderRadius: 999,
+                        lineHeight: '12px',
+                      }}
+                    >
+                      绝张
+                    </span>
+                  )}
+                  <TileSVG value={rank} isBig={isBig} width={24} dimmed={isDead} />
+                  <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
+                    <div
+                      style={{
+                        color: isDead ? '#a8a29e' : '#fef08a',
+                        fontWeight: 900,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {isDead ? '已绝张' : `余 ${h.remaining} 张`}
+                    </div>
+                    <div style={{ color: isDead ? '#cbd5e1' : '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {topHu} <span style={{ color: isBest ? '#fffbeb' : '#fde047' }}>{h.maxPoints}分+</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          });
-        })()}
+              );
+            });
+          })()}
+        </div>
+        {showScrollFade && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: 18,
+              background: 'linear-gradient(90deg, transparent, rgba(24, 9, 5, 0.96))',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
       </div>
       {onClose && (
         <button
           type="button"
           onClick={onClose}
           className="game-orb-btn"
-          style={{ width: 20, height: 20, fontSize: 10, flexShrink: 0 }}
+          style={{ width: 26, height: 26, minWidth: 26, minHeight: 26, fontSize: 11, flexShrink: 0 }}
           aria-label="关闭听牌提示"
         >
           ✕
@@ -496,6 +537,7 @@ const SeatPlate: React.FC<{
   canManageAi?: boolean;
   onAddAi?: () => void;
   onRemoveAi?: () => void;
+  kanCount?: number;
 }> = ({
   seat,
   isActive,
@@ -512,6 +554,7 @@ const SeatPlate: React.FC<{
   canManageAi = false,
   onAddAi,
   onRemoveAi,
+  kanCount = 0,
 }) => {
   const combinedScore = seat.score + (seat.actionScore || 0);
   const prevScoreRef = useRef<number>(combinedScore);
@@ -1122,26 +1165,66 @@ const SeatPlate: React.FC<{
                 </span>
               ) : null}
             </span>
-            <span
-              style={{
-                color: '#ecfdf5',
-                background: 'rgba(6, 78, 59, 0.72)',
-                border: '1px solid rgba(110, 231, 183, 0.52)',
-                borderRadius: 999,
-                padding: portraitSide ? '0 4px' : '0 5.5px',
-                lineHeight: '14px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 2,
-                fontWeight: 900,
-                fontSize: portraitSide ? 9 : 9.5,
-                whiteSpace: 'nowrap',
-              }}
-              title={`剩余手牌 ${seat.handCount} 张`}
-            >
-              <MiniTileCountIcon />
-              {portraitSide ? seat.handCount : `${seat.handCount}张`}
-            </span>
+            {!isWaiting && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <span
+                  style={{
+                    color: seat.handCount <= 2 ? '#fef08a' : seat.handCount <= 4 ? '#fef08a' : '#ecfdf5',
+                    background:
+                      seat.handCount <= 2
+                        ? 'rgba(153, 27, 27, 0.88)'
+                        : seat.handCount <= 4
+                          ? 'rgba(146, 64, 14, 0.86)'
+                          : 'rgba(6, 78, 59, 0.72)',
+                    border:
+                      seat.handCount <= 2
+                        ? '1px solid #f87171'
+                        : seat.handCount <= 4
+                          ? '1px solid #fbbf24'
+                          : '1px solid rgba(110, 231, 183, 0.52)',
+                    borderRadius: 999,
+                    padding: portraitSide ? '0 4px' : '0 5.5px',
+                    lineHeight: '14px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    fontWeight: 900,
+                    fontSize: portraitSide ? 9 : 9.5,
+                    whiteSpace: 'nowrap',
+                    boxShadow: seat.handCount <= 2 ? '0 0 8px rgba(239, 68, 68, 0.45)' : undefined,
+                  }}
+                  title={
+                    seat.handCount <= 2
+                      ? `极危听胡！仅剩 ${seat.handCount} 张手牌`
+                      : seat.handCount <= 4
+                        ? `临近听胡！剩余 ${seat.handCount} 张手牌`
+                        : `剩余手牌 ${seat.handCount} 张`
+                  }
+                >
+                  <MiniTileCountIcon />
+                  {portraitSide ? seat.handCount : `${seat.handCount}张`}
+                </span>
+                {kanCount > 0 && !portraitSide && (
+                  <span
+                    style={{
+                      color: '#fffbeb',
+                      background: 'linear-gradient(180deg, rgba(180, 83, 9, 0.92), rgba(120, 42, 8, 0.94))',
+                      border: '1px solid #fde047',
+                      borderRadius: 999,
+                      padding: '0 5px',
+                      lineHeight: '14px',
+                      fontWeight: 900,
+                      fontSize: 9,
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.52)',
+                    }}
+                    title={`当前手牌含 ${kanCount} 组三张手坎（受保护不可拆打）`}
+                  >
+                    坎×{kanCount}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1745,9 +1828,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const selectedTingHints = selectedTileId !== null ? discardTingMap[selectedTileId] || [] : [];
 
-  const protectedKanKinds = useMemo(
-    () => Array.from(getProtectedKanKinds(columns)),
+  const protectedKanKindSet = useMemo(
+    () => getProtectedKanKinds(columns),
     [columns],
+  );
+  const protectedKanKinds = useMemo(
+    () => Array.from(protectedKanKindSet),
+    [protectedKanKindSet],
   );
 
   const discardTingIds = useMemo(
@@ -1998,13 +2085,42 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
+  const formatTileLabel = (t: { value: number; isBig: boolean }) =>
+    (t.isBig ? BIG_CHARS[t.value] : SMALL_CHARS[t.value]) || '';
+
+  const selectedTileIsKan = Boolean(
+    selectedTileObj && protectedKanKindSet.has((selectedTileObj.isBig ? 10 : 0) + selectedTileObj.value),
+  );
+  const selectedTileRestricted = Boolean(
+    isMyTurnDiscard && selectedTileObj && (selectedTileIsKan || !canPlayTile(selectedTileObj.id)),
+  );
+
+  const selectedStatusFeedback = useMemo(() => {
+    if (!isMyTurnDiscard || !selectedTileObj || selectedTingHints.length > 0) return null;
+    const label = formatTileLabel(selectedTileObj);
+    if (selectedTileIsKan) {
+      return { text: `【${label}】手坎三张受保护，不可拆打`, danger: true };
+    }
+    if (!canPlayTile(selectedTileObj.id)) {
+      return { text: `【${label}】受保护不可单出`, danger: true };
+    }
+    return { text: `已选【${label}】· 再次点击或上滑出牌`, danger: false };
+  }, [isMyTurnDiscard, selectedTileObj, selectedTingHints.length, selectedTileIsKan, discardableSet]);
+
   const liveNoticeText = useMemo(() => {
+    const lowDeckPrefix =
+      state.phase === 'playing' && state.deckRemaining > 0 && state.deckRemaining <= 4
+        ? `最后 ${state.deckRemaining} 张 · `
+        : '';
+    if (selectedStatusFeedback) {
+      return `${lowDeckPrefix}${selectedStatusFeedback.text}`;
+    }
     if (isMyTurnDiscard) {
-      return '轮到您出牌 · 单击理牌 / 双击或上滑出牌';
+      return `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
     }
     if (isTrue3D && state.spotlightTile) {
       const rawNotice = (state.lastActionNotice || '').trim();
-      if (!rawNotice) return spotlightOriginLabel;
+      if (!rawNotice) return `${lowDeckPrefix}${spotlightOriginLabel}`;
       const origin = spotlightOriginLabel.trim();
       if (
         rawNotice === origin ||
@@ -2013,15 +2129,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         origin.endsWith(rawNotice) ||
         rawNotice.includes(origin)
       ) {
-        return rawNotice.length > origin.length ? rawNotice : origin;
+        return `${lowDeckPrefix}${rawNotice.length > origin.length ? rawNotice : origin}`;
       }
-      return `${origin} · ${rawNotice}`;
+      return `${lowDeckPrefix}${origin} · ${rawNotice}`;
     }
     return (
-      state.lastActionNotice ||
-      `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`
+      `${lowDeckPrefix}${
+        state.lastActionNotice ||
+        `等待 ${state.seats.find((s) => s.seatIndex === state.currentTurnSeat)?.nickname || '玩家'} 操作...`
+      }`
     );
   }, [
+    state.phase,
+    state.deckRemaining,
+    selectedStatusFeedback,
     isMyTurnDiscard,
     isTrue3D,
     state.spotlightTile,
@@ -2433,25 +2554,27 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               >
                 速查
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onToggleHosting();
-                }}
-                className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
-                style={{
-                  height: 30,
-                  padding: '0 9px',
-                  borderRadius: 999,
-                  fontSize: 10.5,
-                  fontWeight: 800,
-                  color: selfSeat.hosted ? '#2b1004' : '#fae8be',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {selfSeat.hosted ? '取消托管' : '托管'}
-              </button>
+              {state.phase !== 'waiting' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onToggleHosting();
+                  }}
+                  className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+                  style={{
+                    height: 30,
+                    padding: '0 9px',
+                    borderRadius: 999,
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {selfSeat.hosted ? '取消托管' : '托管'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2524,24 +2647,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   {themePrefs.cameraPreset === 'top3d' ? '俯视' : '视角'}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onToggleHosting();
-                }}
-                className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
-                style={{
-                  height: 26,
-                  padding: '0 8px',
-                  borderRadius: 999,
-                  fontSize: 10,
-                  fontWeight: 800,
-                  color: selfSeat.hosted ? '#2b1004' : '#fae8be',
-                }}
-              >
-                {selfSeat.hosted ? '取消托管' : '托管'}
-              </button>
+              {state.phase !== 'waiting' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onToggleHosting();
+                  }}
+                  className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+                  style={{
+                    height: 26,
+                    padding: '0 8px',
+                    borderRadius: 999,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+                  }}
+                >
+                  {selfSeat.hosted ? '取消托管' : '托管'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3040,7 +3165,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyRoomCode}
-                  className="btn-wood"
+                  className={copiedCode ? 'btn-jade animate-pop' : 'btn-wood'}
                   style={{ padding: '6px 13px', fontSize: 12 }}
                 >
                   {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
@@ -3082,7 +3207,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         soundEngine.playClick();
                         onFillAiAndStart();
                       }}
-                      className="btn-gold"
+                      className="btn-gold claimable-sheen-card"
                       style={{ padding: '6px 17px', fontSize: 12 }}
                     >
                       {emptyCount > 0 ? 'AI凑齐立即开局' : '立即开局'}
@@ -3147,18 +3272,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     );
                   })}
                   <span
+                    className={state.deckRemaining <= 8 ? 'deck-low-pulse' : undefined}
                     style={{
                       position: 'absolute',
                       bottom: -2,
                       left: '50%',
                       transform: 'translateX(-50%)',
-                      background: 'linear-gradient(180deg, #3a170c, #180905)',
-                      border: '1.5px solid #f5cb5c',
+                      background:
+                        state.deckRemaining <= 8
+                          ? 'linear-gradient(180deg, rgba(185, 28, 28, 0.94), rgba(127, 29, 29, 0.96))'
+                          : 'linear-gradient(180deg, #3a170c, #180905)',
+                      border: state.deckRemaining <= 8 ? '1.5px solid #fde047' : '1.5px solid #f5cb5c',
                       borderRadius: 7,
                       padding: '0 7px',
                       fontSize: isLargeTable ? 11.5 : 10.5,
                       fontWeight: 900,
-                      color: '#fde047',
+                      color: state.deckRemaining <= 8 ? '#fffbeb' : '#fde047',
                       whiteSpace: 'nowrap',
                       boxShadow: '0 3px 8px rgba(0,0,0,0.6)',
                     }}
@@ -3260,9 +3389,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <div
               style={{
                 fontSize: vp.height <= 420 ? 9.5 : 10.5,
-                color: isMyTurnDiscard ? '#fef08a' : '#d1fae5',
-                background: isMyTurnDiscard ? 'rgba(146, 64, 14, 0.72)' : 'rgba(10, 14, 12, 0.54)',
-                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.16)',
+                color: selectedTileRestricted ? '#fee2e2' : isMyTurnDiscard ? '#fef08a' : '#d1fae5',
+                background: selectedTileRestricted
+                  ? 'rgba(153, 27, 27, 0.88)'
+                  : isMyTurnDiscard
+                    ? 'rgba(146, 64, 14, 0.72)'
+                    : 'rgba(10, 14, 12, 0.54)',
+                border: selectedTileRestricted
+                  ? '1px solid #f87171'
+                  : isMyTurnDiscard
+                    ? '1px solid #fde047'
+                    : '1px solid rgba(255,255,255,0.16)',
                 borderRadius: 999,
                 padding: vp.height <= 420 ? '1px 10px' : '2px 12px',
                 marginTop: vp.height <= 420 ? -12 : 0,
@@ -3462,10 +3599,61 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             gap: 7,
           }}
         >
-          {/* Flagship 3D Embossed Gemstone & Jade Circular Action Seals (strict horizontal centerline alignment!) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 11 : 15 }}>
+          {/* Flagship 3D Embossed Gemstone & Jade Circular Action Seals + Target Tile Micro-Preview (strict horizontal centerline alignment!) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 9 : 13 }}>
+            {state.actionPrompt.targetTile && !showChiPicker && (
+              <div
+                className="action-seal-enter"
+                style={
+                  {
+                    '--seal-delay': '0ms',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 2,
+                    padding: '3px 5px',
+                    borderRadius: 10,
+                    background: 'rgba(24, 9, 5, 0.92)',
+                    border: state.actionPrompt.canHu
+                      ? '1.5px solid rgba(253, 224, 71, 0.88)'
+                      : '1.5px solid rgba(245, 203, 92, 0.72)',
+                    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 248, 214, 0.28)',
+                    flexShrink: 0,
+                  } as React.CSSProperties
+                }
+              >
+                <TileSVG
+                  value={state.actionPrompt.targetTile.value}
+                  isBig={state.actionPrompt.targetTile.isBig}
+                  width={isShortActionScreen ? 24 : 28}
+                  highlighted={state.actionPrompt.canHu}
+                />
+                <span
+                  style={{
+                    fontSize: 8.5,
+                    fontWeight: 900,
+                    lineHeight: 1.1,
+                    whiteSpace: 'nowrap',
+                    color: state.actionPrompt.canHu ? '#fef08a' : '#a7f3d0',
+                  }}
+                >
+                  {state.actionPrompt.canHu ? '胡此牌' : '目标牌'}
+                </span>
+              </div>
+            )}
             {state.actionPrompt.canHu && (
-              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div
+                className="action-seal-enter"
+                style={
+                  {
+                    '--seal-delay': '20ms',
+                    position: 'relative',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  } as React.CSSProperties
+                }
+              >
                 {/* Slowly Rotating Imperial Gilded Cloud Aura Ring Behind 胡 Seal */}
                 <svg
                   aria-hidden="true"
@@ -3545,6 +3733,30 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 >
                   胡
                 </button>
+                {state.actionPrompt.isForcedHu && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: -9,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'linear-gradient(180deg, #fef08a, #d97706)',
+                      color: '#2b1004',
+                      border: '1px solid #fffbeb',
+                      borderRadius: 999,
+                      padding: '0 6px',
+                      fontSize: 9.5,
+                      fontWeight: 900,
+                      lineHeight: '14px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
+                      pointerEvents: 'none',
+                      zIndex: 4,
+                    }}
+                  >
+                    有胡必胡
+                  </span>
+                )}
               </div>
             )}
             {state.actionPrompt.canPeng && (
@@ -3553,12 +3765,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 onClick={() => {
                   onActionPeng();
                 }}
-                className="game-seal-3d seal-peng animate-pulse-gold"
-                style={{
-                  width: isShortActionScreen ? 50 : 58,
-                  height: isShortActionScreen ? 50 : 58,
-                  fontSize: isShortActionScreen ? 22 : 25,
-                }}
+                className="game-seal-3d seal-peng animate-pulse-gold action-seal-enter"
+                style={
+                  {
+                    '--seal-delay': '65ms',
+                    width: isShortActionScreen ? 50 : 58,
+                    height: isShortActionScreen ? 50 : 58,
+                    fontSize: isShortActionScreen ? 22 : 25,
+                  } as React.CSSProperties
+                }
               >
                 碰
               </button>
@@ -3575,12 +3790,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     setShowChiPicker((s) => !s);
                   }
                 }}
-                className="game-seal-3d seal-chi animate-pulse-gold"
-                style={{
-                  width: isShortActionScreen ? 50 : 58,
-                  height: isShortActionScreen ? 50 : 58,
-                  fontSize: isShortActionScreen ? 22 : 25,
-                }}
+                className="game-seal-3d seal-chi animate-pulse-gold action-seal-enter"
+                style={
+                  {
+                    '--seal-delay': '105ms',
+                    width: isShortActionScreen ? 50 : 58,
+                    height: isShortActionScreen ? 50 : 58,
+                    fontSize: isShortActionScreen ? 22 : 25,
+                  } as React.CSSProperties
+                }
               >
                 吃
               </button>
@@ -3593,12 +3811,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   setShowChiPicker(false);
                   onActionPass();
                 }}
-                className="game-seal-3d seal-pass"
-                style={{
-                  width: isShortActionScreen ? 42 : 46,
-                  height: isShortActionScreen ? 42 : 46,
-                  fontSize: isShortActionScreen ? 15.5 : 18,
-                }}
+                className="game-seal-3d seal-pass action-seal-enter"
+                style={
+                  {
+                    '--seal-delay': '140ms',
+                    width: isShortActionScreen ? 42 : 46,
+                    height: isShortActionScreen ? 42 : 46,
+                    fontSize: isShortActionScreen ? 15.5 : 18,
+                  } as React.CSSProperties
+                }
               >
                 过
               </button>
@@ -3652,6 +3873,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               fxDirection="up"
               bubble={bubbleForSeat(selfSeat.seatIndex)}
               compact
+              kanCount={state.phase === 'playing' ? protectedKanKindSet.size : 0}
             />
             {currentTingHints.length > 0 && (
               <button
@@ -3760,8 +3982,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       dragState?.dragging &&
                       (dragState.tile.id === tile.id ||
                         (dragState.isKan && dragState.srcColIdx === colIdx));
+                    const tileKind = (tile.isBig ? 10 : 0) + tile.value;
+                    const isHandKanTile = protectedKanKindSet.has(tileKind);
                     const lockedKan =
-                      isMyTurnDiscard && discardableSet !== null && !discardableSet.has(tile.id);
+                      isHandKanTile ||
+                      (isMyTurnDiscard && discardableSet !== null && !discardableSet.has(tile.id));
                     const canTingAfterDiscard =
                       isMyTurnDiscard && !lockedKan && (discardTingMap[tile.id]?.length ?? 0) > 0;
                     const topPx = rowIdx * colStepY;
@@ -3957,15 +4182,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {isRecordingVoice ? `${recordingSec}s` : '按住说话'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleToggleSort}
-            className={sortMode === 'manual' ? 'btn-gold' : 'btn-wood'}
-            style={{ minHeight: 30, padding: '5px 10px', fontSize: 10.5, whiteSpace: 'nowrap' }}
-            title="点击切换智能理牌 / 按牌面整理"
-          >
-            {sortMode === 'manual' ? '手工理牌·重置' : sortMode === 'smart' ? '理牌·智能' : '理牌·牌面'}
-          </button>
+          {state.phase !== 'waiting' && (
+            <button
+              type="button"
+              onClick={handleToggleSort}
+              className={sortMode === 'manual' ? 'btn-gold' : 'btn-wood'}
+              style={{ minHeight: 30, padding: '5px 10px', fontSize: 10.5, whiteSpace: 'nowrap' }}
+              title="点击切换智能理牌 / 按牌面整理"
+            >
+              {sortMode === 'manual' ? '手工理牌·重置' : sortMode === 'smart' ? '理牌·智能' : '理牌·牌面'}
+            </button>
+          )}
         </div>
       </section>
 
@@ -3993,9 +4220,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <div
               style={{
                 fontSize: 10.5,
-                color: isMyTurnDiscard ? '#fef08a' : '#d1fae5',
-                background: isMyTurnDiscard ? 'rgba(130, 52, 10, 0.86)' : 'rgba(12, 16, 14, 0.68)',
-                border: isMyTurnDiscard ? '1px solid #fde047' : '1px solid rgba(255,255,255,0.2)',
+                color: selectedTileRestricted ? '#fee2e2' : isMyTurnDiscard ? '#fef08a' : '#d1fae5',
+                background: selectedTileRestricted
+                  ? 'rgba(153, 27, 27, 0.92)'
+                  : isMyTurnDiscard
+                    ? 'rgba(130, 52, 10, 0.86)'
+                    : 'rgba(12, 16, 14, 0.68)',
+                border: selectedTileRestricted
+                  ? '1px solid #f87171'
+                  : isMyTurnDiscard
+                    ? '1px solid #fde047'
+                    : '1px solid rgba(255,255,255,0.2)',
                 borderRadius: 999,
                 padding: '2.5px 13px',
                 fontWeight: 700,
@@ -4011,7 +4246,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           </div>
         )}
 
-      {/* Floating Drag-to-Discard Golden Zone (2D OR True 3D Hand) */}
+      {/* Floating Drag-to-Discard Golden Magnetic Threshold Line & Target Pill (2D OR True 3D Hand) */}
       {(() => {
         const drag2DActive = Boolean(!isHand3D && dragState?.dragging && canPlayTile(dragState.tile.id));
         const drag3DActive = Boolean(
@@ -4021,6 +4256,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         const inDiscardZone = drag3DActive
           ? Boolean(hand3DDrag?.overDiscardZone)
           : dragState?.target.type === 'discard';
+        const draggedTileObj = drag3DActive
+          ? state.myHand.find((t) => t.id === hand3DDrag?.tileId) || null
+          : dragState?.tile || null;
+        const draggedName = draggedTileObj ? formatTileLabel(draggedTileObj) : '';
         return (
           <div
             style={{
@@ -4031,45 +4270,67 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 ? { bottom: (vp.isUltraShort ? 126 : vp.isShortLandscape ? 138 : 196) + tallColBoost }
                 : { top: Math.max(42, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 42) }),
               display: 'flex',
+              alignItems: 'center',
               justifyContent: 'center',
               pointerEvents: 'none',
               zIndex: 82,
             }}
           >
+            {/* Full-width Feathered Golden Threshold Line */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: '50%',
+                height: 2,
+                transform: 'translateY(-50%)',
+                background: inDiscardZone
+                  ? 'linear-gradient(90deg, transparent 8%, rgba(254, 240, 138, 0.95) 50%, transparent 92%)'
+                  : 'linear-gradient(90deg, transparent 10%, rgba(253, 224, 71, 0.52) 50%, transparent 90%)',
+                boxShadow: inDiscardZone ? '0 0 12px rgba(253, 224, 71, 0.72)' : 'none',
+                transition: themePrefs.reducedMotion ? undefined : 'background 0.14s ease, box-shadow 0.14s ease',
+              }}
+            />
             <div
               style={{
+                position: 'relative',
+                zIndex: 1,
                 padding: '5px 22px',
                 borderRadius: 999,
                 border: inDiscardZone
                   ? '2px dashed #fef08a'
                   : '1.5px dashed rgba(253,224,71,0.58)',
                 background: inDiscardZone
-                  ? 'rgba(180, 83, 9, 0.96)'
-                  : 'rgba(18, 9, 6, 0.88)',
+                  ? 'linear-gradient(180deg, rgba(194, 88, 12, 0.97), rgba(138, 52, 8, 0.97))'
+                  : 'rgba(18, 9, 6, 0.9)',
                 color: '#fffbeb',
                 fontSize: 12,
                 fontWeight: 900,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
+                transform: !themePrefs.reducedMotion && inDiscardZone ? 'scale(1.07)' : 'scale(1)',
+                transition: themePrefs.reducedMotion ? undefined : 'transform 0.14s cubic-bezier(0.22, 1.28, 0.36, 1), box-shadow 0.14s ease',
                 boxShadow: inDiscardZone
-                  ? '0 0 20px rgba(253,224,71,0.72)'
+                  ? '0 0 22px rgba(253,224,71,0.78), 0 0 0 3px rgba(253,224,71,0.24)'
                   : '0 4px 12px rgba(0,0,0,0.52)',
               }}
             >
               {inDiscardZone ? (
                 <>
-                  <TingSparkIcon size={13} /> 松手立即出牌！
+                  <TingSparkIcon size={13} /> {draggedName ? `松手打出【${draggedName}】` : '松手立即出牌！'}
                 </>
               ) : (
-                '↑ 上拖至此区域出牌 · 左右拖手工理牌'
+                '↑ 上拖过线出牌 · 左右拖理牌'
               )}
             </div>
           </div>
         );
       })()}
 
-      {/* One-Handed Quick Manual Arrange Micro-Bar (Dynamic clearance above 3-tile Kan stacks!) */}
+      {/* One-Handed Quick Manual Arrange Micro-Bar + Selected Tile Instant Status Echo */}
       {showManualArrangeBar && (
         <div
           style={{
@@ -4078,13 +4339,39 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             right: 0,
             ...(isHand3D
               ? { bottom: (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost }
-              : { top: Math.max(38, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 34) }),
+              : { top: Math.max(32, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - (selectedStatusFeedback ? 58 : 34)) }),
             display: 'flex',
-            justifyContent: 'center',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 4,
             pointerEvents: 'none',
             zIndex: 48,
           }}
         >
+          {selectedStatusFeedback && (
+            <div
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                color: selectedStatusFeedback.danger ? '#fee2e2' : '#fef08a',
+                background: selectedStatusFeedback.danger
+                  ? 'rgba(153, 27, 27, 0.92)'
+                  : 'rgba(130, 52, 10, 0.88)',
+                border: selectedStatusFeedback.danger
+                  ? '1px solid #f87171'
+                  : '1px solid #fde047',
+                borderRadius: 999,
+                padding: '2px 12px',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.52)',
+                whiteSpace: 'nowrap',
+                maxWidth: 'min(340px, 88vw)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {selectedStatusFeedback.text}
+            </div>
+          )}
           <div
             className="animate-pop wood-panel"
             style={{
@@ -4183,19 +4470,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             position: 'fixed',
             left: 0,
             right: 0,
-            bottom: isHand3D
-              ? (vp.isUltraShort
-                  ? 122
-                  : vp.isShortLandscape
-                    ? 134
-                    : 194) + tallColBoost
-              : vp.isUltraShort
-                ? 120
-                : 148,
+            bottom:
+              state.phase === 'waiting'
+                ? 16
+                : isHand3D
+                  ? (vp.isUltraShort
+                      ? 122
+                      : vp.isShortLandscape
+                        ? 134
+                        : 194) + tallColBoost
+                  : vp.isUltraShort
+                    ? 120
+                    : 148,
             display: 'flex',
             justifyContent: 'center',
             pointerEvents: 'none',
-            zIndex: 85,
+            zIndex: 65,
           }}
         >
           <div
@@ -4444,6 +4734,25 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
                 <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    {(() => {
+                      const derivedWins = targetSeat.isDealer && targetSeat.score > 20 ? 85 : targetSeat.score >= 10 ? 30 : 8;
+                      const seatRank = getCareerRankMeta(derivedWins);
+                      return (
+                        <img
+                          src={seatRank.art}
+                          alt={seatRank.title}
+                          title={`牌友段位：${seatRank.title}`}
+                          draggable={false}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            objectFit: 'contain',
+                            flexShrink: 0,
+                            filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.6))',
+                          }}
+                        />
+                      );
+                    })()}
                     <span
                       style={{
                         fontSize: 15,
@@ -4452,7 +4761,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
-                        maxWidth: 138,
+                        maxWidth: 118,
                       }}
                     >
                       {targetSeat.nickname}
@@ -4644,7 +4953,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         }}
       />
 
-      {/* P0 #3: Opening Ceremony Horizontal Scroll Seal (开局定庄落印, 0.95s, pointer-events: none) */}
+      {/* P0 #3: Opening Ceremony Horizontal Scroll Seal (开局定庄落印 + 红木赤金玉玺, 0.95s, pointer-events: none) */}
       {openingCeremony && (
         <div
           key={openingCeremony.key}
@@ -4657,29 +4966,34 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             transform: 'translateX(-50%)',
             zIndex: 52,
             pointerEvents: 'none',
-            height: 44,
+            height: 46,
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 10,
+            gap: 9,
             padding: '0 16px',
             borderRadius: 10,
             background:
-              'linear-gradient(90deg, rgba(22, 8, 5, 0.92) 0%, rgba(58, 19, 10, 0.96) 50%, rgba(22, 8, 5, 0.92) 100%)',
-            border: '1.5px solid rgba(253, 224, 71, 0.86)',
+              'linear-gradient(90deg, rgba(22, 8, 5, 0.93) 0%, rgba(58, 19, 10, 0.97) 50%, rgba(22, 8, 5, 0.93) 100%)',
+            border: '1.5px solid rgba(253, 224, 71, 0.88)',
             boxShadow:
-              '0 10px 28px rgba(0, 0, 0, 0.72), 0 0 22px rgba(245, 184, 46, 0.28), inset 0 0 0 3px rgba(245, 203, 92, 0.18)',
+              '0 10px 28px rgba(0, 0, 0, 0.72), 0 0 22px rgba(245, 184, 46, 0.3), inset 0 2px 0 rgba(255,248,214,0.22), inset 0 -2px 0 rgba(0,0,0,0.38)',
             whiteSpace: 'nowrap',
           }}
         >
-          {/* Left & Right Gilded Scroll End Brackets */}
-          <span
+          {/* Left Sculpted Ruyi Cloud End + Imperial Carved Jade Dealer Stamp Seal */}
+          <RuyiCloudEndSVG />
+          <img
+            src="./art/ui_dealer_jade_seal.webp"
+            alt=""
             aria-hidden="true"
+            draggable={false}
             style={{
-              width: 5,
-              height: 26,
-              borderRadius: 3,
-              background: 'linear-gradient(180deg, #fffbeb 0%, #eab308 55%, #78350f 100%)',
-              boxShadow: '0 0 6px rgba(253, 224, 71, 0.55)',
+              width: 34,
+              height: 34,
+              objectFit: 'contain',
+              flexShrink: 0,
+              margin: '-2px -2px -2px -2px',
+              filter: 'drop-shadow(0 3px 6px rgba(0, 0, 0, 0.72))',
             }}
           />
           {/* Left Crimson Square Seal */}
@@ -4728,16 +5042,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               连{openingCeremony.dealerStreak}中庄
             </span>
           )}
-          <span
-            aria-hidden="true"
-            style={{
-              width: 5,
-              height: 26,
-              borderRadius: 3,
-              background: 'linear-gradient(180deg, #fffbeb 0%, #eab308 55%, #78350f 100%)',
-              boxShadow: '0 0 6px rgba(253, 224, 71, 0.55)',
-            }}
-          />
+          <RuyiCloudEndSVG flip />
         </div>
       )}
 

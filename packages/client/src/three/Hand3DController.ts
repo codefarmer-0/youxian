@@ -364,7 +364,7 @@ export class Hand3DController {
     this.handContactShadowMat = new THREE.MeshBasicMaterial({
       map: this.textures.contactShadowMaterial.map,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.35,
       depthWrite: false,
     });
     this.ownedGeometries.push(handShadowGeom);
@@ -383,12 +383,13 @@ export class Hand3DController {
     this.badgeGeom = new THREE.PlaneGeometry(0.28, 0.28);
     this.ownedGeometries.push(this.badgeGeom);
 
-    // 3D Vertical Golden Insert Pillar (shown when dragging between columns)
-    const pillarGeom = new THREE.BoxGeometry(0.055, 1.95, 0.055);
+    // Feathered Gilded Jade-Hairpin Column Insert Beam ("纵向羽化鎏金玉簪光柱", replaces hard box, +0 DC!)
+    const pillarGeom = new THREE.PlaneGeometry(0.26, 1.55);
     this.insertPillarMat = new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
+      map: this.textures.insertPillarTex,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -398,14 +399,14 @@ export class Hand3DController {
     this.insertPillarMesh.visible = false;
     this.helperGroup.add(this.insertPillarMesh);
 
-    // Fading Golden Cloud-Arc Discard Ribbon
+    // Fading Golden Cloud-Arc Discard Ribbon (NormalBlending: 0% lime-green cast on emerald felt!)
     const guideGeom = new THREE.PlaneGeometry(9.2, 0.52);
     this.discardGuideMat = new THREE.MeshBasicMaterial({
       map: this.textures.discardRibbonTex,
-      color: 0xfff0a6,
+      color: 0xffc45a,
       transparent: true,
       opacity: 0.0,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     this.ownedGeometries.push(guideGeom);
@@ -700,6 +701,7 @@ export class Hand3DController {
       highlight,
       slot.isKan && !highlight,
       this.tileBack,
+      slot.isTing && !highlight && !slot.isKan,
     );
   }
 
@@ -1234,7 +1236,10 @@ export class Hand3DController {
       this.raycaster.ray.intersectPlane(this.dragPlane, this.tempVec3);
       dragWorldPos = this.tempVec3.clone();
 
-      // Update 3D vertical golden insert light pillar
+      const playable = this.canPlayTile(drag.tile.id);
+      const poisedToDiscard = playable && drag.overDiscardZone;
+
+      // Update feathered gilded jade-hairpin vertical insert beam
       if (!drag.overDiscardZone && drag.insertIdx !== null && this.colCenterXs.length > 0) {
         const idx = drag.insertIdx;
         const halfCol = this.colWorldW * 0.5;
@@ -1248,26 +1253,39 @@ export class Hand3DController {
         }
         this.insertPillarMesh.position.set(px, this.bottomBaseY + 1.0 * this.layoutScale, 0.22);
         this.insertPillarMesh.scale.set(1, this.layoutScale, 1);
-        this.insertPillarMat.opacity = 0.72 + 0.22 * Math.sin(this.elapsedSec * 9);
+        this.insertPillarMat.opacity = this.reducedMotion
+          ? 0.86
+          : 0.78 + 0.18 * Math.sin(this.elapsedSec * 7.5);
         this.insertPillarMesh.visible = true;
       } else {
         this.insertPillarMesh.visible = false;
       }
 
-      // Update horizontal golden discard guide line
-      if (this.canPlayTile(drag.tile.id)) {
+      // Update horizontal golden discard guide ribbon (NormalBlending: pure warm gold -> crimson-gold 0xff9c3a!)
+      if (playable) {
         this.discardGuideMesh.visible = true;
-        this.discardGuideMat.opacity = drag.overDiscardZone
-          ? 0.85
-          : 0.34 + 0.12 * Math.sin(this.elapsedSec * 6);
+        this.discardGuideMat.color.setHex(poisedToDiscard ? 0xff9c3a : 0xffc45a);
+        this.discardGuideMat.opacity = poisedToDiscard
+          ? 0.80
+          : this.reducedMotion
+            ? 0.42
+            : 0.42 + 0.12 * Math.sin(this.elapsedSec * 6);
       } else {
         this.discardGuideMesh.visible = false;
       }
 
-      // Dynamic drop shadow following lifted dragged tile
+      // Height-dispersed dynamic drop shadow following lifted dragged tile
+      const liftRatio = THREE.MathUtils.clamp((dragWorldPos.y - this.bottomBaseY) / 3.2, 0, 1);
       this.dragShadowMesh.visible = true;
-      this.dragShadowMesh.position.set(dragWorldPos.x + 0.08, dragWorldPos.y - 0.14, -0.18);
-      this.dragShadowMesh.scale.setScalar(this.layoutScale * 0.94);
+      if (poisedToDiscard) {
+        this.dragShadowMesh.position.set(dragWorldPos.x + 0.10, dragWorldPos.y - 0.18, -0.22);
+        this.dragShadowMesh.scale.setScalar(this.layoutScale * 1.08);
+        this.dragShadowMat.opacity = 0.34;
+      } else {
+        this.dragShadowMesh.position.set(dragWorldPos.x + 0.08, dragWorldPos.y - 0.14, -0.18);
+        this.dragShadowMesh.scale.setScalar(this.layoutScale * (0.94 + liftRatio * 0.10));
+        this.dragShadowMat.opacity = 0.52 - liftRatio * 0.14;
+      }
     } else {
       this.insertPillarMesh.visible = false;
       this.discardGuideMesh.visible = false;
@@ -1305,7 +1323,11 @@ export class Hand3DController {
 
         this.tempVec3.set(dragWorldPos.x, dragWorldPos.y + kanRowOffset, 0.68 + kanZOffset);
         slot.curPos.lerp(this.tempVec3, Math.min(1, dt * 32));
-        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, Math.PI / 2 - 0.03, Math.min(1, dt * 24));
+        const targetDragRotX =
+          drag.overDiscardZone && this.canPlayTile(drag.tile.id) && !this.reducedMotion
+            ? Math.PI / 2 - 0.15
+            : Math.PI / 2 - 0.03;
+        slot.curRot.x = THREE.MathUtils.lerp(slot.curRot.x, targetDragRotX, Math.min(1, dt * 24));
         slot.curRot.y = THREE.MathUtils.lerp(slot.curRot.y, rotY, Math.min(1, dt * 20));
         slot.curRot.z = THREE.MathUtils.lerp(slot.curRot.z, rotZ, Math.min(1, dt * 20));
         const boost = drag.overDiscardZone ? 1.12 : 1.07;

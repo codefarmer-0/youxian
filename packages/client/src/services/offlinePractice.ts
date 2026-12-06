@@ -1,5 +1,5 @@
 import {
-  applyAction,
+  applyActionWithTrace,
   buildMatchSummary,
   chooseAiAction,
   createMatchState,
@@ -89,10 +89,14 @@ export class OfflinePracticeSession {
   private state: GameState;
   private hosted = false;
   private aiTimer: number | null = null;
+  private stepTimer: number | null = null;
+  private isStepping = false;
+  private pendingFinalState: GameState | null = null;
   private disposed = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
   private roundRecorded = false;
+  private static readonly STEP_FRAME_DELAY_MS = 1100;
 
   private constructor(params: {
     cb: OfflineCallbacks;
@@ -189,11 +193,24 @@ export class OfflinePracticeSession {
     return session;
   }
 
-  dispose(preserveSave = true) {
-    this.disposed = true;
+  private clearTimers() {
     if (this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
       this.aiTimer = null;
+    }
+    if (this.stepTimer !== null) {
+      window.clearTimeout(this.stepTimer);
+      this.stepTimer = null;
+    }
+  }
+
+  dispose(preserveSave = true) {
+    this.disposed = true;
+    this.clearTimers();
+    this.isStepping = false;
+    if (this.pendingFinalState) {
+      this.state = this.pendingFinalState;
+      this.pendingFinalState = null;
     }
     if (preserveSave && !isMatchOver(this.state)) {
       this.persistSnapshot();
@@ -355,17 +372,7 @@ export class OfflinePracticeSession {
     }
   }
 
-  private execute(action: PlayerActionInput) {
-    if (this.disposed) return;
-    const prevSeq = this.state.lastAction?.seq ?? -1;
-    try {
-      this.state = applyAction(this.state, action);
-    } catch {
-      return;
-    }
-    this.triggerFxFromLastAction(prevSeq);
-    this.recordFrame();
-
+  private finalizeExecutedState() {
     if (isRoundOver(this.state) && !this.roundRecorded && this.state.roundResult) {
       this.roundRecorded = true;
       const res = this.state.roundResult;
@@ -401,8 +408,62 @@ export class OfflinePracticeSession {
     this.scheduleLoop();
   }
 
+  private execute(action: PlayerActionInput) {
+    if (this.disposed || this.isStepping) return;
+    if (this.aiTimer !== null) {
+      window.clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+
+    const prevSeq = this.state.lastAction?.seq ?? -1;
+    let trace: ReturnType<typeof applyActionWithTrace>;
+    try {
+      trace = applyActionWithTrace(this.state, action);
+    } catch {
+      return;
+    }
+
+    const frames = trace.frames.length > 0 ? trace.frames : [trace.finalState];
+    if (frames.length <= 1) {
+      this.state = trace.finalState;
+      this.triggerFxFromLastAction(prevSeq);
+      this.recordFrame();
+      this.finalizeExecutedState();
+      return;
+    }
+
+    this.isStepping = true;
+    this.pendingFinalState = trace.finalState;
+    let lastSeq = prevSeq;
+
+    const playFrame = (idx: number) => {
+      if (this.disposed) return;
+      const frame = frames[idx];
+      const isLast = idx >= frames.length - 1;
+      this.state = frame;
+      this.triggerFxFromLastAction(lastSeq);
+      lastSeq = this.state.lastAction?.seq ?? lastSeq;
+      this.recordFrame();
+
+      if (isLast) {
+        this.stepTimer = null;
+        this.isStepping = false;
+        this.pendingFinalState = null;
+        this.finalizeExecutedState();
+      } else {
+        this.emit();
+        this.stepTimer = window.setTimeout(() => {
+          this.stepTimer = null;
+          playFrame(idx + 1);
+        }, OfflinePracticeSession.STEP_FRAME_DELAY_MS);
+      }
+    };
+
+    playFrame(0);
+  }
+
   private scheduleLoop() {
-    if (this.disposed || isRoundOver(this.state) || isMatchOver(this.state)) return;
+    if (this.disposed || this.isStepping || isRoundOver(this.state) || isMatchOver(this.state)) return;
     if (this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
       this.aiTimer = null;
@@ -422,19 +483,20 @@ export class OfflinePracticeSession {
     }
 
     if (nextAiAction) {
+      const delayMs = nextAiAction.type === 'PASS' && humanNeedsAction ? 350 : 2000;
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null;
-        if (!this.disposed && nextAiAction) {
+        if (!this.disposed && !this.isStepping && nextAiAction) {
           this.execute(nextAiAction);
         }
-      }, humanNeedsAction ? 260 : 480);
+      }, delayMs);
     }
   }
 
   toggleHosting() {
     this.hosted = !this.hosted;
     this.emit();
-    if (this.hosted) {
+    if (this.hosted && !this.isStepping) {
       this.scheduleLoop();
     }
   }
@@ -478,6 +540,9 @@ export class OfflinePracticeSession {
   }
 
   nextRound() {
+    this.clearTimers();
+    this.isStepping = false;
+    this.pendingFinalState = null;
     if (this.state.roundHistory.length >= this.state.totalRounds || isMatchOver(this.state)) {
       this.state = { ...this.state, phase: 'MATCH_END' };
       clearOfflineMatchSnapshot();

@@ -21,7 +21,7 @@ import {
   VoiceIcon,
 } from './GuofengIcons';
 
-const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
+export const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
   <svg
     aria-hidden="true"
     width="18"
@@ -51,9 +51,10 @@ export const ModalShell: React.FC<{
   onClose: () => void;
   hideClose?: boolean;
   width?: number;
+  ornament?: 'imperial';
   footer?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, subtitle, onClose, hideClose = false, width = 560, footer, children }) => {
+}> = ({ title, subtitle, onClose, hideClose = false, width = 560, ornament, footer, children }) => {
   const vp = useViewport();
   const isShort = vp.height <= 420;
 
@@ -81,7 +82,7 @@ export const ModalShell: React.FC<{
           position: 'relative',
           width: `min(${width}px, 92vw)`,
           maxHeight: isShort ? 'calc(100dvh - 24px)' : '88dvh',
-          marginTop: isShort ? 8 : 12,
+          marginTop: isShort ? 8 : ornament === 'imperial' ? 20 : 12,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'visible',
@@ -93,6 +94,27 @@ export const ModalShell: React.FC<{
       >
         {/* 4 Equal-Aspect Gilded Key-Fret Corner Clasps */}
         <BronzeCornerClasps color="#f5cb5c" size={18} inset={5} opacity={0.76} />
+
+        {/* Optional Imperial Auspicious Cloud Crest atop Flagship Commercial Modals (auto-hidden on short screens to keep 0 top clip) */}
+        {ornament === 'imperial' && !isShort && (
+          <img
+            src="./art/ui_climax_cloud_crest.webp"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            style={{
+              position: 'absolute',
+              top: -42,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              height: 30,
+              width: 'auto',
+              pointerEvents: 'none',
+              zIndex: 4,
+              filter: 'drop-shadow(0 3px 8px rgba(0, 0, 0, 0.7))',
+            }}
+          />
+        )}
 
         {/* Protruding Sculpted Gilded Top Title Plaque with Twin 6px Bronze Studs & Ruyi Cloud End Trims */}
         <div
@@ -1591,8 +1613,15 @@ export const OfflineSetupModal: React.FC<{
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {/* 1. AI Difficulty Selector */}
         <div>
-          <div style={{ fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
-            AI 智能难度
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#e6b647', fontWeight: 700, marginBottom: 6 }}>
+            <img
+              src="./art/emblem_folding_fan.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              style={{ width: 22, height: 22, objectFit: 'contain', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.55))' }}
+            />
+            <span>AI 智能难度</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             {(['EASY', 'NORMAL', 'HARD'] as const).map((d) => {
@@ -1611,7 +1640,7 @@ export const OfflineSetupModal: React.FC<{
                     borderRadius: 10,
                     textAlign: 'left',
                     border: active ? `1.5px solid ${meta.color}` : '1px solid rgba(230,182,71,0.28)',
-                    background: active ? 'rgba(180, 115, 22, 0.28)' : 'rgba(0,0,0,0.34)',
+                    background: active ? 'rgba(180, 115, 22, 0.28)' : 'rgba(18, 6, 4, 0.58)',
                   }}
                 >
                   <div style={{ fontSize: 13, fontWeight: 900, color: meta.color }}>{meta.label}</div>
@@ -1831,74 +1860,104 @@ export const OnlineRequiredModal: React.FC<{
 );
 
 /* ===== 牌桌牌型速查浮窗 (In-Table Quick Scoring Reference — 闲逸碰胡权威倍数表) ===== */
-export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <ModalShell title="攸县碰胡 · 闲逸权威倍数速查" subtitle="自摸=每人给 · 放炮=出牌者包付 · 不中断牌局" onClose={onClose} width={580}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, fontSize: 11.5, color: '#f5e4c3' }}>
-      <div
+const SCORING_ACTION_ITEMS = [
+  ['起手摸(坎) / 起手提', '2倍 / 10倍', false],
+  ['碰(摸/放) · 偎(扫)', '1/3倍 · 2倍', false],
+  ['跑(摸/放) · 提', '4/12倍 · 8倍', false],
+  ['碰三大 / 偎三大', '5/15倍 · 6倍', false],
+  ['碰四清 / 偎四清', '5/30倍 · 6倍', true],
+] as const;
+
+const SCORING_HU_ITEMS = [
+  ['平胡 / 碰胡 / 偎胡', '4/12 · 5/15 · 6', false],
+  ['跑(破跑)胡 / 提胡', '8/24 · 12倍', false],
+  ['碰三大胡 / 偎三大胡', '9/27 · 10倍', true],
+  ['碰四清胡 / 偎四清胡', '9/42 · 10倍', true],
+  ['天胡 / 地胡', '20倍 / 庄包24', true],
+  ['小七对 / 双龙 / 五福 / 跑双', '40倍大番', true],
+  ['红胡 / 黑胡 / 连中 / 翻醒', '翻倍 + 醒牌加分', false],
+] as const;
+
+export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const vp = useViewport();
+  const isShort = vp.height <= 420;
+  const renderRow = ([name, val, highlight]: readonly [string, string, boolean]) => (
+    <div
+      key={name}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 6,
+        padding: isShort ? '3.5px 7px' : '5px 8px',
+        borderRadius: 8,
+        background: highlight
+          ? 'linear-gradient(95deg, rgba(138, 22, 20, 0.46), rgba(58, 16, 10, 0.62))'
+          : 'rgba(18, 6, 4, 0.58)',
+        border: highlight
+          ? '1px solid rgba(248, 113, 113, 0.58)'
+          : '1px solid rgba(230,182,71,0.28)',
+      }}
+    >
+      <span style={{ fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap', fontSize: isShort ? 10.5 : 11 }}>{name}</span>
+      <span
         style={{
-          background: 'rgba(16, 104, 68, 0.3)',
-          border: '1px solid rgba(110, 231, 183, 0.4)',
-          borderRadius: 9,
-          padding: '6px 10px',
+          background: highlight ? 'rgba(185, 28, 28, 0.65)' : 'rgba(180, 115, 22, 0.28)',
+          border: highlight ? '1px solid #fde047' : '1px solid rgba(245, 203, 92, 0.45)',
+          color: highlight ? '#fffbeb' : '#fde047',
+          fontWeight: 800,
+          fontSize: isShort ? 9.5 : 10,
+          padding: '1px 6px',
+          borderRadius: 999,
+          whiteSpace: 'nowrap',
+          flexShrink: 0,
         }}
       >
-        <strong style={{ color: '#6ee7b7' }}>优先级与亮牌：</strong>
-        胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；四清剩一对触发「五福报警」。
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-        {(
-          [
-            ['起手摸(坎) / 起手提', '2倍 / 10倍', false],
-            ['碰(摸/放) · 偎(扫)', '1/3倍 · 2倍', false],
-            ['跑(摸/放) · 提', '4/12倍 · 8倍', false],
-            ['碰三大 / 偎三大', '5/15倍 · 6倍', false],
-            ['碰四清 / 偎四清', '5/30倍 · 6倍', true],
-            ['平胡 / 碰胡 / 偎胡', '4/12 · 5/15 · 6', false],
-            ['跑(破跑)胡 / 提胡', '8/24 · 12倍', false],
-            ['碰三大胡 / 偎三大胡', '9/27 · 10倍', true],
-            ['碰四清胡 / 偎四清胡', '9/42 · 10倍', true],
-            ['天胡 / 地胡', '20倍 / 庄包24', true],
-            ['小七对 / 双龙 / 五福 / 跑双', '40倍大番', true],
-            ['红胡 / 黑胡 / 连中 / 翻醒', '翻倍 + 醒牌加分', false],
-          ] as const
-        ).map(([name, val, highlight]) => (
-          <div
-            key={name}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 6,
-              padding: '5px 8px',
-              borderRadius: 8,
-              background: highlight
-                ? 'linear-gradient(95deg, rgba(138, 22, 20, 0.42), rgba(58, 16, 10, 0.56))'
-                : 'rgba(0,0,0,0.34)',
-              border: highlight
-                ? '1px solid rgba(248, 113, 113, 0.58)'
-                : '1px solid rgba(230,182,71,0.26)',
-            }}
-          >
-            <span style={{ fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap', fontSize: 11 }}>{name}</span>
-            <span
-              style={{
-                background: highlight ? 'rgba(185, 28, 28, 0.65)' : 'rgba(180, 115, 22, 0.28)',
-                border: highlight ? '1px solid #fde047' : '1px solid rgba(245, 203, 92, 0.45)',
-                color: highlight ? '#fffbeb' : '#fde047',
-                fontWeight: 800,
-                fontSize: 10,
-                padding: '1px 7px',
-                borderRadius: 999,
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              {val}
-            </span>
-          </div>
-        ))}
-      </div>
+        {val}
+      </span>
     </div>
-  </ModalShell>
-);
+  );
+
+  return (
+    <ModalShell title="攸县碰胡 · 闲逸权威倍数速查" subtitle="自摸=每人给 · 放炮=出牌者包付 · 不中断牌局" onClose={onClose} width={590}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 5 : 8, fontSize: 11, color: '#f5e4c3' }}>
+        <div
+          style={{
+            background: 'rgba(16, 104, 68, 0.3)',
+            border: '1px solid rgba(110, 231, 183, 0.4)',
+            borderRadius: 8,
+            padding: isShort ? '4px 8px' : '5px 10px',
+            fontSize: isShort ? 10.5 : 11.5,
+          }}
+        >
+          <strong style={{ color: '#6ee7b7' }}>优先级与亮牌：</strong>
+          胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；四清剩一对触发「五福报警」。
+        </div>
+
+        {/* Group 1: In-Round Immediate Action Multipliers (5 items) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 3 : 5 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: '#f5cb5c', letterSpacing: 1 }}>
+            <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, rgba(245,203,92,0.5), transparent)' }} />
+            <span>局中即时动作分</span>
+            <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(245,203,92,0.5), transparent)' }} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
+            {SCORING_ACTION_ITEMS.map(renderRow)}
+          </div>
+        </div>
+
+        {/* Group 2: Winning Hu Fan Multipliers (7 items) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 3 : 5 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
+            <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, rgba(253,224,71,0.55), transparent)' }} />
+            <span>成胡大番倍率</span>
+            <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(253,224,71,0.55), transparent)' }} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
+            {SCORING_HU_ITEMS.map(renderRow)}
+          </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};

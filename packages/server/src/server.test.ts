@@ -1858,13 +1858,18 @@ test('v2.4.1 optional AI fill: ADD_AI / REMOVE_AI, human priority over AI, owner
   const { baseUrl, wsUrl } = await app.start();
 
   try {
-    // Verify default matchmakingAiFillMs in loadConfig() is 6000ms
-    const prevEnv = process.env.MATCHMAKING_AI_FILL_MS;
+    // Verify default matchmakingAiFillMs (6000ms) and aiActionDelayMs (2000ms) in loadConfig()
+    const prevMmEnv = process.env.MATCHMAKING_AI_FILL_MS;
+    const prevAiEnv = process.env.AI_ACTION_DELAY_MS;
     delete process.env.MATCHMAKING_AI_FILL_MS;
+    delete process.env.AI_ACTION_DELAY_MS;
     try {
-      assert.equal(loadConfig().matchmakingAiFillMs, 6000);
+      const defaults = loadConfig();
+      assert.equal(defaults.matchmakingAiFillMs, 6000);
+      assert.equal(defaults.aiActionDelayMs, 2000);
     } finally {
-      if (prevEnv !== undefined) process.env.MATCHMAKING_AI_FILL_MS = prevEnv;
+      if (prevMmEnv !== undefined) process.env.MATCHMAKING_AI_FILL_MS = prevMmEnv;
+      if (prevAiEnv !== undefined) process.env.AI_ACTION_DELAY_MS = prevAiEnv;
     }
 
     const g1 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(

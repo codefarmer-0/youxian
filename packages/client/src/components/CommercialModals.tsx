@@ -152,6 +152,7 @@ export const ShopModal: React.FC<{
       subtitle={`当前余额：${formatAssetAmount(coins)} 金币 · ${formatAssetAmount(roomCards)} 元宝（测试尊享版）`}
       onClose={onClose}
       width={640}
+      ornament="imperial"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: isUltraShort ? 6 : 10 }}>
         {/* Test Edition Max-Assets Banner (single-line compact on <=400px height so Row 1 CTAs never clip!) */}
@@ -171,9 +172,20 @@ export const ShopModal: React.FC<{
               boxShadow: '0 6px 18px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,248,210,0.34)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-              <GoldCoinSVG size={isUltraShort ? 18 : 22} />
-              <YuanbaoSVG size={isUltraShort ? 19 : 23} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <img
+                src="./art/ui_shop_treasury_bowl.webp"
+                alt="御赐聚宝金盆"
+                draggable={false}
+                style={{
+                  width: isUltraShort ? 32 : 42,
+                  height: isUltraShort ? 32 : 42,
+                  margin: '-4px 0',
+                  objectFit: 'contain',
+                  flexShrink: 0,
+                  filter: 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.58))',
+                }}
+              />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: isUltraShort ? 12 : 13, fontWeight: 900, color: '#fffbeb', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   测试尊享特权 · 资产免费拉满
@@ -392,7 +404,7 @@ export const SignInModal: React.FC<{
   };
 
   return (
-    <ModalShell title="每日签到有礼" subtitle={`已连续签到 ${streak} 天 · 满 7 天赠送元宝豪礼`} onClose={onClose} width={560}>
+    <ModalShell title="每日签到有礼" subtitle={`已连续签到 ${streak} 天 · 满 7 天赠送元宝豪礼`} onClose={onClose} width={560} ornament="imperial">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 7 }}>
           {days.map((d) =>
@@ -1133,6 +1145,7 @@ export const LeaderboardModal: React.FC<{
       subtitle="本周实力荣耀榜 · 每日 00:00 更新"
       onClose={onClose}
       width={540}
+      ornament="imperial"
       footer={
         <div
           style={{

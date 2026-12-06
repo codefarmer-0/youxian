@@ -11,7 +11,7 @@ import {
   INTERACTIVE_PROPS,
   MASKED_TILE_ID,
   QUICK_CHAT_MESSAGES,
-  applyAction,
+  applyActionWithTrace,
   buildMatchSummary,
   chooseAiAction,
   createMatchState,
@@ -73,6 +73,8 @@ interface InternalRoom {
   aiTimer: ReturnType<typeof setTimeout> | null;
   dissolveTimer: ReturnType<typeof setTimeout> | null;
   roundEndTimer: ReturnType<typeof setTimeout> | null;
+  stepTimer: ReturnType<typeof setTimeout> | null;
+  isStepping: boolean;
   lastSummary: MatchSummary | null;
 }
 
@@ -469,6 +471,8 @@ export class RoomManager implements RoomApiHooks {
       aiTimer: null,
       dissolveTimer: null,
       roundEndTimer: null,
+      stepTimer: null,
+      isStepping: false,
       lastSummary: null,
     };
 
@@ -807,6 +811,9 @@ export class RoomManager implements RoomApiHooks {
     if (room.status !== 'PLAYING' || !room.gameState) {
       throw new HttpError(409, 'GAME_NOT_PLAYING', 'No active game in this room');
     }
+    if (room.isStepping) {
+      throw new HttpError(409, 'ACTION_STEPPING', '牌局正在翻牌结算中，请稍候');
+    }
     const seat = this.findUserSeat(room, userId);
     if (seat === null) {
       throw new HttpError(403, 'NOT_IN_ROOM', 'You are not seated in this room');
@@ -864,7 +871,7 @@ export class RoomManager implements RoomApiHooks {
       isOnline: room.players[seat]!.isOnline,
       isAutoPlay: enabled,
     });
-    if (enabled && room.status === 'PLAYING' && room.gameState) {
+    if (enabled && room.status === 'PLAYING' && room.gameState && !room.isStepping) {
       this.schedulePendingAiActions(room);
     }
   }
@@ -1213,6 +1220,8 @@ export class RoomManager implements RoomApiHooks {
       aiTimer: null,
       dissolveTimer: null,
       roundEndTimer: null,
+      stepTimer: null,
+      isStepping: false,
       lastSummary: null,
     };
 
@@ -1399,40 +1408,91 @@ export class RoomManager implements RoomApiHooks {
   }
 
   private applyAuthoritativeAction(room: InternalRoom, action: PlayerActionInput): void {
-    if (!room.gameState) return;
+    if (!room.gameState || room.isStepping) return;
     const prevState = room.gameState;
-    let nextState: GameState;
+    let finalState: GameState;
+    let frames: GameState[];
     try {
-      nextState = applyAction(prevState, action);
+      const traced = applyActionWithTrace(prevState, action);
+      finalState = traced.finalState;
+      frames = traced.frames;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Illegal action';
       throw new HttpError(400, 'ILLEGAL_ACTION', message);
     }
 
     room.currentRoundSteps.push({
-      seq: nextState.seq,
+      seq: finalState.seq,
       timestamp: Date.now(),
       seat: action.seat,
       action,
     });
-    room.gameState = nextState;
 
-    // Update room scores mirror
-    for (const s of ALL_SEATS) {
-      if (room.players[s]) {
-        room.players[s]!.score = nextState.players[s].totalScore;
-      }
+    // Unit tests run with aiActionDelayMs < 100 (e.g. 5ms) -> instant 0ms commit;
+    // Live online play broadcasts each intermediate draw/meld frame at 1100ms cadence
+    const stepDelayMs = this.config.aiActionDelayMs < 100 ? 0 : 1100;
+    if (frames.length <= 1 || stepDelayMs <= 0) {
+      this.commitFinalGameState(room, prevState, finalState);
+      return;
     }
 
+    this.clearTurnTimers(room);
+    room.isStepping = true;
+    room.turnDeadlineAt = null;
+
+    let idx = 0;
+    let prevBroadcastState: GameState = prevState;
+
+    const playNextFrame = () => {
+      room.stepTimer = null;
+      if (room.status !== 'PLAYING') {
+        room.isStepping = false;
+        return;
+      }
+      const frame = frames[idx];
+      const isLast = idx >= frames.length - 1;
+      if (isLast) {
+        room.isStepping = false;
+        this.commitFinalGameState(room, prevBroadcastState, finalState);
+        return;
+      }
+
+      room.gameState = frame;
+      for (const s of ALL_SEATS) {
+        if (room.players[s]) {
+          room.players[s]!.score = frame.players[s].totalScore;
+        }
+      }
+      this.emitTransitionEffects(room, prevBroadcastState, frame);
+      this.broadcastSanitizedGameState(room);
+
+      prevBroadcastState = frame;
+      idx += 1;
+      room.stepTimer = setTimeout(playNextFrame, stepDelayMs);
+    };
+
+    playNextFrame();
+  }
+
+  private commitFinalGameState(
+    room: InternalRoom,
+    prevState: GameState | null,
+    finalState: GameState
+  ): void {
+    room.gameState = finalState;
+    for (const s of ALL_SEATS) {
+      if (room.players[s]) {
+        room.players[s]!.score = finalState.players[s].totalScore;
+      }
+    }
     this.afterStateTransition(room, prevState);
   }
 
-  private afterStateTransition(room: InternalRoom, prevState: GameState | null): void {
-    const state = room.gameState;
-    if (!state) return;
-
-    this.clearTurnTimers(room);
-
+  private emitTransitionEffects(
+    room: InternalRoom,
+    prevState: GameState | null,
+    state: GameState
+  ): void {
     // Emit action effect if lastAction changed
     if (state.lastAction && state.lastAction.seq !== prevState?.lastAction?.seq) {
       const la = state.lastAction;
@@ -1471,6 +1531,14 @@ export class RoomManager implements RoomApiHooks {
         });
       }
     }
+  }
+
+  private afterStateTransition(room: InternalRoom, prevState: GameState | null): void {
+    const state = room.gameState;
+    if (!state) return;
+
+    this.clearTurnTimers(room);
+    this.emitTransitionEffects(room, prevState, state);
 
     // Check if round ended (including opening special hand instant win!)
     if (isRoundOver(state)) {
@@ -1562,7 +1630,7 @@ export class RoomManager implements RoomApiHooks {
 
   private schedulePendingAiActions(room: InternalRoom): void {
     const state = room.gameState;
-    if (!state || isRoundOver(state)) return;
+    if (!state || room.isStepping || isRoundOver(state)) return;
 
     const waiting = getWaitingSeats(state);
     const aiReadySeat = waiting.find((s) => {
@@ -1572,6 +1640,19 @@ export class RoomManager implements RoomApiHooks {
 
     if (aiReadySeat === undefined) return;
     if (room.aiTimer) return;
+
+    // Preview AI decision: silent PASS while other seats are still pending uses short delay
+    // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
+    // SAO/PAO/TI/HU or solo PASS advancing deck draw) strictly use full aiActionDelayMs (default 2000ms).
+    const previewDecision = chooseAiAction(state, aiReadySeat);
+    if (!previewDecision) return;
+    const isSilentPass =
+      state.phase === 'WAIT_CLAIM' &&
+      previewDecision.type === 'PASS' &&
+      waiting.length > 1;
+    const delayMs = isSilentPass
+      ? Math.min(350, this.config.aiActionDelayMs)
+      : this.config.aiActionDelayMs;
 
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
@@ -1584,13 +1665,13 @@ export class RoomManager implements RoomApiHooks {
           // If state already advanced by a human player, ignore cleanly
         }
       }
-    }, this.config.aiActionDelayMs);
+    }, delayMs);
   }
 
   private handleTurnTimeout(room: InternalRoom): void {
     room.turnTimer = null;
     const state = room.gameState;
-    if (!state || room.status !== 'PLAYING' || isRoundOver(state)) return;
+    if (!state || room.status !== 'PLAYING' || room.isStepping || isRoundOver(state)) return;
 
     const waiting = getWaitingSeats(state);
     for (const s of waiting) {
@@ -1745,6 +1826,11 @@ export class RoomManager implements RoomApiHooks {
       clearTimeout(room.roundEndTimer);
       room.roundEndTimer = null;
     }
+    if (room.stepTimer) {
+      clearTimeout(room.stepTimer);
+      room.stepTimer = null;
+    }
+    room.isStepping = false;
   }
 
   private clearRoomTimers(room: InternalRoom): void {

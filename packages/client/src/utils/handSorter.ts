@@ -453,7 +453,80 @@ export function sortZipaiByFace<T extends SortableTile>(tiles: T[], maxColumns =
     .map((k) => normalizeColumnOrder(byKind.get(k)!));
 
   const compacted = compactColumnsProtectively(cols, maxColumns, true);
-  return compacted.sort((a, b) => kindKey(a[0]) - kindKey(b[0]));
+  return consolidateHandKans(
+    compacted.sort((a, b) => kindKey(a[0]) - kindKey(b[0])),
+    maxColumns,
+  );
+}
+
+/**
+ * Guarantee every tile kind with count >= 3 (Hand Kan / Quad) is immediately consolidated
+ * into its own pure same-kind column on the left so 3-of-a-kind Kans are always unmistakably
+ * recognized even after manual column edits or incremental draws.
+ */
+function consolidateHandKans<T extends SortableTile>(inputCols: T[][], maxColumns = 10): T[][] {
+  const counts = new Map<number, number>();
+  for (const col of inputCols) {
+    for (const t of col) {
+      const k = kindKey(t);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+  }
+
+  const unconsolidatedKinds: number[] = [];
+  for (const [k, cnt] of counts.entries()) {
+    if (cnt < 3) continue;
+    const alreadyPure = inputCols.some(
+      (c) => c.length === cnt && isPureSameKind(c) && kindKey(c[0]) === k,
+    );
+    if (!alreadyPure) {
+      unconsolidatedKinds.push(k);
+    }
+  }
+  if (unconsolidatedKinds.length === 0) return inputCols;
+
+  unconsolidatedKinds.sort((a, b) => a - b);
+  const extractSet = new Set(unconsolidatedKinds);
+  const extracted = new Map<number, T[]>();
+  const remainingCols: T[][] = [];
+
+  for (const col of inputCols) {
+    const rest: T[] = [];
+    for (const t of col) {
+      const k = kindKey(t);
+      if (extractSet.has(k)) {
+        const bucket = extracted.get(k) || [];
+        bucket.push(t);
+        extracted.set(k, bucket);
+      } else {
+        rest.push(t);
+      }
+    }
+    if (rest.length > 0) remainingCols.push(rest);
+  }
+
+  const newKanCols: T[][] = unconsolidatedKinds
+    .map((k) => normalizeColumnOrder(extracted.get(k) || []))
+    .filter((c) => c.length > 0);
+
+  // Place newly consolidated Kan columns at the leftmost Kan zone
+  let insertAt = 0;
+  while (
+    insertAt < remainingCols.length &&
+    remainingCols[insertAt].length >= 3 &&
+    isPureSameKind(remainingCols[insertAt])
+  ) {
+    insertAt++;
+  }
+  const merged = [
+    ...remainingCols.slice(0, insertAt),
+    ...newKanCols,
+    ...remainingCols.slice(insertAt),
+  ];
+
+  return merged.length > maxColumns
+    ? compactColumnsProtectively(merged, maxColumns, true)
+    : merged;
 }
 
 /**
@@ -583,7 +656,7 @@ export function syncManualColumns<T extends SortableTile>(
     }
   }
 
-  return kept;
+  return consolidateHandKans(kept, maxColumns);
 }
 
 export interface ManualArrangeResult<T extends SortableTile> {

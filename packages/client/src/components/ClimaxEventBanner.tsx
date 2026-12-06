@@ -1,4 +1,5 @@
 import React from 'react';
+import { RuyiCloudEndSVG } from './Modals';
 
 export type ClimaxBannerTier = 'crimson' | 'gold' | 'jade';
 
@@ -85,7 +86,7 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
           background: st.bg,
           borderTop: `1.5px solid ${st.border}`,
           borderBottom: `1.5px solid ${st.border}`,
-          boxShadow: st.glow,
+          boxShadow: `${st.glow}, inset 0 2px 0 rgba(255,248,214,0.22), inset 0 -2px 0 rgba(0,0,0,0.35)`,
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -93,19 +94,27 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
           backdropFilter: 'blur(4px)',
         }}
       >
+        {(event.tier === 'crimson' || event.tier === 'gold') && (
+          <img
+            src="./art/ui_climax_cloud_crest.webp"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            style={{
+              position: 'absolute',
+              top: -22,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              height: 34,
+              width: 'auto',
+              pointerEvents: 'none',
+              filter: 'drop-shadow(0 3px 8px rgba(0,0,0,0.68))',
+            }}
+          />
+        )}
         <span className="climax-banner-sheen" aria-hidden="true" />
-        {/* Left & Right Miniature Gilded Scroll Ornament Diamonds */}
-        <span
-          aria-hidden="true"
-          style={{
-            width: 7,
-            height: 7,
-            transform: 'rotate(45deg)',
-            background: st.endCap,
-            boxShadow: `0 0 8px ${st.endCap}`,
-            flexShrink: 0,
-          }}
-        />
+        {/* Left & Right Sculpted Gilded Ruyi Cloud Scroll End Caps */}
+        <RuyiCloudEndSVG />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.2 }}>
           <div
             style={{
@@ -153,17 +162,7 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
             {event.scoreBadge}
           </span>
         )}
-        <span
-          aria-hidden="true"
-          style={{
-            width: 7,
-            height: 7,
-            transform: 'rotate(45deg)',
-            background: st.endCap,
-            boxShadow: `0 0 8px ${st.endCap}`,
-            flexShrink: 0,
-          }}
-        />
+        <RuyiCloudEndSVG flip />
       </div>
     </div>
   );

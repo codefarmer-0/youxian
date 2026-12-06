@@ -67,6 +67,7 @@ import {
 import { FinalResultModal, RoundResultModal } from './components/SettlementModals';
 import { WinCelebration3D } from './components/WinCelebration3D';
 import { useThemePrefs } from './utils/themePrefs';
+import { useViewport } from './utils/fullscreen';
 import { ReplayViewerModal } from './components/ReplayViewerModal';
 import { api, clearTokens, getSavedToken, saveTokens } from './services/api';
 import { gameWs } from './services/wsClient';
@@ -147,6 +148,7 @@ function writeLastMode(mode: AppMode | null) {
 }
 
 export const App: React.FC = () => {
+  const appVp = useViewport();
   // ---- Top-level Dual Mode State (null = Launch/Login Screen) ----
   const [appMode, setAppMode] = useState<AppMode | null>(null);
   const [loginInitialMode, setLoginInitialMode] = useState<'online' | 'offline'>('online');
@@ -1649,128 +1651,190 @@ export const App: React.FC = () => {
         <UpdateModal info={updateInfo} onClose={() => setShowUpdateModal(false)} />
       )}
 
-      {/* Online Quick Match Live Dialog (with Instant AI-Fill Option!) */}
-      {matchingState && appMode === 'online' && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
-            soundEngine.playClick();
-            gameWs.send({ type: 'CANCEL_MATCH' });
-            setMatchingState(null);
-          }}
-        >
+      {/* Online Quick Match Live Dialog (with Sculpted Auspicious Compass & Instant AI-Fill!) */}
+      {matchingState && appMode === 'online' && (() => {
+        const isUltraShortMatch = appVp.height <= 400;
+        const compassSize = isUltraShortMatch ? 46 : 58;
+        const waitedLong = matchElapsedSec >= 5;
+        return (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`正在匹配 ${GOLD_TIER_CONFIGS[matchingState.tier].name}`}
-            className="wood-panel animate-pop"
-            style={{
-              position: 'relative',
-              width: 'min(392px, 92vw)',
-              padding: '18px 18px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 11,
-              textAlign: 'center',
-              border: '2px solid rgba(245, 203, 92, 0.8)',
-              boxShadow: '0 20px 48px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 248, 214, 0.42)',
+            className="modal-backdrop"
+            onClick={() => {
+              soundEngine.playClick();
+              gameWs.send({ type: 'CANCEL_MATCH' });
+              setMatchingState(null);
             }}
-            onClick={(e) => e.stopPropagation()}
           >
-            <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
-
             <div
-              className="gold-text"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`正在匹配 ${GOLD_TIER_CONFIGS[matchingState.tier].name}`}
+              className="wood-panel animate-pop"
               style={{
-                fontFamily: 'var(--font-serif)',
-                fontSize: 18,
-                fontWeight: 900,
-                letterSpacing: 1.8,
+                position: 'relative',
+                width: 'min(392px, 92vw)',
+                padding: isUltraShortMatch ? '11px 16px 12px' : '15px 18px 15px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: isUltraShortMatch ? 7 : 10,
+                textAlign: 'center',
+                border: '2px solid rgba(245, 203, 92, 0.8)',
+                boxShadow: '0 20px 48px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 248, 214, 0.42)',
               }}
+              onClick={(e) => e.stopPropagation()}
             >
-              正在匹配 · {GOLD_TIER_CONFIGS[matchingState.tier].name}
-            </div>
+              <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
 
-            {/* 4-Seat Live Queue Visual Indicator */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {[0, 1, 2, 3].map((slot) => {
-                const filled = slot < matchingState.queueCount;
-                return (
-                  <div
-                    key={slot}
-                    className={!filled ? 'pulse-beacon-dot' : undefined}
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: '50%',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: filled ? '#2b1004' : '#fde68a',
-                      background: filled
-                        ? 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 58%, #b45309 100%)'
-                        : 'rgba(18, 6, 4, 0.66)',
-                      border: filled
-                        ? '1.5px solid #fef08a'
-                        : '1.5px dashed rgba(245, 203, 92, 0.58)',
-                      boxShadow: filled
-                        ? '0 0 12px rgba(253, 224, 71, 0.45)'
-                        : 'inset 0 2px 5px rgba(0,0,0,0.65)',
-                    }}
-                  >
-                    {filled ? '真人' : '待位'}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {/* Sculpted Imperial Jade-Gold Matchmaking Compass Artifact */}
               <div
                 style={{
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: '#fef08a',
-                  fontVariantNumeric: 'tabular-nums',
+                  position: 'relative',
+                  width: compassSize + 10,
+                  height: compassSize + 10,
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'radial-gradient(circle, rgba(245, 203, 92, 0.24) 0%, rgba(18, 6, 4, 0.5) 68%, transparent 100%)',
+                  flexShrink: 0,
                 }}
               >
-                当前 {matchingState.queueCount}/4 位牌友匹配中 · 已等待 {matchElapsedSec}s
+                <img
+                  src="./art/ui_matchmaking_compass.webp"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="compass-spin-slow"
+                  style={{
+                    width: compassSize,
+                    height: compassSize,
+                    objectFit: 'contain',
+                    display: 'block',
+                    filter: 'drop-shadow(0 4px 12px rgba(245, 203, 92, 0.42))',
+                  }}
+                />
               </div>
-              <div style={{ fontSize: 11.5, color: '#d7c094' }}>
-                若不想等待，可随时选 AI 凑齐开局
-              </div>
-            </div>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 2 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
+              <div
+                className="gold-text"
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: isUltraShortMatch ? 16.5 : 18,
+                  fontWeight: 900,
+                  letterSpacing: 1.8,
                 }}
-                className="btn-gold animate-pulse-gold"
-                style={{ padding: '8px 20px', fontSize: 13, minHeight: 36 }}
               >
-                AI凑人立即开局
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  gameWs.send({ type: 'CANCEL_MATCH' });
-                  setMatchingState(null);
-                }}
-                className="btn-wood"
-                style={{ padding: '8px 18px', fontSize: 13, minHeight: 36 }}
-              >
-                取消匹配
-              </button>
+                正在匹配 · {GOLD_TIER_CONFIGS[matchingState.tier].name}
+              </div>
+
+              {/* 4-Seat Live Queue Visual Indicator */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {[0, 1, 2, 3].map((slot) => {
+                  const filled = slot < matchingState.queueCount;
+                  return (
+                    <div
+                      key={`${slot}-${filled ? 'in' : 'wait'}`}
+                      className={filled ? 'animate-pop' : 'pulse-beacon-dot'}
+                      style={{
+                        position: 'relative',
+                        width: isUltraShortMatch ? 32 : 34,
+                        height: isUltraShortMatch ? 32 : 34,
+                        borderRadius: '50%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 10.5,
+                        fontWeight: 900,
+                        color: filled ? '#2b1004' : '#fde68a',
+                        background: filled
+                          ? 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 58%, #b45309 100%)'
+                          : 'rgba(18, 6, 4, 0.66)',
+                        border: filled
+                          ? '1.5px solid #fef08a'
+                          : '1.5px dashed rgba(245, 203, 92, 0.58)',
+                        boxShadow: filled
+                          ? '0 0 12px rgba(253, 224, 71, 0.45)'
+                          : 'inset 0 2px 5px rgba(0,0,0,0.65)',
+                      }}
+                    >
+                      {filled ? '真人' : '待位'}
+                      {filled && (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            top: -3,
+                            right: -3,
+                            width: 13,
+                            height: 13,
+                            borderRadius: '50%',
+                            background: 'linear-gradient(180deg, #34d399, #059669)',
+                            border: '1px solid #d1fae5',
+                            color: '#ffffff',
+                            fontSize: 8.5,
+                            fontWeight: 900,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.55)',
+                          }}
+                        >
+                          ✓
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <div
+                  style={{
+                    fontSize: isUltraShortMatch ? 12.5 : 13,
+                    fontWeight: 800,
+                    color: '#fef08a',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  当前 {matchingState.queueCount}/4 位牌友匹配中 · 已等待 {matchElapsedSec}s
+                </div>
+                <div style={{ fontSize: 11, color: waitedLong ? '#fde68a' : '#d7c094', fontWeight: waitedLong ? 700 : 500 }}>
+                  {waitedLong
+                    ? `已等待 ${matchElapsedSec}s · 可点击下方按钮秒配 AI 开局`
+                    : '若不想等待，可随时选 AI 凑齐开局'}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 1 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
+                  }}
+                  className={`btn-gold animate-pulse-gold${waitedLong ? ' claimable-sheen-card' : ''}`}
+                  style={{ padding: isUltraShortMatch ? '6px 18px' : '8px 20px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
+                >
+                  AI凑人立即开局
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    gameWs.send({ type: 'CANCEL_MATCH' });
+                    setMatchingState(null);
+                  }}
+                  className="btn-wood"
+                  style={{ padding: isUltraShortMatch ? '6px 16px' : '8px 18px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
+                >
+                  取消匹配
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

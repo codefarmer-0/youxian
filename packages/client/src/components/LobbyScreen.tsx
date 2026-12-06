@@ -59,7 +59,7 @@ interface LobbyScreenProps {
   canClaimRelief?: boolean;
 }
 
-const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string }[] = (
+const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string; minGold: number }[] = (
   ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const
 ).map((key) => {
   const cfg = GOLD_TIER_CONFIGS[key];
@@ -69,6 +69,7 @@ const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string }[] =
     label: cfg.name,
     base: `底分 ${cfg.baseScore}`,
     req: minText,
+    minGold: cfg.minGold,
   };
 });
 
@@ -77,7 +78,7 @@ const EMBLEM_ART_MAP: Record<'ingot' | 'lantern' | 'key' | 'teahouse' | 'fan', s
   lantern: './art/emblem_friend_lantern.webp',
   key: './art/emblem_jade_key.webp',
   teahouse: './art/emblem_teahouse_pavilion.webp',
-  fan: './art/emblem_friend_lantern.webp',
+  fan: './art/emblem_folding_fan.webp',
 };
 
 /** Sculpted 3D Carved Wooden / Lacquer Game Plaque Button for Right Stack */
@@ -131,7 +132,7 @@ const GamePlaqueEntry: React.FC<{
         soundEngine.playClick();
         onClick();
       }}
-      className="game-plaque-btn lobby-3d-glass"
+      className="game-plaque-btn lobby-3d-glass lobby-sub-card"
       style={{
         width: '100%',
         transform: offsetPx ? `translateX(${offsetPx}px)` : undefined,
@@ -219,6 +220,24 @@ const GamePlaqueEntry: React.FC<{
           {subtitle}
         </div>
       </div>
+      {!narrow && (
+        <span
+          className="lobby-sub-arrow"
+          aria-hidden="true"
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            fontSize: compact ? 14 : 16,
+            fontWeight: 900,
+            color: 'rgba(254, 240, 138, 0.72)',
+            flexShrink: 0,
+            lineHeight: 1,
+            marginLeft: -2,
+          }}
+        >
+          ›
+        </span>
+      )}
     </button>
   );
 };
@@ -755,6 +774,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <button
                     key={d}
                     type="button"
+                    className="lobby-tier-btn"
                     onClick={() => {
                       soundEngine.playClick();
                       setOfflineDiff(d);
@@ -794,64 +814,92 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.14)',
             }}
           >
-            {GOLD_TIERS.map((t, idx) => (
+            {GOLD_TIERS.map((t, idx) => {
+              const lowGold = user.coins < t.minGold;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="lobby-tier-btn"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setTierIdx(idx);
+                  }}
+                  style={{
+                    padding: compact ? '3px 2px' : '4px 3px',
+                    borderRadius: 7,
+                    textAlign: 'center',
+                    border: tierIdx === idx ? '1px solid #fde047' : '1px solid transparent',
+                    background:
+                      tierIdx === idx
+                        ? 'linear-gradient(180deg, rgba(248, 212, 104, 0.36), rgba(164, 102, 14, 0.48))'
+                        : 'transparent',
+                    boxShadow:
+                      tierIdx === idx
+                        ? '0 2px 0 rgba(48, 22, 4, 0.85), inset 0 1px 0 rgba(255, 248, 210, 0.48)'
+                        : 'none',
+                  }}
+                >
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: tierIdx === idx ? '#fffbe6' : '#e5d4b0' }}>
+                    {t.label}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 9.5,
+                      color: lowGold ? '#fbbf24' : tierIdx === idx ? '#fde047' : '#c9aa66',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {lowGold ? `需${t.req}` : t.base}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const activeTier = GOLD_TIERS[tierIdx];
+            const insufficientGold = !isOffline && user.coins < activeTier.minGold;
+            const ctaText = insufficientGold
+              ? `补满金币 · ${activeTier.label}`
+              : isOffline
+                ? `立即开打 · ${AI_DIFFICULTY_META[offlineDiff].label}`
+                : `立即开局 · ${activeTier.label}`;
+            return (
               <button
-                key={t.id}
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setTierIdx(idx);
+                  if (insufficientGold) {
+                    onOpenShop();
+                    return;
+                  }
+                  launchWithDive(() => {
+                    if (isOffline) {
+                      onStartOfflineQuickGold(activeTier.id, offlineDiff);
+                    } else {
+                      onQuickMatch(activeTier.id);
+                    }
+                  });
                 }}
+                className="btn-gold animate-pulse-gold"
                 style={{
-                  padding: compact ? '3px 2px' : '4px 3px',
-                  borderRadius: 7,
-                  textAlign: 'center',
-                  border: tierIdx === idx ? '1px solid #fde047' : '1px solid transparent',
-                  background:
-                    tierIdx === idx
-                      ? 'linear-gradient(180deg, rgba(248, 212, 104, 0.36), rgba(164, 102, 14, 0.48))'
-                      : 'transparent',
-                  boxShadow:
-                    tierIdx === idx
-                      ? '0 2px 0 rgba(48, 22, 4, 0.85), inset 0 1px 0 rgba(255, 248, 210, 0.48)'
-                      : 'none',
+                  position: 'relative',
+                  zIndex: 1,
+                  width: '100%',
+                  height: compact ? 36 : 42,
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: compact ? 13.5 : 15.5,
+                  fontWeight: 900,
+                  letterSpacing: compact ? 1 : 1.6,
+                  whiteSpace: 'nowrap',
+                  boxShadow: '0 4px 0 #784708, 0 8px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.8)',
                 }}
               >
-                <div style={{ fontSize: 10.5, fontWeight: 800, color: tierIdx === idx ? '#fffbe6' : '#e5d4b0' }}>
-                  {t.label}
-                </div>
-                <div style={{ fontSize: 9.5, color: tierIdx === idx ? '#fde047' : '#c9aa66' }}>{t.base}</div>
+                {ctaText}
               </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              launchWithDive(() => {
-                if (isOffline) {
-                  onStartOfflineQuickGold(GOLD_TIERS[tierIdx].id, offlineDiff);
-                } else {
-                  onQuickMatch(GOLD_TIERS[tierIdx].id);
-                }
-              });
-            }}
-            className="btn-gold animate-pulse-gold"
-            style={{
-              position: 'relative',
-              zIndex: 1,
-              width: '100%',
-              height: compact ? 36 : 42,
-              fontFamily: 'var(--font-serif)',
-              fontSize: compact ? 15 : 17,
-              fontWeight: 900,
-              letterSpacing: 2.5,
-              boxShadow: '0 4px 0 #784708, 0 8px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.8)',
-            }}
-          >
-            {isOffline ? '立即开始单机局' : '立即开局'}
-          </button>
+            );
+          })()}
         </div>
 
         {/* CENTER: Deliberately Open Scenic Moon-Gate View (optional floating resume scroll at bottom!) */}

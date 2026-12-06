@@ -82,7 +82,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     antiAddictionStrict: envBool('ANTI_ADDICTION_STRICT', false),
     turnTimeoutMs: envInt('TURN_TIMEOUT_MS', 20000),
     roundEndAutoNextMs: envInt('ROUND_END_AUTO_NEXT_MS', 15000),
-    aiActionDelayMs: envInt('AI_ACTION_DELAY_MS', 350),
+    aiActionDelayMs: envInt('AI_ACTION_DELAY_MS', 2000),
     matchmakingAiFillMs: envInt('MATCHMAKING_AI_FILL_MS', 6000),
     dissolveTimeoutMs: envInt('DISSOLVE_TIMEOUT_MS', 30000),
     wsHeartbeatIntervalMs: envInt('WS_HEARTBEAT_INTERVAL_MS', 15000),
