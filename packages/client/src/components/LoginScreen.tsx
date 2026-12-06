@@ -242,16 +242,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               }}
             >
               <div style={{ transform: 'rotate(-16deg) translateY(8px)', marginRight: -9 }}>
-                <TileSVG value={2} isBig={true} width={vp.isUltraShort ? 22 : 27} />
+                <TileSVG value={2} isBig={true} width={vp.isUltraShort ? 29 : 35} />
               </div>
               <div style={{ transform: 'rotate(-6deg) translateY(2px)', marginRight: -7, zIndex: 2 }}>
-                <TileSVG value={7} isBig={true} width={vp.isUltraShort ? 27 : 33} highlighted />
+                <TileSVG value={7} isBig={true} width={vp.isUltraShort ? 34 : 41} highlighted />
               </div>
               <div style={{ transform: 'rotate(6deg) translateY(2px)', marginRight: -7, zIndex: 3 }}>
-                <TileSVG value={10} isBig={true} width={vp.isUltraShort ? 27 : 33} highlighted />
+                <TileSVG value={10} isBig={true} width={vp.isUltraShort ? 34 : 41} highlighted />
               </div>
               <div style={{ transform: 'rotate(16deg) translateY(8px)', zIndex: 1 }}>
-                <TileSVG value={1} isBig={false} width={vp.isUltraShort ? 22 : 27} />
+                <TileSVG value={1} isBig={false} width={vp.isUltraShort ? 29 : 35} />
               </div>
             </div>
             <div style={{ marginTop: -12, position: 'relative', zIndex: 1 }}>

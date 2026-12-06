@@ -824,7 +824,7 @@ const DIVE_DURATION = 0.32;
  * - Shared sculptural assets: Longquan ice-crackle celadon teapot (tapered spout) & gold-rimmed cups
  *   with radial amber tea, tripod twin-ear Boshan brass censer with pulsing ember core,
  *   4 octagonal upturned-eaves palace lanterns with delayed-phase (phase - 0.55) silk tassels & dual glow halos,
- *   ShaderMaterial multi-lobe curling wispy smoke, and 0.90x refined PBR Hetian-Jade 贰/柒/拾 hero tiles.
+ *   ShaderMaterial multi-lobe curling wispy smoke, and 1.25x refined PBR Hetian-Jade single-character 贰/柒/拾 hero tiles.
  */
 export class Lobby3DScene {
   private readonly container: HTMLElement;
@@ -1424,26 +1424,27 @@ export class Lobby3DScene {
   }
 
   private buildHeroFloatingTiles(): void {
-    // Center-stage fan of 3 cinema-grade PBR Hetian-Jade Big Zipai Tiles: 贰 (2), 柒 (7), 拾 (10)
-    // Preserves @designer #171 0.90x scale & y=1.44 refined framing inside the Moon Gate!
+    // Center-stage fan of 3 cinema-grade PBR Hetian-Jade single-character Zipai Tiles: 贰 (2), 柒 (7), 拾 (10)
+    // Scaled 1.25x for the new 1:1.33 single-upright bone tile geometry (0.64 x 0.85) with widened fan arc
+    // centered cleanly in front of the Moon Gate & volumetric sunrise shafts across 1280x800 / 844x390 / 667x375.
     const tileGeom = createZipaiTileGeometry();
     this.ownedGeometries.push(tileGeom);
 
     this.heroTilesGroup = new THREE.Group();
-    this.heroTilesGroup.position.set(0, 1.44, 0.32);
+    this.heroTilesGroup.position.set(0, 1.46, 0.36);
     this.scene.add(this.heroTilesGroup);
 
     const specs: { value: number; x: number; y: number; z: number; rotY: number; rotZ: number; phase: number }[] = [
-      { value: 2, x: -0.70, y: -0.07, z: -0.16, rotY: 0.24, rotZ: 0.16, phase: 0.0 },
-      { value: 7, x: 0.0, y: 0.08, z: 0.10, rotY: 0.0, rotZ: 0.0, phase: 1.5 },
-      { value: 10, x: 0.70, y: -0.07, z: -0.16, rotY: -0.24, rotZ: -0.16, phase: 3.0 },
+      { value: 2, x: -0.88, y: -0.06, z: -0.18, rotY: 0.23, rotZ: 0.14, phase: 0.0 },
+      { value: 7, x: 0.0, y: 0.07, z: 0.12, rotY: 0.0, rotZ: 0.0, phase: 1.5 },
+      { value: 10, x: 0.88, y: -0.06, z: -0.18, rotY: -0.23, rotZ: -0.14, phase: 3.0 },
     ];
 
     for (const s of specs) {
       const mats = this.tileTextures.getFullTileMaterials(s.value, true, this.cardBack, false);
       const mesh = new THREE.Mesh(tileGeom, mats);
       mesh.rotation.order = 'YXZ';
-      mesh.scale.setScalar(0.936);
+      mesh.scale.setScalar(1.25);
       mesh.position.set(s.x, s.y, s.z);
       this.heroTilesGroup.add(mesh);
 

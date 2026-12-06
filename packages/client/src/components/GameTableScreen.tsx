@@ -78,6 +78,8 @@ interface GameTableScreenProps {
   onActionPass: () => void;
   onToggleReady: () => void;
   onFillAiAndStart: () => void;
+  onAddAiSeat?: (seat?: SeatIndex) => void;
+  onRemoveAiSeat?: (seat: SeatIndex) => void;
   onToggleHosting: () => void;
   onSendQuickChat: (quickId: string, text: string) => void;
   onSendEmojiChat: (emojiId: string, symbol: string) => void;
@@ -190,8 +192,9 @@ const MeldCluster: React.FC<{
   cardBack?: 'brocade' | 'celadon';
 }> = ({ melds, isOpponent = false, compact = false, matchTile = null, cardBack }) => {
   if (!melds || melds.length === 0) return null;
-  const tileW = compact ? 18 : 22;
-  const stepY = compact ? 13 : 16;
+  const tileW = compact ? 22 : 26;
+  const tileH = Math.round(tileW * (61 / 46));
+  const stepY = Math.round(tileH * 0.76);
 
   return (
     <div
@@ -205,7 +208,6 @@ const MeldCluster: React.FC<{
     >
       {melds.map((m, idx) => {
         const count = m.tiles.length;
-        const tileH = Math.round(tileW * (124 / 46));
         const stackH = tileH + (count - 1) * stepY;
         const hasExplicitMask = m.tiles.some((t) => Boolean(t.faceDown) || t.id < 0 || t.code === 'HIDDEN');
         const hideAll = !hasExplicitMask && isOpponent && m.faceDown;
@@ -291,7 +293,7 @@ const DiscardStrip: React.FC<{
         display: 'flex',
         flexWrap: 'wrap',
         gap: compactSide ? 1.5 : 2,
-        maxWidth: compactSide ? 76 : 165,
+        maxWidth: compactSide ? 84 : 185,
         maxHeight: compactSide ? 58 : undefined,
         overflow: compactSide ? 'hidden' : undefined,
         background: 'rgba(0,0,0,0.22)',
@@ -305,7 +307,7 @@ const DiscardStrip: React.FC<{
           matchTile !== null && t.value === matchTile.value && t.isBig === matchTile.isBig;
         return (
           <div key={`${t.id}-${i}`} className={isMatch ? 'same-tile-match' : undefined}>
-            <TileSVG value={t.value} isBig={t.isBig} width={compactSide ? 14 : 16} />
+            <TileSVG value={t.value} isBig={t.isBig} width={compactSide ? 18 : 20} />
           </div>
         );
       })}
@@ -426,7 +428,7 @@ const TingHintStrip: React.FC<{
                     绝张
                   </span>
                 )}
-                <TileSVG value={rank} isBig={isBig} width={20} dimmed={isDead} />
+                <TileSVG value={rank} isBig={isBig} width={24} dimmed={isDead} />
                 <div style={{ fontSize: 9.5, lineHeight: 1.35 }}>
                   <div
                     style={{
@@ -491,6 +493,9 @@ const SeatPlate: React.FC<{
   portraitSide?: boolean;
   onClickAvatar?: () => void;
   onCopyRoomCode?: () => void;
+  canManageAi?: boolean;
+  onAddAi?: () => void;
+  onRemoveAi?: () => void;
 }> = ({
   seat,
   isActive,
@@ -504,6 +509,9 @@ const SeatPlate: React.FC<{
   portraitSide = false,
   onClickAvatar,
   onCopyRoomCode,
+  canManageAi = false,
+  onAddAi,
+  onRemoveAi,
 }) => {
   const combinedScore = seat.score + (seat.actionScore || 0);
   const prevScoreRef = useRef<number>(combinedScore);
@@ -524,12 +532,21 @@ const SeatPlate: React.FC<{
 
   const isEmptySeat = isWaiting && (seat.nickname === '等待入座' || seat.nickname === '空位等待');
   if (isEmptySeat) {
+    const canAddHere = Boolean(canManageAi && onAddAi);
     return (
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
         <button
           type="button"
-          onClick={onCopyRoomCode}
-          title="点击复制房号邀请好友入座"
+          className={canAddHere ? 'shop-card-hover' : undefined}
+          onClick={() => {
+            soundEngine.playClick();
+            if (canAddHere && onAddAi) {
+              onAddAi();
+            } else if (onCopyRoomCode) {
+              onCopyRoomCode();
+            }
+          }}
+          title={canAddHere ? '点击立即加入 1 位 AI 凑人' : '点击复制房号邀请好友入座'}
           style={{
             position: 'relative',
             display: 'flex',
@@ -538,14 +555,18 @@ const SeatPlate: React.FC<{
             gap: portraitSide ? 3 : 7,
             padding: portraitSide ? '6px 5px 5px' : compact ? '4px 10px 4px 6px' : '5px 12px 5px 7px',
             borderRadius: 11,
-            background: 'linear-gradient(180deg, rgba(34, 16, 9, 0.72), rgba(16, 8, 5, 0.8))',
-            border: '1.5px dashed rgba(245, 203, 92, 0.56)',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,235,175,0.1)',
+            background: canAddHere
+              ? 'linear-gradient(180deg, rgba(48, 22, 10, 0.82), rgba(22, 10, 5, 0.88))'
+              : 'linear-gradient(180deg, rgba(34, 16, 9, 0.72), rgba(16, 8, 5, 0.8))',
+            border: canAddHere
+              ? '1.5px dashed rgba(253, 224, 71, 0.76)'
+              : '1.5px dashed rgba(245, 203, 92, 0.56)',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,235,175,0.12)',
             minWidth: portraitSide ? 0 : compact ? 104 : 118,
             width: portraitSide ? 80 : undefined,
             maxWidth: portraitSide ? 82 : undefined,
             textAlign: portraitSide ? 'center' : 'left',
-            cursor: onCopyRoomCode ? 'pointer' : 'default',
+            cursor: canAddHere || onCopyRoomCode ? 'pointer' : 'default',
           }}
         >
           <span
@@ -589,8 +610,15 @@ const SeatPlate: React.FC<{
             <div style={{ fontSize: portraitSide ? 10 : 11, fontWeight: 800, color: '#fde68a', whiteSpace: 'nowrap' }}>
               虚位以待
             </div>
-            <div style={{ fontSize: 9.5, color: '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
-              {portraitSide ? '点此邀请' : '+ 邀请好友'}
+            <div
+              style={{
+                fontSize: 9.5,
+                color: canAddHere ? '#fef08a' : '#a7f3d0',
+                fontWeight: 800,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {canAddHere ? '+ AI凑人' : portraitSide ? '点此邀请' : '+ 邀请好友'}
             </div>
           </div>
         </button>
@@ -1096,23 +1124,30 @@ const SeatPlate: React.FC<{
             </span>
             <span
               style={{
-                color: '#d1fae5',
+                color: '#ecfdf5',
+                background: 'rgba(6, 78, 59, 0.72)',
+                border: '1px solid rgba(110, 231, 183, 0.52)',
+                borderRadius: 999,
+                padding: portraitSide ? '0 4px' : '0 5.5px',
+                lineHeight: '14px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 2.5,
-                fontWeight: 800,
+                gap: 2,
+                fontWeight: 900,
+                fontSize: portraitSide ? 9 : 9.5,
+                whiteSpace: 'nowrap',
               }}
               title={`剩余手牌 ${seat.handCount} 张`}
             >
               <MiniTileCountIcon />
-              {seat.handCount}
+              {portraitSide ? seat.handCount : `${seat.handCount}张`}
             </span>
           </div>
         </div>
       </div>
 
-      {(seat.hosted || seat.wufuAlarm || (isWaiting && seat.ready)) && (
-        <div style={{ display: 'flex', gap: 4 }}>
+      {(seat.hosted || seat.wufuAlarm || (isWaiting && seat.ready) || (isWaiting && seat.isAi && canManageAi && onRemoveAi)) && (
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
           {seat.wufuAlarm && (
             <span
               style={{
@@ -1157,6 +1192,32 @@ const SeatPlate: React.FC<{
               ✓ 已准备
             </span>
           )}
+          {isWaiting && seat.isAi && canManageAi && onRemoveAi && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                soundEngine.playClick();
+                onRemoveAi();
+              }}
+              title="移除该座位 AI 腾出空位给好友"
+              style={{
+                fontSize: 9.5,
+                fontWeight: 800,
+                background: 'linear-gradient(180deg, rgba(168, 32, 24, 0.92), rgba(92, 14, 12, 0.96))',
+                color: '#fff6df',
+                border: '1px solid rgba(254, 202, 202, 0.78)',
+                borderRadius: 999,
+                padding: '1px 7px',
+                lineHeight: '14px',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
+                cursor: 'pointer',
+              }}
+            >
+              移除AI
+            </button>
+          )}
           {seat.hosted && (
             <span
               style={{
@@ -1194,6 +1255,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onActionPass,
   onToggleReady,
   onFillAiAndStart,
+  onAddAiSeat,
+  onRemoveAiSeat,
   onToggleHosting,
   onSendQuickChat,
   onSendEmojiChat,
@@ -1998,27 +2061,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.config.zhongZhuang ? '·连中' : ''
   }${state.config.maxCap ? `·${state.config.maxCap}封顶` : ''}`;
 
-  // Adaptive tile sizing across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
+  // Adaptive single-upright tile sizing (46:61 aspect) across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
   const isShortActionScreen = vp.height <= 420;
   const handTileWidth = vp.isNarrowPortrait
     ? columns.length >= 9
-      ? 28
-      : 32
+      ? 31
+      : 35
     : vp.isUltraShort
       ? columns.length >= 9
-        ? 28
-        : 31
+        ? 32
+        : 35
       : vp.isShortLandscape
         ? columns.length >= 9
-          ? 31
-          : 34
+          ? 36
+          : 40
         : columns.length >= 9
-          ? 48
-          : 54;
-  const handTileStepY = !isHand3D && vp.height <= 420
-    ? Math.round(handTileWidth * 0.74)
-    : Math.round(handTileWidth * 1.02);
+          ? 50
+          : 56;
+  const handTileHeight = Math.round(handTileWidth * (61 / 46));
+  const handTileStepY = Math.round(handTileHeight * 0.78);
 
   // 3D stacked deck layer count
   const deckLayers = Math.max(1, Math.min(5, Math.ceil(state.deckRemaining / 5)));
@@ -2039,7 +2101,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     [columns],
   );
   const tallColBoost =
-    maxColLen >= 3 ? (vp.isUltraShort ? 30 : vp.isShortLandscape ? 32 : 86) : 0;
+    maxColLen >= 4
+      ? (vp.isUltraShort ? 62 : vp.isShortLandscape ? 58 : 178)
+      : maxColLen >= 3
+        ? (vp.isUltraShort ? 38 : vp.isShortLandscape ? 40 : 128)
+        : 0;
   const hasAnyWufuAlarm =
     state.phase === 'playing' && !state.roundResult && state.seats.some((s) => s.wufuAlarm);
   const showManualArrangeBar =
@@ -2820,6 +2886,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             onClickAvatar={() => setPropPopoverSeat(topSeat.seatIndex as SeatIndex)}
             onCopyRoomCode={handleCopyRoomCode}
+            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
+            onAddAi={onAddAiSeat ? () => onAddAiSeat(topSeat.seatIndex as SeatIndex) : undefined}
+            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(topSeat.seatIndex as SeatIndex) : undefined}
           />
           {!isTrue3D && (
             <MeldCluster
@@ -2857,6 +2926,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(leftSeat.seatIndex as SeatIndex)}
             onCopyRoomCode={handleCopyRoomCode}
+            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
+            onAddAi={onAddAiSeat ? () => onAddAiSeat(leftSeat.seatIndex as SeatIndex) : undefined}
+            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(leftSeat.seatIndex as SeatIndex) : undefined}
           />
           {!isTrue3D && (
             <div
@@ -2932,29 +3004,44 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           )}
 
-          {state.phase === 'waiting' ? (
+          {state.phase === 'waiting' ? (() => {
+            const isSeatVacant = (s: SeatVM) => s.nickname === '等待入座' || s.nickname === '空位等待';
+            const emptyCount = state.seats.filter((s) => isSeatVacant(s)).length;
+            const aiCount = state.seats.filter((s) => !isSeatVacant(s) && s.isAi).length;
+            const seatedCount = 4 - emptyCount;
+            const canManageOnlineAi = state.mode === 'online' && state.isOwner !== false;
+            return (
             <div
               className="wood-panel animate-pop"
               style={{
                 position: 'relative',
-                padding: '12px 18px',
+                padding: vp.height <= 400 ? '9px 14px' : '12px 18px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 8,
+                gap: vp.height <= 400 ? 6 : 8,
                 zIndex: 8,
+                maxWidth: 'min(420px, 86vw)',
+                textAlign: 'center',
               }}
             >
               <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
-                房间号 <span style={{ fontSize: 18, letterSpacing: 2 }}>{state.roomCode}</span> · 等待牌友入座
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
+                  房间号 <span style={{ fontSize: 18, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>{state.roomCode}</span>
+                </div>
+                <div style={{ fontSize: 11, color: '#d1fae5', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  {emptyCount > 0
+                    ? `当前 ${seatedCount}/4 人（缺 ${emptyCount} 人${aiCount > 0 ? ` · 含 ${aiCount} 位 AI` : ''} · 可选 AI 凑齐）`
+                    : `已凑齐 4/4 人${aiCount > 0 ? `（含 ${aiCount} 位 AI）` : ''} · 可随时开局`}
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
                 <button
                   type="button"
                   onClick={handleCopyRoomCode}
                   className="btn-wood"
-                  style={{ padding: '6px 14px', fontSize: 12 }}
+                  style={{ padding: '6px 13px', fontSize: 12 }}
                 >
                   {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
                 </button>
@@ -2965,22 +3052,42 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     onToggleReady();
                   }}
                   className={selfSeat.ready ? 'btn-wood' : 'btn-jade'}
-                  style={{ padding: '6px 18px', fontSize: 12 }}
+                  style={{ padding: '6px 16px', fontSize: 12 }}
                 >
                   {selfSeat.ready ? '已准备' : '点击准备'}
                 </button>
                 {state.isOwner !== false ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      onFillAiAndStart();
-                    }}
-                    className="btn-gold"
-                    style={{ padding: '6px 18px', fontSize: 12 }}
-                  >
-                    AI补位立即开局
-                  </button>
+                  <>
+                    {emptyCount > 0 && canManageOnlineAi && onAddAiSeat && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onAddAiSeat();
+                        }}
+                        className="btn-wood"
+                        style={{
+                          padding: '6px 13px',
+                          fontSize: 12,
+                          border: '1px solid rgba(253, 224, 71, 0.72)',
+                          color: '#fef08a',
+                        }}
+                      >
+                        + 加1个AI
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onFillAiAndStart();
+                      }}
+                      className="btn-gold"
+                      style={{ padding: '6px 17px', fontSize: 12 }}
+                    >
+                      {emptyCount > 0 ? 'AI凑齐立即开局' : '立即开局'}
+                    </button>
+                  </>
                 ) : (
                   <span
                     style={{
@@ -2994,12 +3101,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    等待房主开局…
+                    等待房主邀请好友或 AI 凑人开局（{seatedCount}/4）…
                   </span>
                 )}
               </div>
             </div>
-          ) : isTrue3D ? null : (
+            );
+          })() : isTrue3D ? null : (
             <div
               style={{
                 display: 'flex',
@@ -3020,7 +3128,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   filter: 'drop-shadow(0 6px 7px rgba(0, 0, 0, 0.56))',
                 }}
               >
-                <div style={{ position: 'relative', width: isLargeTable ? 46 : 38, height: isLargeTable ? 104 : 86 }}>
+                <div style={{ position: 'relative', width: isLargeTable ? 54 : 46, height: isLargeTable ? 70 : 58 }}>
                   {Array.from({ length: deckLayers }).map((_, li) => {
                     const isTopDeckCard = li === deckLayers - 1;
                     return (
@@ -3034,7 +3142,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                           opacity: 0.72 + (li / deckLayers) * 0.28,
                         }}
                       >
-                        <TileSVG faceDown cardBack={themePrefs.cardBack} width={isLargeTable ? 35 : 29} />
+                        <TileSVG faceDown cardBack={themePrefs.cardBack} width={isLargeTable ? 44 : 36} />
                       </div>
                     );
                   })}
@@ -3063,7 +3171,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {/* Current Spotlight: True Double-Sided 180° 3D Flip Reveal (draw) OR Directional 3D Parabola Throw + Impact Ring (discard) */}
               {state.spotlightTile && (() => {
                 const spot = state.spotlightTile;
-                const spotW = isLargeTable ? 50 : vp.isUltraShort ? 36 : 42;
+                const spotW = isLargeTable ? 56 : vp.height <= 420 ? 36 : 48;
                 const relSeat = (spot.fromSeat - state.mySeat + 4) % 4;
                 const throwVars: React.CSSProperties =
                   relSeat === 0
@@ -3123,13 +3231,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     </div>
                     <span
                       style={{
-                        fontSize: 10,
+                        position: 'absolute',
+                        bottom: -6,
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        whiteSpace: 'nowrap',
+                        zIndex: 4,
+                        fontSize: vp.height <= 420 ? 9.5 : 10,
                         fontWeight: 700,
                         color: '#fff4cc',
-                        background: 'rgba(18, 9, 6, 0.72)',
-                        border: '1px solid rgba(245,203,92,0.4)',
-                        padding: '1px 8px',
+                        background: 'rgba(18, 9, 6, 0.84)',
+                        border: '1px solid rgba(245,203,92,0.52)',
+                        padding: '1px 7px',
                         borderRadius: 999,
+                        boxShadow: '0 3px 8px rgba(0,0,0,0.6)',
                       }}
                     >
                       {spotlightOriginLabel}
@@ -3189,6 +3304,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={() => setPropPopoverSeat(rightSeat.seatIndex as SeatIndex)}
             onCopyRoomCode={handleCopyRoomCode}
+            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
+            onAddAi={onAddAiSeat ? () => onAddAiSeat(rightSeat.seatIndex as SeatIndex) : undefined}
+            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(rightSeat.seatIndex as SeatIndex) : undefined}
           />
           {!isTrue3D && (
             <div
@@ -3309,7 +3427,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 >
                   <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
                     {opt.chiTiles.map((t, i) => (
-                      <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={22} />
+                      <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={26} />
                     ))}
                     {opt.biGroups.length > 0 && (
                       <>
@@ -3317,7 +3435,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                           比
                         </span>
                         {opt.biGroups.flat().map((t, i) => (
-                          <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={20} />
+                          <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={24} />
                         ))}
                       </>
                     )}
@@ -3578,10 +3696,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           }}
         >
           {!isHand3D && columns.map((col, colIdx) => {
-            const tileH = Math.round(handTileWidth * (124 / 46));
+            const tileH = handTileHeight;
             const colStepY =
-              !isHand3D && vp.height <= 420 && col.length >= 4
-                ? Math.round(handTileWidth * 0.5)
+              vp.height <= 420 && col.length >= 4
+                ? Math.round(handTileHeight * 0.74)
                 : handTileStepY;
             const colHeight = tileH + (col.length - 1) * colStepY;
             const isMergeHighlight =
@@ -3733,7 +3851,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               style={{
                 position: 'fixed',
                 left: dragState.curX - handTileWidth / 2,
-                top: dragState.curY - Math.round(handTileWidth * 1.35),
+                top: dragState.curY - Math.round(handTileHeight * 0.65),
                 zIndex: 96,
                 pointerEvents: 'none',
                 transform: themePrefs.reducedMotion

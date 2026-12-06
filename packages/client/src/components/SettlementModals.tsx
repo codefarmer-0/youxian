@@ -303,7 +303,7 @@ export const RoundResultModal: React.FC<{
                         padding: '7px 10px 5px 10px',
                       }}
                     >
-                      <TileSVG value={result.xingTile.value} isBig={result.xingTile.isBig} size="xs" badge="醒" />
+                      <TileSVG value={result.xingTile.value} isBig={result.xingTile.isBig} size="sm" badge="醒" />
                       <div style={{ fontSize: 11, color: '#fef08a' }}>
                         <div style={{ fontWeight: 800 }}>翻醒牌</div>
                         <div>中 {result.xingCount ?? 0} 张</div>

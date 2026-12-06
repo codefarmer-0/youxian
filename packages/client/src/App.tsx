@@ -37,6 +37,7 @@ import { voicePlaybackQueue, type RecordedVoiceClip } from './utils/voiceRecorde
 import { LoginScreen } from './components/LoginScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameTableScreen } from './components/GameTableScreen';
+import { BronzeCornerClasps } from './components/GuofengIcons';
 import {
   CreateRoomModal,
   JoinRoomModal,
@@ -356,6 +357,40 @@ export const App: React.FC = () => {
   const onlineUserRef = useRef<UserProfileVM | null>(null);
   onlineUserRef.current = onlineUser;
   const lastSpokenOnlineSeqRef = useRef<number>(-1);
+  const [matchingState, setMatchingState] = useState<{
+    tier: GoldTier;
+    queueCount: number;
+    startedAt: number;
+  } | null>(null);
+  const [matchElapsedSec, setMatchElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!matchingState) {
+      setMatchElapsedSec(0);
+      return;
+    }
+    setMatchElapsedSec(Math.max(0, Math.floor((Date.now() - matchingState.startedAt) / 1000)));
+    const tick = window.setInterval(() => {
+      setMatchElapsedSec(Math.max(0, Math.floor((Date.now() - matchingState.startedAt) / 1000)));
+    }, 500);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        gameWs.send({ type: 'CANCEL_MATCH' });
+        setMatchingState(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [matchingState]);
+
+  useEffect(() => {
+    if (appMode !== 'online' || wsStatus !== 'connected') {
+      setMatchingState(null);
+    }
+  }, [appMode, wsStatus]);
 
   useEffect(() => {
     const offStatus = gameWs.onStatus(setWsStatus);
@@ -367,12 +402,14 @@ export const App: React.FC = () => {
           }
           break;
         case 'ROOM_STATE':
+          setMatchingState(null);
           setOnlineRoom(msg.room);
           if (msg.room.turnDeadlineAt) setTurnDeadlineAt(msg.room.turnDeadlineAt);
           setModal(null);
           setJoinError(null);
           break;
         case 'GAME_STATE': {
+          setMatchingState(null);
           setOnlineGame(msg.state);
           setTurnDeadlineAt(msg.turnDeadlineAt);
           if (msg.state.phase !== 'ROUND_END') {
@@ -566,7 +603,18 @@ export const App: React.FC = () => {
           showToast(`公告：${msg.announcement.title}`);
           break;
         case 'MATCH_STATUS':
-          if (msg.status === 'MATCHING') showToast('正在快速匹配牌友...');
+          if (msg.status === 'MATCHING') {
+            setMatchingState((prev) => ({
+              tier: msg.tier || prev?.tier || 'BEGINNER',
+              queueCount: typeof msg.queueCount === 'number' && msg.queueCount > 0 ? msg.queueCount : prev?.queueCount ?? 1,
+              startedAt: prev?.startedAt ?? Date.now(),
+            }));
+          } else if (msg.status === 'MATCHED' || msg.status === 'CANCELLED') {
+            setMatchingState(null);
+            if (msg.status === 'CANCELLED') {
+              showToast('已取消快速匹配');
+            }
+          }
           break;
         case 'ERROR':
           setJoinError(msg.message);
@@ -799,7 +847,7 @@ export const App: React.FC = () => {
       return;
     }
     gameWs.send({ type: 'QUICK_MATCH', tier });
-    showToast('已加入金币场快速匹配...');
+    setMatchingState({ tier, queueCount: 1, startedAt: Date.now() });
   };
 
   const handleCreateRoom = (cfg: RoomConfigVM) => {
@@ -1308,6 +1356,16 @@ export const App: React.FC = () => {
                 gameWs.send({ type: 'START_GAME', fillAi: true });
               }
             }}
+            onAddAiSeat={(seat) => {
+              if (activeTable.mode === 'online') {
+                gameWs.send(seat !== undefined ? { type: 'ADD_AI', seat } : { type: 'ADD_AI' });
+              }
+            }}
+            onRemoveAiSeat={(seat) => {
+              if (activeTable.mode === 'online') {
+                gameWs.send({ type: 'REMOVE_AI', seat });
+              }
+            }}
             onToggleHosting={() => {
               if (appMode === 'offline' && offlineRef.current) {
                 offlineRef.current.toggleHosting();
@@ -1589,6 +1647,129 @@ export const App: React.FC = () => {
 
       {showUpdateModal && updateInfo && (
         <UpdateModal info={updateInfo} onClose={() => setShowUpdateModal(false)} />
+      )}
+
+      {/* Online Quick Match Live Dialog (with Instant AI-Fill Option!) */}
+      {matchingState && appMode === 'online' && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            soundEngine.playClick();
+            gameWs.send({ type: 'CANCEL_MATCH' });
+            setMatchingState(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`正在匹配 ${GOLD_TIER_CONFIGS[matchingState.tier].name}`}
+            className="wood-panel animate-pop"
+            style={{
+              position: 'relative',
+              width: 'min(392px, 92vw)',
+              padding: '18px 18px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 11,
+              textAlign: 'center',
+              border: '2px solid rgba(245, 203, 92, 0.8)',
+              boxShadow: '0 20px 48px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 248, 214, 0.42)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
+
+            <div
+              className="gold-text"
+              style={{
+                fontFamily: 'var(--font-serif)',
+                fontSize: 18,
+                fontWeight: 900,
+                letterSpacing: 1.8,
+              }}
+            >
+              正在匹配 · {GOLD_TIER_CONFIGS[matchingState.tier].name}
+            </div>
+
+            {/* 4-Seat Live Queue Visual Indicator */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {[0, 1, 2, 3].map((slot) => {
+                const filled = slot < matchingState.queueCount;
+                return (
+                  <div
+                    key={slot}
+                    className={!filled ? 'pulse-beacon-dot' : undefined}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: '50%',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 11,
+                      fontWeight: 900,
+                      color: filled ? '#2b1004' : '#fde68a',
+                      background: filled
+                        ? 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 58%, #b45309 100%)'
+                        : 'rgba(18, 6, 4, 0.66)',
+                      border: filled
+                        ? '1.5px solid #fef08a'
+                        : '1.5px dashed rgba(245, 203, 92, 0.58)',
+                      boxShadow: filled
+                        ? '0 0 12px rgba(253, 224, 71, 0.45)'
+                        : 'inset 0 2px 5px rgba(0,0,0,0.65)',
+                    }}
+                  >
+                    {filled ? '真人' : '待位'}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: '#fef08a',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                当前 {matchingState.queueCount}/4 位牌友匹配中 · 已等待 {matchElapsedSec}s
+              </div>
+              <div style={{ fontSize: 11.5, color: '#d7c094' }}>
+                若不想等待，可随时选 AI 凑齐开局
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
+                }}
+                className="btn-gold animate-pulse-gold"
+                style={{ padding: '8px 20px', fontSize: 13, minHeight: 36 }}
+              >
+                AI凑人立即开局
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  gameWs.send({ type: 'CANCEL_MATCH' });
+                  setMatchingState(null);
+                }}
+                className="btn-wood"
+                style={{ padding: '8px 18px', fontSize: 13, minHeight: 36 }}
+              >
+                取消匹配
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 
 /**
- * Physical 3D Hunan Zipai bone tile dimensions (world units).
- * Aspect 2.38:1 slightly widens the card to counter perspective foreshortening
- * while maintaining unmistakable Hunan Zipai elegance on mobile screens.
+ * Physical 3D Hunan Zipai jade-bone tile dimensions (world units).
+ * Commercial single-upright portrait golden ratio 1 : 1.33 (0.64 x 0.85) so every tile
+ * displays ONE huge crystal-clear upright character ("1字 = 1张牌") with unmistakable stack counting.
  */
-export const TILE_WIDTH = 0.62;
-export const TILE_LENGTH = 1.48;
+export const TILE_WIDTH = 0.64;
+export const TILE_LENGTH = 0.85;
 export const TILE_THICKNESS = 0.14;
 
 const BEVEL_SIZE = 0.022;

@@ -25,6 +25,8 @@ export type ClientMessage =
   | { type: 'LEAVE_ROOM' }
   | { type: 'READY'; ready: boolean }
   | { type: 'START_GAME'; fillAi?: boolean }
+  | { type: 'ADD_AI'; seat?: SeatIndex }
+  | { type: 'REMOVE_AI'; seat: SeatIndex }
   | { type: 'GAME_ACTION'; action: Omit<PlayerActionInput, 'seat'> }
   | { type: 'NEXT_ROUND' }
   | { type: 'REQUEST_DISSOLVE' }
@@ -36,6 +38,7 @@ export type ClientMessage =
   | { type: 'CHAT_VOICE'; audioBase64: string; mimeType: string; durationMs: number }
   | { type: 'CHAT_PROP'; propId: string; targetSeat: SeatIndex }
   | { type: 'QUICK_MATCH'; tier: GoldTier }
+  | { type: 'QUICK_MATCH_FILL_AI' }
   | { type: 'CANCEL_MATCH' }
   | { type: 'RECONNECT_SYNC' };
 
@@ -78,7 +81,13 @@ export type ServerMessage =
       durationMs?: number;
       targetSeat?: SeatIndex;
     }
-  | { type: 'MATCH_STATUS'; status: 'MATCHING' | 'MATCHED' | 'CANCELLED'; tier?: GoldTier; roomCode?: string }
+  | {
+      type: 'MATCH_STATUS';
+      status: 'MATCHING' | 'MATCHED' | 'CANCELLED';
+      tier?: GoldTier;
+      roomCode?: string;
+      queueCount?: number;
+    }
   | { type: 'PLAYER_PRESENCE'; seat: SeatIndex; isOnline: boolean; isAutoPlay: boolean }
   | { type: 'ANNOUNCEMENT'; announcement: Announcement };
 

@@ -323,7 +323,7 @@ export const ReplayViewerModal: React.FC<{
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {currentFrame.tile && (
-                    <TileSVG value={currentFrame.tile.value} isBig={currentFrame.tile.isBig} width={18} highlighted />
+                    <TileSVG value={currentFrame.tile.value} isBig={currentFrame.tile.isBig} width={22} highlighted />
                   )}
                   <span style={{ fontSize: 11, color: '#d1fae5' }}>余牌：{currentFrame.deckRemaining}</span>
                 </div>
@@ -355,7 +355,7 @@ export const ReplayViewerModal: React.FC<{
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
                       {(currentFrame.hands[seat] || []).slice(0, 14).map((t, ti) => (
-                        <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={16} />
+                        <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={20} />
                       ))}
                     </div>
                   </div>

@@ -148,6 +148,12 @@ export function attachWebSocketServer(params: {
           case 'START_GAME':
             rooms.startGame(user.id, Boolean(msg.fillAi));
             break;
+          case 'ADD_AI':
+            rooms.addAiToRoom(user.id, msg.seat);
+            break;
+          case 'REMOVE_AI':
+            rooms.removeAiFromRoom(user.id, msg.seat);
+            break;
           case 'GAME_ACTION':
             rooms.handleGameAction(user.id, msg.action);
             break;
@@ -180,6 +186,9 @@ export function attachWebSocketServer(params: {
             break;
           case 'QUICK_MATCH':
             rooms.joinQuickMatch(user, msg.tier);
+            break;
+          case 'QUICK_MATCH_FILL_AI':
+            rooms.fillQuickMatchWithAi(user.id);
             break;
           case 'CANCEL_MATCH':
             rooms.cancelQuickMatch(user.id, true);

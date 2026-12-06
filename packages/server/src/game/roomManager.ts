@@ -526,13 +526,19 @@ export class RoomManager implements RoomApiHooks {
       throw new HttpError(409, 'ROOM_ALREADY_STARTED', 'Room has already started');
     }
 
-    const emptySeat = ALL_SEATS.find((s) => room.players[s] === null);
-    if (emptySeat === undefined) {
-      throw new HttpError(409, 'ROOM_FULL', 'Room is full');
+    let targetSeat = ALL_SEATS.find((s) => room.players[s] === null);
+    if (targetSeat === undefined) {
+      // Real humans have priority over AI seats while the room is still WAITING:
+      // automatically replace the last AI seat so friends can join seamlessly.
+      const lastAiSeat = [...ALL_SEATS].reverse().find((s) => room.players[s]?.isAi === true);
+      if (lastAiSeat === undefined) {
+        throw new HttpError(409, 'ROOM_FULL', 'Room is full');
+      }
+      targetSeat = lastAiSeat;
     }
 
-    room.players[emptySeat] = {
-      seat: emptySeat,
+    room.players[targetSeat] = {
+      seat: targetSeat,
       userId: user.id,
       nickname: user.nickname,
       avatar: user.avatar,
@@ -548,8 +554,9 @@ export class RoomManager implements RoomApiHooks {
     const snap = this.toRoomSnapshot(room);
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: snap });
 
-    // Auto-start if all 4 seats occupied and ready
-    if (room.players.every((p) => p !== null && p.isReady)) {
+    // Auto-start only when all 4 seats are occupied by ready human players
+    // (rooms with manually added AI remain in WAITING until owner explicitly starts)
+    if (room.players.every((p) => p !== null && !p.isAi && p.isReady)) {
       this.beginMatch(room);
     }
     return this.toRoomSnapshot(room);
@@ -610,9 +617,59 @@ export class RoomManager implements RoomApiHooks {
     room.players[seat]!.isReady = ready;
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
 
-    if (room.players.every((p) => p !== null && p.isReady)) {
+    if (room.players.every((p) => p !== null && !p.isAi && p.isReady)) {
       this.beginMatch(room);
     }
+  }
+
+  public addAiToRoom(userId: string, seat?: SeatIndex): void {
+    const room = this.requireUserRoom(userId);
+    if (room.status !== 'WAITING') {
+      throw new HttpError(409, 'ALREADY_PLAYING', '游戏已开始，无法调整 AI 座位');
+    }
+    if (room.ownerUserId !== userId) {
+      throw new HttpError(403, 'NOT_ROOM_OWNER', '仅房主可添加 AI 凑人');
+    }
+
+    let targetSeat: SeatIndex | undefined;
+    if (seat !== undefined && seat !== null) {
+      if (!ALL_SEATS.includes(seat)) {
+        throw new HttpError(400, 'INVALID_SEAT', '无效的座位号');
+      }
+      if (room.players[seat] !== null) {
+        throw new HttpError(409, 'SEAT_OCCUPIED', '该座位已有玩家入座');
+      }
+      targetSeat = seat;
+    } else {
+      targetSeat = ALL_SEATS.find((s) => room.players[s] === null);
+      if (targetSeat === undefined) {
+        throw new HttpError(409, 'ROOM_FULL', '房间座位已满');
+      }
+    }
+
+    room.players[targetSeat] = this.createAiPlayer(room, targetSeat);
+    // Stay in WAITING even when all 4 seats are filled so the owner can adjust AI or click Start
+    this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+  }
+
+  public removeAiFromRoom(userId: string, seat: SeatIndex): void {
+    const room = this.requireUserRoom(userId);
+    if (room.status !== 'WAITING') {
+      throw new HttpError(409, 'ALREADY_PLAYING', '游戏已开始，无法移除 AI 座位');
+    }
+    if (room.ownerUserId !== userId) {
+      throw new HttpError(403, 'NOT_ROOM_OWNER', '仅房主可移除 AI');
+    }
+    if (!ALL_SEATS.includes(seat)) {
+      throw new HttpError(400, 'INVALID_SEAT', '无效的座位号');
+    }
+    const target = room.players[seat];
+    if (!target || !target.isAi) {
+      throw new HttpError(400, 'NOT_AI_SEAT', '目标座位不是 AI 玩家');
+    }
+
+    room.players[seat] = null;
+    this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
   }
 
   public startGame(userId: string, fillAi = false): void {
@@ -624,31 +681,39 @@ export class RoomManager implements RoomApiHooks {
       throw new HttpError(403, 'NOT_ROOM_OWNER', 'Only the room owner can start the game');
     }
 
-    const hasEmptySeat = room.players.some((p) => p === null);
-    if (hasEmptySeat && !fillAi && !room.config.allowAiFill) {
-      throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
-    }
-
-    // Verify all currently seated human players are ready BEFORE filling AI
-    if (!room.players.every((p) => p === null || p.isReady)) {
-      throw new HttpError(400, 'PLAYERS_NOT_READY', 'All players must be ready');
-    }
-
-    // Pre-validate room card balances BEFORE filling AI seats to avoid zombie AI on failure
-    this.validateStartRoomCards(room);
-
     const prevPlayersSnapshot = room.players.map((p) =>
       p ? { ...p } : null
     ) as InternalRoom['players'];
 
-    if (hasEmptySeat) {
-      this.fillRoomWithAi(room);
-    }
-
     try {
+      // Auto-ready the owner when clicking one-tap AI fill & start
+      if (fillAi) {
+        const ownerSeat = this.findUserSeat(room, userId);
+        if (ownerSeat !== null && room.players[ownerSeat] && !room.players[ownerSeat]!.isReady) {
+          room.players[ownerSeat]!.isReady = true;
+        }
+      }
+
+      const hasEmptySeat = room.players.some((p) => p === null);
+      if (hasEmptySeat && !fillAi && !room.config.allowAiFill) {
+        throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
+      }
+
+      // Verify all currently seated human players are ready BEFORE filling AI
+      if (!room.players.every((p) => p === null || p.isReady)) {
+        throw new HttpError(400, 'PLAYERS_NOT_READY', 'All players must be ready');
+      }
+
+      // Pre-validate room card balances BEFORE filling AI seats to avoid zombie AI on failure
+      this.validateStartRoomCards(room);
+
+      if (hasEmptySeat) {
+        this.fillRoomWithAi(room);
+      }
+
       this.beginMatch(room);
     } catch (err) {
-      // Roll back any newly added AI seats if match start fails
+      // Roll back any newly added AI seats or auto-readied owner state if match start fails
       room.players = prevPlayersSnapshot;
       throw err;
     }
@@ -692,11 +757,27 @@ export class RoomManager implements RoomApiHooks {
     }, this.config.matchmakingAiFillMs);
 
     queue.push({ userId: user.id, tier, enqueuedAt: Date.now(), timer });
-    this.sendToUser(user.id, { type: 'MATCH_STATUS', status: 'MATCHING', tier });
+    this.broadcastQueueStatus(tier);
 
     if (queue.length >= 4) {
       this.flushQueueToRoom(tier);
     }
+  }
+
+  public fillQuickMatchWithAi(userId: string): void {
+    for (const tier of ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const) {
+      const queue = this.matchQueues[tier];
+      const idx = queue.findIndex((e) => e.userId === userId);
+      if (idx >= 0) {
+        if (idx >= 4) {
+          const [entry] = queue.splice(idx, 1);
+          queue.unshift(entry);
+        }
+        this.flushQueueToRoom(tier);
+        return;
+      }
+    }
+    throw new HttpError(409, 'NOT_IN_MATCH_QUEUE', '当前未在快速匹配队列中');
   }
 
   public cancelQuickMatch(userId: string, notify = true): void {
@@ -707,7 +788,15 @@ export class RoomManager implements RoomApiHooks {
         clearTimeout(queue[idx].timer);
         queue.splice(idx, 1);
         if (notify) {
-          this.sendToUser(userId, { type: 'MATCH_STATUS', status: 'CANCELLED', tier });
+          this.sendToUser(userId, {
+            type: 'MATCH_STATUS',
+            status: 'CANCELLED',
+            tier,
+            queueCount: queue.length,
+          });
+        }
+        if (queue.length > 0) {
+          this.broadcastQueueStatus(tier);
         }
       }
     }
@@ -1034,6 +1123,19 @@ export class RoomManager implements RoomApiHooks {
   // Internal Game Lifecycle
   // ============================================================
 
+  private broadcastQueueStatus(tier: GoldTier): void {
+    const queue = this.matchQueues[tier];
+    const queueCount = queue.length;
+    for (const entry of queue) {
+      this.sendToUser(entry.userId, {
+        type: 'MATCH_STATUS',
+        status: 'MATCHING',
+        tier,
+        queueCount,
+      });
+    }
+  }
+
   private flushQueueToRoom(tier: GoldTier): void {
     const queue = this.matchQueues[tier];
     if (queue.length === 0) return;
@@ -1041,6 +1143,9 @@ export class RoomManager implements RoomApiHooks {
     const batch = queue.splice(0, 4);
     for (const entry of batch) {
       clearTimeout(entry.timer);
+    }
+    if (queue.length > 0) {
+      this.broadcastQueueStatus(tier);
     }
 
     const tierCfg = GOLD_TIER_CONFIGS[tier];
@@ -1115,29 +1220,66 @@ export class RoomManager implements RoomApiHooks {
     this.roomsByCode.set(roomCode, room);
 
     for (const u of validUsers) {
-      this.sendToUser(u.id, { type: 'MATCH_STATUS', status: 'MATCHED', tier, roomCode });
+      this.sendToUser(u.id, {
+        type: 'MATCH_STATUS',
+        status: 'MATCHED',
+        tier,
+        roomCode,
+        queueCount: validUsers.length,
+      });
     }
     this.beginMatch(room);
   }
 
+  private createAiPlayer(room: InternalRoom, seat: SeatIndex): RoomPlayerInfo {
+    const usedNames = new Set<string>();
+    const usedAvatars = new Set<string>();
+    for (const p of room.players) {
+      if (p) {
+        usedNames.add(p.nickname);
+        usedAvatars.add(p.avatar);
+      }
+    }
+
+    let pickedIdx = AI_NAMES.findIndex(
+      (name, idx) => !usedNames.has(name) && !usedAvatars.has(AI_AVATARS[idx % AI_AVATARS.length])
+    );
+    if (pickedIdx < 0) {
+      pickedIdx = AI_NAMES.findIndex((name) => !usedNames.has(name));
+    }
+    if (pickedIdx < 0) {
+      pickedIdx = seat % AI_NAMES.length;
+    }
+
+    let nickname = AI_NAMES[pickedIdx];
+    if (usedNames.has(nickname)) {
+      nickname = `${nickname}${seat + 1}`;
+    }
+
+    let avatar = AI_AVATARS[pickedIdx % AI_AVATARS.length];
+    if (usedAvatars.has(avatar)) {
+      const altAvatar = AI_AVATARS.find((a) => !usedAvatars.has(a));
+      if (altAvatar) avatar = altAvatar;
+    }
+
+    return {
+      seat,
+      userId: `ai_${room.roomCode}_${seat}`,
+      nickname,
+      avatar,
+      isAi: true,
+      isReady: true,
+      isOnline: true,
+      isAutoPlay: false,
+      gold: 20000,
+      score: 0,
+    };
+  }
+
   private fillRoomWithAi(room: InternalRoom): void {
-    let aiIdx = 0;
     for (const seat of ALL_SEATS) {
       if (room.players[seat] === null) {
-        const name = AI_NAMES[aiIdx % AI_NAMES.length];
-        room.players[seat] = {
-          seat,
-          userId: `ai_${room.roomCode}_${seat}`,
-          nickname: name,
-          avatar: AI_AVATARS[aiIdx % AI_AVATARS.length],
-          isAi: true,
-          isReady: true,
-          isOnline: true,
-          isAutoPlay: false,
-          gold: 20000,
-          score: 0,
-        };
-        aiIdx += 1;
+        room.players[seat] = this.createAiPlayer(room, seat);
       }
     }
   }

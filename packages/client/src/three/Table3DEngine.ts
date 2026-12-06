@@ -39,18 +39,18 @@ const FELT_D = 9.2;
 const RAIL_W = 0.85;
 const RAIL_H = 0.38;
 
-// Low authentic 2-column Hunan deck stack (DECK_TILE_SCALE_Y=0.58 eliminates side-stripe moire)
-const DECK_COL_LEFT_X = -1.48;
-const DECK_COL_RIGHT_X = -0.82;
+// Low authentic 2-column Hunan deck stack (scaled cleanly for 0.64x0.85 single-face jade tiles)
+const DECK_COL_LEFT_X = -1.56;
+const DECK_COL_RIGHT_X = -0.80;
 const DECK_Z = 0.08;
 const DECK_MAX_PER_COL = 12;
-const DECK_TILE_SCALE_XZ = 0.88;
+const DECK_TILE_SCALE_XZ = 1.06;
 const DECK_TILE_SCALE_Y = 0.58;
 const DECK_STEP_Y = 0.068;
 
-// Centered 3D hero spotlight anchor (clear of top avatar & bottom 3D hand)
+// Centered 3D hero spotlight anchor (bold 1.48x scale for unmistakable single-upright hero character)
 const SPOTLIGHT_POS = new THREE.Vector3(0.95, 0.24, 0.10);
-const SPOTLIGHT_SCALE = 1.28;
+const SPOTLIGHT_SCALE = 1.48;
 const SPOTLIGHT_TILT_X = -0.22;
 
 // Dual camera presets (pitch ~53deg classic3d, ~70.5deg top3d)
@@ -964,12 +964,12 @@ export class Table3DEngine {
     this.deckBaseRing = new THREE.Mesh(deckRingGeom, this.deckBaseRingMat);
     this.deckBaseRing.rotation.x = -Math.PI / 2;
     this.deckBaseRing.position.set((DECK_COL_LEFT_X + DECK_COL_RIGHT_X) / 2, 0.0025, DECK_Z);
-    this.deckBaseRing.scale.set(1.02, 0.88, 1);
+    this.deckBaseRing.scale.set(0.96, 0.72, 1);
     this.deckBaseRing.renderOrder = 1;
     this.scene.add(this.deckBaseRing);
 
     // Soft feathered pure antique warm-gold halo beneath center spotlight hero tile (NormalBlending: 0% mint cast on emerald felt, +0 DC!)
-    const spotRingGeom = new THREE.PlaneGeometry(2.05, 2.05);
+    const spotRingGeom = new THREE.PlaneGeometry(1.92, 1.92);
     this.spotlightHaloMat = new THREE.MeshBasicMaterial({
       map: this.textures.inkShockwaveTex,
       color: 0xff9422,
@@ -988,8 +988,8 @@ export class Table3DEngine {
     this.spotlightHaloRing.visible = false;
     this.scene.add(this.spotlightHaloRing);
 
-    // Pure antique warm-gold glow halo beneath the latest discard tile (NormalBlending: 0% mint cast on emerald felt!)
-    const frameGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.72, TILE_LENGTH * 1.42);
+    // Pure antique warm-gold glow halo beneath the latest discard tile (1.56x1.48 hugs 0.64x0.85 evenly!)
+    const frameGeom = new THREE.PlaneGeometry(TILE_WIDTH * 1.56, TILE_LENGTH * 1.48);
     this.latestDiscardFrameMat = new THREE.MeshBasicMaterial({
       map: this.textures.latestDiscardHaloTex,
       color: 0xffffff,
@@ -1777,7 +1777,8 @@ export class Table3DEngine {
       const isTop = rel === 2;
       const scaleW = isTop ? 0.68 : 0.64;
       const scaleH = 0.88;
-      const scaleL = isTop ? 0.62 : 0.64;
+      // Sleek stately standing height calibrated for single-face TILE_LENGTH = 0.85 (~0.99 top / ~1.04 sides)
+      const scaleL = isTop ? 1.16 : 1.22;
       const tileW = TILE_WIDTH * scaleW;
       const tileStandingH = TILE_LENGTH * scaleL;
       const maxSpan = isTop ? 7.0 : 5.6;
@@ -1899,8 +1900,8 @@ export class Table3DEngine {
       const isOpponent = rel !== 0;
 
       const totalTiles = melds.reduce((acc, m) => acc + m.tiles.length, 0);
-      const maxSpan = rel === 0 ? 4.05 : rel === 2 ? 5.8 : 4.30;
-      const baseScale = rel === 0 ? 0.86 : rel === 2 ? 0.74 : 0.84;
+      const maxSpan = rel === 0 ? 4.25 : rel === 2 ? 6.0 : 4.45;
+      const baseScale = rel === 0 ? 0.92 : rel === 2 ? 0.82 : 0.90;
       const widthBoost = 1.04;
       const groupGapUnit = 0.16;
       const rawSpan =
@@ -2041,19 +2042,19 @@ export class Table3DEngine {
       const pool = this.discardPools[rel];
       const count = tiles ? tiles.length : 0;
       const perRow = rel === 0 || rel === 2 ? 8 : 7;
-      // Adaptive late-game compaction: zero overlap across 1..5 melds & 1..20 discards/seat!
+      // Adaptive late-game compaction calibrated for compact 0.64x0.85 single-face tiles (zero overlap across 1..20 discards/seat!)
       const scale =
         rel === 2
           ? count > 8
-            ? 0.65
-            : 0.72
+            ? 0.74
+            : 0.82
           : rel === 0
             ? count > 8
-              ? 0.67
-              : 0.74
+              ? 0.76
+              : 0.84
             : count > 6
-              ? 0.66
-              : 0.74;
+              ? 0.74
+              : 0.82;
       const sx = scale * 1.04;
       const sy = scale;
       const sz = scale;
@@ -2095,21 +2096,21 @@ export class Table3DEngine {
 
         if (rel === 0) {
           // Self discards: Row 1+ shingles neatly forward-upward so tiles NEVER bury behind 3D hand!
-          x = -1.04 + col * step;
-          z = 1.72 + Math.min(row, 2) * 0.34;
+          x = -1.02 + col * step;
+          z = 1.66 + Math.min(row, 2) * 0.28;
         } else if (rel === 2) {
           const rowCount = Math.min(perRow, count - row * perRow);
           const startX = ((rowCount - 1) * step) / 2;
           x = startX - col * step;
-          z = -1.39 - Math.min(row, 2) * 0.08;
+          z = -1.42 - Math.min(row, 2) * 0.22;
         } else if (rel === 3) {
-          // West discards: Row 1+ shingles neatly rightward, strictly clear of the 2-column 3D deck!
-          x = -3.32 + Math.min(row, 1) * 0.54 + Math.max(0, row - 1) * 0.34;
-          z = -1.76 + col * step;
+          // West discards: Row 1+ shingles neatly rightward, strictly clear of both West melds and 2-column 3D deck!
+          x = -3.48 + Math.min(row, 1) * 0.64 + Math.max(0, row - 1) * 0.42;
+          z = -1.94 + col * step;
         } else {
-          // East discards: Row 1+ shingles neatly leftward, strictly clear of the spotlight hero tile!
-          x = 3.32 - Math.min(row, 1) * 0.54 - Math.max(0, row - 1) * 0.34;
-          z = 0.88 - col * step;
+          // East discards: Row 1+ shingles neatly leftward, strictly clear of both East melds and spotlight hero tile!
+          x = 3.48 - Math.min(row, 1) * 0.64 - Math.max(0, row - 1) * 0.42;
+          z = 1.24 - col * step;
         }
 
         const baseY = tileH * 0.5 + extraY;
@@ -2282,7 +2283,7 @@ export class Table3DEngine {
           kind: 'discard',
           startPos,
           endPos: SPOTLIGHT_POS.clone(),
-          startScale: 0.92,
+          startScale: 1.08,
           endScale: SPOTLIGHT_SCALE,
           startRotX: -0.35,
           startRotY: spinY,
@@ -2293,7 +2294,7 @@ export class Table3DEngine {
           landed: false,
         };
         this.spotlightMesh.position.copy(startPos);
-        this.spotlightMesh.scale.setScalar(0.92);
+        this.spotlightMesh.scale.setScalar(1.08);
         this.spotlightMesh.rotation.set(-0.35, spinY, spinZ);
       }
     } else if (!this.spotlightAnim) {

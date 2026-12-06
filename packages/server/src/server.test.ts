@@ -1837,3 +1837,237 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     await app.stop();
   }
 });
+
+test('v2.4.1 optional AI fill: ADD_AI / REMOVE_AI, human priority over AI, owner auto-ready START_GAME, and QUICK_MATCH_FILL_AI + queueCount', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    turnTimeoutMs: 4000,
+    // Intentionally long timeout so QUICK_MATCH_FILL_AI proves immediate flush
+    matchmakingAiFillMs: 15000,
+    dissolveTimeoutMs: 2000,
+    httpRateLimitPerMin: 1000,
+    wsRateLimitPerSec: 200,
+    sandboxPayment: true,
+    testMaxAssets: false,
+    antiAddictionStrict: false,
+    adminApiKey: 'test-admin-key',
+  });
+  const { baseUrl, wsUrl } = await app.start();
+
+  try {
+    // Verify default matchmakingAiFillMs in loadConfig() is 6000ms
+    const prevEnv = process.env.MATCHMAKING_AI_FILL_MS;
+    delete process.env.MATCHMAKING_AI_FILL_MS;
+    try {
+      assert.equal(loadConfig().matchmakingAiFillMs, 6000);
+    } finally {
+      if (prevEnv !== undefined) process.env.MATCHMAKING_AI_FILL_MS = prevEnv;
+    }
+
+    const g1 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '房主小陈' } }
+    );
+    const g2 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '好友阿明' } }
+    );
+    const g3 = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '排队小丽' } }
+    );
+    assert.equal(g1.body.ok, true);
+    assert.equal(g2.body.ok, true);
+    assert.equal(g3.body.ok, true);
+    if (!g1.body.ok || !g2.body.ok || !g3.body.ok) return;
+    const u2Id = g2.body.data.user.id;
+
+    const c1 = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g1.body.data.tokens.accessToken)}`);
+    const c2 = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g2.body.data.tokens.accessToken)}`);
+    const c3 = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(g3.body.data.tokens.accessToken)}`);
+    await c1.waitFor((m) => m.type === 'AUTH_OK');
+    await c2.waitFor((m) => m.type === 'AUTH_OK');
+    await c3.waitFor((m) => m.type === 'AUTH_OK');
+
+    // 1. Owner creates friend room and manually adds AI to explicit seat 2, then auto-seats 1 & 3
+    c1.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: false } });
+    const created = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    const roomCode = created.room.roomCode;
+    assert.equal(created.room.players.filter((p) => p !== null).length, 1);
+
+    // Explicit seat 2
+    c1.send({ type: 'ADD_AI', seat: 2 });
+    const afterAddSeat2 = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[2]?.isAi === true
+    );
+    assert.equal(afterAddSeat2.room.status, 'WAITING');
+    assert.equal(afterAddSeat2.room.players[2]?.isReady, true);
+    assert.equal(afterAddSeat2.room.players[2]?.isOnline, true);
+    assert.equal(afterAddSeat2.room.players[1], null);
+
+    // Auto-seat -> fills first empty seat (seat 1)
+    c1.send({ type: 'ADD_AI' });
+    const afterAddAuto1 = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[1]?.isAi === true
+    );
+    assert.equal(afterAddAuto1.room.status, 'WAITING');
+
+    // Fill final seat 3 -> ALL 4 seats occupied, MUST stay WAITING (no auto-start on ADD_AI)
+    c1.send({ type: 'ADD_AI' });
+    const afterAddFull = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players.every((p) => p !== null)
+    );
+    assert.equal(afterAddFull.room.status, 'WAITING');
+    const aiNames = afterAddFull.room.players.filter((p) => p?.isAi).map((p) => p!.nickname);
+    const aiAvatars = afterAddFull.room.players.filter((p) => p?.isAi).map((p) => p!.avatar);
+    assert.equal(new Set(aiNames).size, 3, 'All 3 AI names in room must be distinct');
+    assert.equal(new Set(aiAvatars).size, 3, 'All 3 AI avatars in room must be distinct');
+
+    // 2. Real friend joins full WAITING room with AIs -> replaces last AI seat (seat 3) & stays WAITING
+    c2.send({ type: 'JOIN_ROOM', roomCode });
+    const afterFriendJoin = await c2.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[3]?.userId === u2Id
+    );
+    assert.equal(afterFriendJoin.room.status, 'WAITING');
+    assert.equal(afterFriendJoin.room.players[3]?.isAi, false);
+    assert.equal(afterFriendJoin.room.players[1]?.isAi, true);
+    assert.equal(afterFriendJoin.room.players[2]?.isAi, true);
+
+    // 3. Non-owner (c2) cannot ADD_AI or REMOVE_AI -> 403 NOT_ROOM_OWNER
+    c2.send({ type: 'REMOVE_AI', seat: 2 });
+    const nonOwnerRmErr = await c2.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR'
+    );
+    assert.equal(nonOwnerRmErr.code, 'NOT_ROOM_OWNER');
+
+    c2.send({ type: 'ADD_AI' });
+    const nonOwnerAddErr = await c2.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR'
+    );
+    assert.equal(nonOwnerAddErr.code, 'NOT_ROOM_OWNER');
+
+    // 4. Owner removes AI at seat 2 -> seat 2 becomes null; removing human seat 3 fails NOT_AI_SEAT
+    c1.send({ type: 'REMOVE_AI', seat: 2 });
+    const afterRemoveSeat2 = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[2] === null
+    );
+    assert.equal(afterRemoveSeat2.room.status, 'WAITING');
+
+    c1.send({ type: 'REMOVE_AI', seat: 3 });
+    const notAiErr = await c1.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR'
+    );
+    assert.equal(notAiErr.code, 'NOT_AI_SEAT');
+
+    // 5. Owner toggles ready OFF, then clicks START_GAME { fillAi: true } -> auto-readies owner, fills seat 2 with distinct AI, starts match!
+    c1.send({ type: 'READY', ready: false });
+    await c1.waitFor(
+      (m) => m.type === 'ROOM_STATE' && m.room.players[0]?.isReady === false
+    );
+
+    c1.send({ type: 'START_GAME', fillAi: true });
+    const playingRoom = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING'
+    );
+    assert.equal(playingRoom.room.players[0]?.isReady, true);
+    assert.equal(playingRoom.room.players[1]?.isAi, true);
+    assert.equal(playingRoom.room.players[2]?.isAi, true);
+    assert.notEqual(
+      playingRoom.room.players[1]?.nickname,
+      playingRoom.room.players[2]?.nickname,
+      'Auto-filled AI must not duplicate existing AI name'
+    );
+    assert.notEqual(
+      playingRoom.room.players[1]?.avatar,
+      playingRoom.room.players[2]?.avatar,
+      'Auto-filled AI must not duplicate existing AI avatar'
+    );
+    await c1.waitFor((m) => m.type === 'GAME_STATE');
+    await c2.waitFor((m) => m.type === 'GAME_STATE');
+
+    // Dissolve the friend room cleanly so c1/c2 are free for quick match test
+    c1.send({ type: 'REQUEST_DISSOLVE' });
+    c2.send({ type: 'VOTE_DISSOLVE', agree: true });
+    await c1.waitFor((m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true);
+    await c2.waitFor((m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true);
+
+    // 6. QUICK_MATCH queueCount broadcasts + CANCEL_MATCH update + QUICK_MATCH_FILL_AI immediate flush
+    c1.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    const q1First = await c1.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 1
+    );
+    assert.equal(q1First.queueCount, 1);
+
+    c2.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    const q1Second = await c1.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 2
+    );
+    const q2Second = await c2.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 2
+    );
+    assert.equal(q1Second.queueCount, 2);
+    assert.equal(q2Second.queueCount, 2);
+
+    // c3 joins (queueCount -> 3), then cancels (remaining c1 & c2 receive queueCount -> 2)
+    c3.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    await c1.waitFor(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 3
+    );
+    await c3.waitFor(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 3
+    );
+
+    c3.send({ type: 'CANCEL_MATCH' });
+    await c3.waitFor((m) => m.type === 'MATCH_STATUS' && m.status === 'CANCELLED');
+    await c1.waitFor(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 2
+    );
+
+    // c3 is NOT in queue -> QUICK_MATCH_FILL_AI returns NOT_IN_MATCH_QUEUE
+    c3.send({ type: 'QUICK_MATCH_FILL_AI' });
+    const notQueuedErr = await c3.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR'
+    );
+    assert.equal(notQueuedErr.code, 'NOT_IN_MATCH_QUEUE');
+
+    // c1 clicks QUICK_MATCH_FILL_AI -> immediately matches c1 + c2 + 2 AI (well before 15s timer!)
+    const flushStart = Date.now();
+    c1.send({ type: 'QUICK_MATCH_FILL_AI' });
+    const m1 = await c1.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHED',
+      3000
+    );
+    const m2 = await c2.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHED',
+      3000
+    );
+    assert.ok(Date.now() - flushStart < 3000, 'QUICK_MATCH_FILL_AI must flush immediately without waiting for timeout');
+    assert.ok(m1.roomCode);
+    assert.equal(m1.roomCode, m2.roomCode, 'Both queued humans must be placed in the same room');
+
+    const qmRoom = await c1.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.roomCode === m1.roomCode && m.room.status === 'PLAYING'
+    );
+    assert.equal(qmRoom.room.players.filter((p) => p !== null && !p.isAi).length, 2);
+    assert.equal(qmRoom.room.players.filter((p) => p !== null && p.isAi).length, 2);
+    await c1.waitFor((m) => m.type === 'GAME_STATE');
+    await c2.waitFor((m) => m.type === 'GAME_STATE');
+
+    await c1.close();
+    await c2.close();
+    await c3.close();
+  } finally {
+    await app.stop();
+  }
+});

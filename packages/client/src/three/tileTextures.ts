@@ -65,11 +65,14 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Draws a high-DPI 256x512 authentic Hunan Zipai face onto both color and engraved-bump canvases.
- * Features ancient Xuan-paper grain + warm amber edge halo, double-thin key-fret inner frame with
- * Ruyi stepped corners, Big-tile double-ring floral medallion ("双环花边古圆徽") vs Small-tile
- * unringed calligraphy + delicate waist longevity-calyx ornament + calligraphic arc accents.
- * Supports seamless live redraw when custom brushwork WebFonts finish loading (`document.fonts.ready`).
+ * Draws a high-DPI 256x336 single-upright jade-bone Hunan Zipai face onto both color and engraved-bump canvases.
+ * Eliminates the old dual-headed inverted character completely ("1字 = 1张牌") so every stacked tile is
+ * instantly countable and readable at a glance:
+ * - Centered slightly upward (`cy = 152`, ~45.2% height) so 78% vertical stacking leaves 100% of every character
+ *   and medallion unobstructed;
+ * - Big ranks (`壹~拾`): regal double-ring floral medallion (`rOuter=94, rInner=82`, 8 golden pearls) + 144px bold upright calligraphy;
+ * - Small ranks (`一~十`): strictly unringed 176px bold upright calligraphy + airy top cloud-brow whisper arc;
+ * - Purely ornamental miniature antique-gold diamond finial at the foot (`y = 294`, zero extra characters).
  */
 function paintZipaiFaceCanvases(
   colorCanvas: HTMLCanvasElement,
@@ -87,12 +90,12 @@ function paintZipaiFaceCanvases(
   const red = isRedRank(v);
   const fontStack = resolveCalligraphyFont();
 
-  // 1. Warm Ancient Xuan-Paper Ivory Gradient (#fcf6e8 -> #f6ebd4 -> #eedfc0 -> #e4cfa8)
+  // 1. Warm Ancient Xuan-Paper Ivory Gradient (#fcf6e8 -> #f7edd6 -> #eedfc0 -> #e2cb9f)
   const bg = ctx.createLinearGradient(0, 0, W * 0.85, H);
   bg.addColorStop(0, '#fcf6e8');
-  bg.addColorStop(0.30, '#f7edd6');
+  bg.addColorStop(0.28, '#f7edd6');
   bg.addColorStop(0.72, '#eedfc0');
-  bg.addColorStop(1, '#e4cfa8');
+  bg.addColorStop(1, '#e2cb9f');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -108,10 +111,10 @@ function paintZipaiFaceCanvases(
   bCtx.lineWidth = 1.05;
   ctx.beginPath();
   bCtx.beginPath();
-  for (let i = 0; i < 68; i++) {
+  for (let i = 0; i < 48; i++) {
     const x = rand() * W;
     const y = rand() * H;
-    const len = 7 + rand() * 19;
+    const len = 7 + rand() * 17;
     const ang = rand() * Math.PI;
     const mx = x + Math.cos(ang) * len * 0.5 + (rand() - 0.5) * 4;
     const my = y + Math.sin(ang) * len * 0.5 + (rand() - 0.5) * 4;
@@ -126,7 +129,7 @@ function paintZipaiFaceCanvases(
   bCtx.stroke();
 
   // Subtle natural mineral flecks embedded in traditional Xuan cardstock
-  for (let i = 0; i < 44; i++) {
+  for (let i = 0; i < 32; i++) {
     const x = rand() * W;
     const y = rand() * H;
     const r = 0.7 + rand() * 1.1;
@@ -135,27 +138,27 @@ function paintZipaiFaceCanvases(
   }
 
   // Warm amber antique perimeter micro-halo (tactile aged-ivory edge depth, anti-flat!)
-  const edgeHalo = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.24, W * 0.5, H * 0.5, H * 0.58);
+  const edgeHalo = ctx.createRadialGradient(W * 0.5, H * 0.48, W * 0.24, W * 0.5, H * 0.48, H * 0.62);
   edgeHalo.addColorStop(0, 'rgba(255, 252, 244, 0.0)');
-  edgeHalo.addColorStop(0.68, 'rgba(202, 162, 98, 0.04)');
-  edgeHalo.addColorStop(0.90, 'rgba(176, 128, 62, 0.12)');
-  edgeHalo.addColorStop(1, 'rgba(146, 98, 40, 0.22)');
+  edgeHalo.addColorStop(0.66, 'rgba(202, 162, 98, 0.04)');
+  edgeHalo.addColorStop(0.88, 'rgba(176, 128, 62, 0.13)');
+  edgeHalo.addColorStop(1, 'rgba(142, 94, 38, 0.24)');
   ctx.fillStyle = edgeHalo;
   ctx.fillRect(0, 0, W, H);
 
-  // Soft top-to-bottom Xuan-paper silk sheen
+  // Crisp top ivory highlight & subtle aged bottom shading so stacked tile edges read unmistakably
   const sheen = ctx.createLinearGradient(0, 0, 0, H);
-  sheen.addColorStop(0, 'rgba(255, 253, 245, 0.30)');
-  sheen.addColorStop(0.24, 'rgba(255, 250, 236, 0.04)');
-  sheen.addColorStop(0.84, 'rgba(182, 142, 78, 0.04)');
-  sheen.addColorStop(1, 'rgba(148, 106, 48, 0.12)');
+  sheen.addColorStop(0, 'rgba(255, 254, 248, 0.36)');
+  sheen.addColorStop(0.16, 'rgba(255, 250, 236, 0.05)');
+  sheen.addColorStop(0.82, 'rgba(178, 136, 72, 0.05)');
+  sheen.addColorStop(1, 'rgba(142, 98, 42, 0.16)');
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
 
   // 2. Authentic Hunan Zipai Double-Thin Key-Fret Inner Frame + Four-Corner Ruyi Stepped Brackets
-  const outerFrameColor = red ? 'rgba(184, 34, 28, 0.56)' : 'rgba(66, 48, 32, 0.54)';
-  const innerFrameColor = red ? 'rgba(208, 136, 46, 0.48)' : 'rgba(174, 134, 66, 0.46)';
-  const ruyiColor = red ? 'rgba(186, 36, 30, 0.62)' : 'rgba(92, 68, 42, 0.58)';
+  const outerFrameColor = red ? 'rgba(184, 34, 28, 0.58)' : 'rgba(66, 48, 32, 0.56)';
+  const innerFrameColor = red ? 'rgba(208, 136, 46, 0.50)' : 'rgba(174, 134, 66, 0.48)';
+  const ruyiColor = red ? 'rgba(186, 36, 30, 0.64)' : 'rgba(92, 68, 42, 0.60)';
 
   ctx.strokeStyle = outerFrameColor;
   ctx.lineWidth = 3.2;
@@ -178,28 +181,25 @@ function paintZipaiFaceCanvases(
     ctx.translate(cx, cy);
     ctx.scale(sx, sy);
     ctx.strokeStyle = ruyiColor;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.1;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Outer L-stepped fret
     ctx.beginPath();
-    ctx.moveTo(0, 22);
+    ctx.moveTo(0, 18);
     ctx.lineTo(0, 4);
     ctx.quadraticCurveTo(0, 0, 4, 0);
-    ctx.lineTo(22, 0);
-    // Inner Ruyi notched return hook
-    ctx.moveTo(0, 11);
-    ctx.lineTo(8, 11);
-    ctx.lineTo(8, 7);
-    ctx.moveTo(11, 0);
-    ctx.lineTo(11, 8);
-    ctx.lineTo(7, 8);
+    ctx.lineTo(18, 0);
+    ctx.moveTo(0, 9.5);
+    ctx.lineTo(7, 9.5);
+    ctx.lineTo(7, 6);
+    ctx.moveTo(9.5, 0);
+    ctx.lineTo(9.5, 7);
+    ctx.lineTo(6, 7);
     ctx.stroke();
 
-    // Tiny auspicious pearl dot tucked in the Ruyi corner
     ctx.fillStyle = innerFrameColor;
     ctx.beginPath();
-    ctx.arc(5, 5, 2.0, 0, Math.PI * 2);
+    ctx.arc(4.5, 4.5, 1.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   };
@@ -208,35 +208,36 @@ function paintZipaiFaceCanvases(
   drawRuyiCorner(21, H - 21, 1, -1);
   drawRuyiCorner(W - 21, H - 21, -1, -1);
 
-  const drawHead = (targetCtx: CanvasRenderingContext2D, isBump: boolean) => {
+  // 3. Single Monumental Upright Character centered slightly upward (`cy = 152` ≈ 45.2% of 336)
+  //    Strictly 17%..73% vertical span -> 100% unobstructed under 78% vertical stacking!
+  const drawSingleUprightCharacter = (targetCtx: CanvasRenderingContext2D, isBump: boolean) => {
     const cx = W / 2;
-    const cy = 122;
+    const cy = 152;
 
     if (isBig) {
-      // BIG CHARACTERS (壹~拾): Authentic Double-Ring Floral Medallion ("双环花边古圆徽")
-      const rOuter = 89;
-      const rInner = 78;
+      // BIG CHARACTERS (壹~拾): Regal Double-Ring Floral Medallion ("双环花边古圆徽")
+      const rOuter = 94;
+      const rInner = 82;
       if (!isBump) {
-        // Subtle warm imperial gold-tinted medallion wash inside the circle
-        const medGrad = targetCtx.createRadialGradient(cx, cy - 10, 12, cx, cy, rOuter);
+        const medGrad = targetCtx.createRadialGradient(cx, cy - 12, 12, cx, cy, rOuter);
         if (red) {
-          medGrad.addColorStop(0, 'rgba(255, 246, 218, 0.32)');
-          medGrad.addColorStop(0.68, 'rgba(204, 46, 36, 0.065)');
-          medGrad.addColorStop(1, 'rgba(180, 32, 26, 0.11)');
+          medGrad.addColorStop(0, 'rgba(255, 246, 218, 0.34)');
+          medGrad.addColorStop(0.66, 'rgba(204, 46, 36, 0.068)');
+          medGrad.addColorStop(1, 'rgba(180, 32, 26, 0.12)');
         } else {
-          medGrad.addColorStop(0, 'rgba(255, 248, 224, 0.30)');
-          medGrad.addColorStop(0.68, 'rgba(182, 142, 72, 0.08)');
-          medGrad.addColorStop(1, 'rgba(56, 40, 26, 0.10)');
+          medGrad.addColorStop(0, 'rgba(255, 248, 224, 0.32)');
+          medGrad.addColorStop(0.66, 'rgba(182, 142, 72, 0.085)');
+          medGrad.addColorStop(1, 'rgba(56, 40, 26, 0.11)');
         }
         targetCtx.fillStyle = medGrad;
         targetCtx.beginPath();
         targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
         targetCtx.fill();
 
-        // Ultra-faint concentric antique cloud-ring watermark inside medallion
+        // Subtle dashed antique cloud-ring filigree watermark inside medallion
         targetCtx.save();
-        targetCtx.strokeStyle = red ? 'rgba(202, 130, 52, 0.16)' : 'rgba(166, 128, 66, 0.18)';
-        targetCtx.lineWidth = 1.4;
+        targetCtx.strokeStyle = red ? 'rgba(202, 130, 52, 0.17)' : 'rgba(166, 128, 66, 0.19)';
+        targetCtx.lineWidth = 1.5;
         targetCtx.setLineDash([6, 6]);
         targetCtx.beginPath();
         targetCtx.arc(cx, cy, rInner - 7, 0, Math.PI * 2);
@@ -248,63 +249,58 @@ function paintZipaiFaceCanvases(
       targetCtx.strokeStyle = isBump
         ? '#686868'
         : red
-          ? 'rgba(188, 26, 26, 0.90)'
-          : 'rgba(42, 32, 24, 0.88)';
-      targetCtx.lineWidth = 6.2;
+          ? 'rgba(188, 26, 26, 0.92)'
+          : 'rgba(42, 32, 24, 0.90)';
+      targetCtx.lineWidth = 6.6;
       targetCtx.beginPath();
       targetCtx.arc(cx, cy, rOuter, 0, Math.PI * 2);
       targetCtx.stroke();
 
-      // Inner refined golden filigree ring + 8 delicate floral lace beads between double rings
+      // Inner refined golden filigree ring + 8 delicate floral lace pearls between rings
       targetCtx.strokeStyle = isBump
         ? '#8c8c8c'
         : red
-          ? 'rgba(204, 110, 54, 0.68)'
-          : 'rgba(162, 124, 66, 0.72)';
-      targetCtx.lineWidth = 2.2;
+          ? 'rgba(204, 110, 54, 0.70)'
+          : 'rgba(162, 124, 66, 0.74)';
+      targetCtx.lineWidth = 2.3;
       targetCtx.beginPath();
       targetCtx.arc(cx, cy, rInner, 0, Math.PI * 2);
       targetCtx.stroke();
 
       if (!isBump) {
         const rMid = (rOuter + rInner) * 0.5;
-        targetCtx.fillStyle = red ? 'rgba(196, 46, 36, 0.62)' : 'rgba(148, 110, 54, 0.68)';
+        targetCtx.fillStyle = red ? 'rgba(196, 46, 36, 0.66)' : 'rgba(148, 110, 54, 0.72)';
         for (let k = 0; k < 8; k++) {
           const ang = (k * Math.PI) / 4;
           const bx = cx + Math.cos(ang) * rMid;
           const by = cy + Math.sin(ang) * rMid;
           targetCtx.beginPath();
-          targetCtx.arc(bx, by, k % 2 === 0 ? 2.4 : 1.7, 0, Math.PI * 2);
+          targetCtx.arc(bx, by, k % 2 === 0 ? 2.6 : 1.8, 0, Math.PI * 2);
           targetCtx.fill();
         }
       }
     } else if (!isBump) {
-      // SMALL CHARACTERS (一~十): Strictly NO outer ring; add airy upper/lower calligraphic arc accents ("极细云弧托饰")
+      // SMALL CHARACTERS (一~十): Strictly NO outer ring; add airy upper cloud-brow whisper arc ("顶部轻云眉弧")
       targetCtx.save();
-      targetCtx.strokeStyle = red ? 'rgba(196, 56, 42, 0.34)' : 'rgba(148, 114, 62, 0.38)';
-      targetCtx.lineWidth = 2.0;
+      targetCtx.strokeStyle = red ? 'rgba(196, 56, 42, 0.36)' : 'rgba(148, 114, 62, 0.40)';
+      targetCtx.lineWidth = 2.2;
       targetCtx.lineCap = 'round';
-      // Subtle top brow whisper arc
       targetCtx.beginPath();
-      targetCtx.arc(cx, cy + 16, 74, -Math.PI * 0.68, -Math.PI * 0.32);
-      targetCtx.stroke();
-      // Subtle lower cradle whisper arc above waist ornament
-      targetCtx.beginPath();
-      targetCtx.arc(cx, cy - 12, 76, Math.PI * 0.34, Math.PI * 0.66);
+      targetCtx.arc(cx, cy + 20, 108, -Math.PI * 0.64, -Math.PI * 0.36);
       targetCtx.stroke();
       targetCtx.restore();
     }
 
-    const fontSize = isBig ? 124 : 152;
+    const fontSize = isBig ? 144 : 176;
     targetCtx.font = `900 ${fontSize}px ${fontStack}`;
     targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
     targetCtx.lineJoin = 'round';
-    const textY = cy + (isBig ? 5 : 6);
+    const textY = cy + (isBig ? 6 : 7);
 
     if (isBump) {
       // Engraved intaglio ("阴刻") character depression so raking light kisses stroke rims
-      targetCtx.lineWidth = isBig ? 6.4 : 7.2;
+      targetCtx.lineWidth = isBig ? 7.0 : 7.8;
       targetCtx.strokeStyle = '#606060';
       targetCtx.strokeText(char, cx, textY);
       targetCtx.fillStyle = '#404040';
@@ -313,127 +309,90 @@ function paintZipaiFaceCanvases(
     }
 
     // Subtle ivory intaglio lower-right bevel highlight for sculpted carved-jade depth
-    targetCtx.fillStyle = 'rgba(255, 252, 240, 0.72)';
-    targetCtx.fillText(char, cx + 1.8, textY + 2.0);
+    targetCtx.fillStyle = 'rgba(255, 252, 240, 0.76)';
+    targetCtx.fillText(char, cx + 2.0, textY + 2.2);
 
-    // Rich vertical palace-cinnabar (#c21d1d -> #8b1010) / deep Huizhou-ink (#201b18 -> #0c0a08) gradient
-    const inkGrad = targetCtx.createLinearGradient(0, cy - 66, 0, cy + 68);
+    // Rich vertical palace-cinnabar (#c41e1e -> #890f0f) / deep Huizhou-ink (#201b18 -> #0b0907) gradient
+    const inkGrad = targetCtx.createLinearGradient(0, cy - 76, 0, cy + 78);
     if (red) {
-      inkGrad.addColorStop(0, '#c21d1d');
+      inkGrad.addColorStop(0, '#c41e1e');
       inkGrad.addColorStop(0.52, '#a71616');
-      inkGrad.addColorStop(1, '#8b1010');
+      inkGrad.addColorStop(1, '#890f0f');
     } else {
       inkGrad.addColorStop(0, '#201b18');
       inkGrad.addColorStop(0.55, '#151210');
-      inkGrad.addColorStop(1, '#0c0a08');
+      inkGrad.addColorStop(1, '#0b0907');
     }
 
-    targetCtx.lineWidth = isBig ? 4.2 : 4.8;
+    targetCtx.lineWidth = isBig ? 4.6 : 5.4;
     targetCtx.strokeStyle = red ? '#8c1012' : '#0f0c0a';
     targetCtx.strokeText(char, cx, textY);
     targetCtx.fillStyle = inkGrad;
     targetCtx.fillText(char, cx, textY);
   };
 
-  drawHead(ctx, false);
-  drawHead(bCtx, true);
+  drawSingleUprightCharacter(ctx, false);
+  drawSingleUprightCharacter(bCtx, true);
 
-  // 3. Refined Center Waist Divider ("中腰菱形寿纹 / 花萼隔饰")
-  const midY = H / 2;
-  const waistStroke = red ? 'rgba(186, 38, 32, 0.56)' : 'rgba(148, 114, 62, 0.62)';
-  const waistGold = red ? 'rgba(208, 134, 48, 0.58)' : 'rgba(176, 138, 72, 0.64)';
+  // 4. Delicate Miniature Foot Finial ("底部极小精致菱形金饰", y = 294, pure ornament, ZERO extra characters)
+  const footY = 294;
+  const footGold = red ? 'rgba(208, 136, 48, 0.62)' : 'rgba(176, 138, 72, 0.66)';
+  const footAccent = red ? 'rgba(186, 36, 30, 0.66)' : 'rgba(116, 86, 46, 0.68)';
 
-  // Tapered flanking waist rules
-  ctx.strokeStyle = waistStroke;
-  ctx.lineWidth = 2.6;
+  ctx.save();
+  ctx.strokeStyle = footGold;
+  ctx.lineWidth = 1.6;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(32, midY);
-  ctx.lineTo(90, midY);
-  ctx.moveTo(W - 90, midY);
-  ctx.lineTo(W - 32, midY);
+  ctx.moveTo(W / 2 - 44, footY);
+  ctx.lineTo(W / 2 - 16, footY);
+  ctx.moveTo(W / 2 + 16, footY);
+  ctx.lineTo(W / 2 + 44, footY);
   ctx.stroke();
 
-  // Flanking micro-calyx dots along waist bar
-  ctx.fillStyle = waistGold;
-  for (const dx of [-52, 52]) {
-    ctx.beginPath();
-    ctx.arc(W / 2 + dx, midY, 3.0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   if (isBig) {
-    // Big tiles: Sculpted bold auspicious diamond seal with golden halo & ivory bead
-    ctx.strokeStyle = waistGold;
-    ctx.lineWidth = 2.2;
+    // Big tile miniature faceted gold diamond finial
+    ctx.fillStyle = footAccent;
     ctx.beginPath();
-    ctx.moveTo(W / 2, midY - 22);
-    ctx.lineTo(W / 2 + 22, midY);
-    ctx.lineTo(W / 2, midY + 22);
-    ctx.lineTo(W / 2 - 22, midY);
-    ctx.closePath();
-    ctx.stroke();
-
-    ctx.fillStyle = red ? '#a91616' : '#241c16';
-    ctx.beginPath();
-    ctx.moveTo(W / 2, midY - 15);
-    ctx.lineTo(W / 2 + 15, midY);
-    ctx.lineTo(W / 2, midY + 15);
-    ctx.lineTo(W / 2 - 15, midY);
+    ctx.moveTo(W / 2, footY - 8.5);
+    ctx.lineTo(W / 2 + 8.5, footY);
+    ctx.lineTo(W / 2, footY + 8.5);
+    ctx.lineTo(W / 2 - 8.5, footY);
     ctx.closePath();
     ctx.fill();
+
+    ctx.strokeStyle = footGold;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
 
     ctx.fillStyle = '#fcf4dc';
     ctx.beginPath();
-    ctx.arc(W / 2, midY, 4.6, 0, Math.PI * 2);
+    ctx.arc(W / 2, footY, 2.4, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Small tiles: Delicate open longevity diamond + 4-petal calyx flourish (zero confusion with big tiles!)
-    ctx.strokeStyle = red ? 'rgba(186, 32, 30, 0.72)' : 'rgba(136, 102, 54, 0.78)';
-    ctx.lineWidth = 2.6;
+    // Small tile miniature open calyx diamond & twin flanking pearl dots
+    ctx.strokeStyle = footAccent;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(W / 2, midY - 16);
-    ctx.lineTo(W / 2 + 16, midY);
-    ctx.lineTo(W / 2, midY + 16);
-    ctx.lineTo(W / 2 - 16, midY);
+    ctx.moveTo(W / 2, footY - 7.5);
+    ctx.lineTo(W / 2 + 7.5, footY);
+    ctx.lineTo(W / 2, footY + 7.5);
+    ctx.lineTo(W / 2 - 7.5, footY);
     ctx.closePath();
     ctx.stroke();
 
-    // Inner cross-petals & tiny central jewel
-    ctx.strokeStyle = waistGold;
-    ctx.lineWidth = 1.8;
+    ctx.fillStyle = footGold;
+    for (const dx of [-24, 24]) {
+      ctx.beginPath();
+      ctx.arc(W / 2 + dx, footY, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = footAccent;
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 26, midY);
-    ctx.quadraticCurveTo(W / 2 - 20, midY - 7, W / 2 - 15, midY);
-    ctx.quadraticCurveTo(W / 2 - 20, midY + 7, W / 2 - 26, midY);
-    ctx.moveTo(W / 2 + 26, midY);
-    ctx.quadraticCurveTo(W / 2 + 20, midY - 7, W / 2 + 15, midY);
-    ctx.quadraticCurveTo(W / 2 + 20, midY + 7, W / 2 + 26, midY);
-    ctx.stroke();
-
-    ctx.fillStyle = red ? '#b21818' : '#221b16';
-    ctx.beginPath();
-    ctx.arc(W / 2, midY, 4.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#f8e6b4';
-    ctx.beginPath();
-    ctx.arc(W / 2, midY, 2.0, 0, Math.PI * 2);
+    ctx.arc(W / 2, footY, 2.2, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Bottom 180-deg inverted head
-  for (const [targetCtx, isBump] of [
-    [ctx, false],
-    [bCtx, true],
-  ] as const) {
-    targetCtx.save();
-    targetCtx.translate(W / 2, H / 2);
-    targetCtx.rotate(Math.PI);
-    targetCtx.translate(-W / 2, -H / 2);
-    drawHead(targetCtx, isBump);
-    targetCtx.restore();
-  }
+  ctx.restore();
 }
 
 interface ZipaiFaceTexturePair {
@@ -452,11 +411,11 @@ function createZipaiFaceTexturePair(
 ): ZipaiFaceTexturePair {
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = 256;
-  colorCanvas.height = 512;
+  colorCanvas.height = 336;
 
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = 256;
-  bumpCanvas.height = 512;
+  bumpCanvas.height = 336;
 
   paintZipaiFaceCanvases(colorCanvas, bumpCanvas, value, isBig);
 
@@ -563,18 +522,15 @@ function drawRefinedCardBackFrame(
 }
 
 /**
- * Harmonizes loaded hand-painted `./art/card_back_{brocade,celadon}.webp` for 3D tabletop scale:
- * - For `brocade`: softens the 3 overly bright yellow circular medallions into refined Song silk-brocade
- *   burnished dark-gold damask & deep ruby-lacquer central 「湘」 seal + crisp double gold key-fret frame
- *   so standing opponent rows and deck stacks never read as 3 loud yellow balls!
- * - For `celadon`: adds museum Longquan jade-celadon depth glaze & refined double antique-gold frame.
+ * Harmonizes loaded hand-painted `./art/card_back_{brocade,celadon}.webp` for the 1:1.31 single-face
+ * jade tile aspect (512x672, center-cropped at strict 1:1 aspect ratio so emblems NEVER squash vertically!).
  */
 function composeRefinedCardBackCanvas(
   img: HTMLImageElement,
   backId: CardBackId,
 ): HTMLCanvasElement {
   const W = 512;
-  const H = 1024;
+  const H = 672;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -582,24 +538,40 @@ function composeRefinedCardBackCanvas(
   const isCeladon = backId === 'celadon';
   const fontStack = resolveCalligraphyFont();
 
-  ctx.drawImage(img, 0, 0, W, H);
+  // Aspect-preserving center crop so tall source artwork maps cleanly onto 512x672 without vertical squash
+  const natW = Math.max(1, img.naturalWidth || img.width || W);
+  const natH = Math.max(1, img.naturalHeight || img.height || H);
+  const targetAspect = W / H;
+  const srcAspect = natW / natH;
+  let sx = 0;
+  let sy = 0;
+  let sw = natW;
+  let sh = natH;
+  if (srcAspect < targetAspect) {
+    sh = natW / targetAspect;
+    sy = (natH - sh) * 0.5;
+  } else if (srcAspect > targetAspect) {
+    sw = natH * targetAspect;
+    sx = (natW - sw) * 0.5;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
 
   if (!isCeladon) {
-    // 1. Subdue overly bright upper & lower lotus medallions into subtle woven silk-brocade dark gold
-    for (const cy of [H * 0.21, H * 0.79]) {
-      const glaze = ctx.createRadialGradient(W * 0.5, cy, 12, W * 0.5, cy, 138);
-      glaze.addColorStop(0, 'rgba(84, 10, 12, 0.60)');
-      glaze.addColorStop(0.68, 'rgba(78, 9, 11, 0.44)');
+    // Soften any bright top/bottom lotus medallions near crop edges into deep silk-brocade gold
+    for (const cy of [H * 0.14, H * 0.86]) {
+      const glaze = ctx.createRadialGradient(W * 0.5, cy, 10, W * 0.5, cy, 120);
+      glaze.addColorStop(0, 'rgba(84, 10, 12, 0.56)');
+      glaze.addColorStop(0.68, 'rgba(78, 9, 11, 0.36)');
       glaze.addColorStop(1, 'rgba(72, 8, 10, 0.0)');
       ctx.fillStyle = glaze;
       ctx.beginPath();
-      ctx.arc(W * 0.5, cy, 140, 0, Math.PI * 2);
+      ctx.arc(W * 0.5, cy, 124, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 2. Transform solid bright-yellow center coin into regal deep ruby-crimson lacquer plaque with slender burnished gold 「湘」
+    // Regal deep ruby-crimson lacquer central medallion with slender burnished gold 「湘」
     const midY = H * 0.5;
-    const medRadius = 114;
+    const medRadius = 112;
     const medGrad = ctx.createRadialGradient(W * 0.5, midY - 24, 14, W * 0.5, midY, medRadius);
     medGrad.addColorStop(0, 'rgba(116, 17, 17, 0.90)');
     medGrad.addColorStop(0.72, 'rgba(74, 8, 10, 0.95)');
@@ -622,14 +594,14 @@ function composeRefinedCardBackCanvas(
     ctx.arc(W * 0.5, midY, medRadius - 14, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Subtle engraved burnished-gold 「湘」 seal (refined, never a bright yellow blob!)
+    // Subtle engraved burnished-gold 「湘」 seal
     ctx.save();
-    ctx.font = `900 106px ${fontStack}`;
+    ctx.font = `900 104px ${fontStack}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(24, 3, 4, 0.55)';
     ctx.fillText('湘', W * 0.5 + 3, midY + 9);
-    const charGrad = ctx.createLinearGradient(0, midY - 58, 0, midY + 58);
+    const charGrad = ctx.createLinearGradient(0, midY - 56, 0, midY + 56);
     charGrad.addColorStop(0, '#f4d98d');
     charGrad.addColorStop(0.5, '#d4a348');
     charGrad.addColorStop(1, '#9d6d22');
@@ -637,11 +609,10 @@ function composeRefinedCardBackCanvas(
     ctx.fillText('湘', W * 0.5, midY + 6);
     ctx.restore();
 
-    // Subtle overall warm crimson silk harmony pass
     ctx.fillStyle = 'rgba(56, 6, 8, 0.14)';
     ctx.fillRect(0, 0, W, H);
   } else {
-    // Museum Longquan celadon porcelain lacquer depth glaze (rich jade-celadon tone, never pale mint!)
+    // Museum Longquan celadon porcelain lacquer depth glaze
     const celGlaze = ctx.createLinearGradient(0, 0, W, H);
     celGlaze.addColorStop(0, 'rgba(12, 62, 56, 0.24)');
     celGlaze.addColorStop(0.5, 'rgba(10, 54, 50, 0.16)');
@@ -655,7 +626,7 @@ function composeRefinedCardBackCanvas(
 }
 
 /**
- * Generates high-detail procedural 256x512 card back texture (instant fallback before/if hand-painted art loads):
+ * Generates high-detail procedural 256x336 card back texture matching the 1:1.31 jade tile ratio:
  *  - 'brocade': 深邃朱红描金宋锦「湘」
  *  - 'celadon': 龙泉青玉云纹「攸」
  */
@@ -664,7 +635,7 @@ function createProceduralCardBackTexture(
   anisotropy: number,
 ): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
   const W = 256;
-  const H = 512;
+  const H = 336;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -685,50 +656,46 @@ function createProceduralCardBackTexture(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Delicate tone-on-tone jacquard cloud-lozenge silk pattern
-  const drawDamaskDiamond = (cy: number) => {
-    ctx.fillStyle = isCeladon ? 'rgba(220, 206, 150, 0.05)' : 'rgba(226, 182, 92, 0.06)';
-    ctx.strokeStyle = isCeladon ? 'rgba(224, 204, 142, 0.42)' : 'rgba(218, 170, 82, 0.44)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(W / 2, cy - 52);
-    ctx.lineTo(W / 2 + 42, cy);
-    ctx.lineTo(W / 2, cy + 52);
-    ctx.lineTo(W / 2 - 42, cy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+  // Centered ornate Song damask diamond lattice framing the circular emblem (zero squash on 256x336)
+  const midY = H / 2;
+  ctx.fillStyle = isCeladon ? 'rgba(220, 206, 150, 0.055)' : 'rgba(226, 182, 92, 0.065)';
+  ctx.strokeStyle = isCeladon ? 'rgba(224, 204, 142, 0.44)' : 'rgba(218, 170, 82, 0.46)';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 46);
+  ctx.lineTo(W - 36, midY);
+  ctx.lineTo(W / 2, H - 46);
+  ctx.lineTo(36, midY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
-    ctx.strokeStyle = isCeladon ? 'rgba(232, 214, 156, 0.28)' : 'rgba(228, 184, 96, 0.28)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(W / 2, cy - 32);
-    ctx.lineTo(W / 2 + 24, cy);
-    ctx.lineTo(W / 2, cy + 32);
-    ctx.lineTo(W / 2 - 24, cy);
-    ctx.closePath();
-    ctx.stroke();
-  };
-  drawDamaskDiamond(126);
-  drawDamaskDiamond(H - 126);
+  ctx.strokeStyle = isCeladon ? 'rgba(232, 214, 156, 0.28)' : 'rgba(228, 184, 96, 0.28)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 66);
+  ctx.lineTo(W - 52, midY);
+  ctx.lineTo(W / 2, H - 66);
+  ctx.lineTo(52, midY);
+  ctx.closePath();
+  ctx.stroke();
 
   // Dark-lacquer central emblem plaque with slender burnished gold ring & calligraphy seal
-  const midY = H / 2;
   ctx.fillStyle = isCeladon ? '#063430' : '#43080a';
   ctx.strokeStyle = isCeladon ? '#d8ba70' : '#cfa048';
   ctx.lineWidth = 3.8;
   ctx.beginPath();
-  ctx.arc(W / 2, midY, 50, 0, Math.PI * 2);
+  ctx.arc(W / 2, midY, 54, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = isCeladon ? 'rgba(228, 202, 134, 0.50)' : 'rgba(222, 178, 92, 0.50)';
+  ctx.strokeStyle = isCeladon ? 'rgba(228, 202, 134, 0.52)' : 'rgba(222, 178, 92, 0.52)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(W / 2, midY, 41, 0, Math.PI * 2);
+  ctx.arc(W / 2, midY, 44, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `900 50px ${fontStack}`;
+  ctx.font = `900 54px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = isCeladon ? '#ecd99e' : '#e6c170';
@@ -810,7 +777,7 @@ function createTileSideSandwichTexture(backId: CardBackId, anisotropy: number): 
 /** Synthesizes a gold-embroidery roughnessMap from a card back canvas (bright gold threads -> glossy, silk base -> soft) */
 function deriveGoldThreadRoughnessMap(srcCanvas: HTMLCanvasElement): THREE.CanvasTexture {
   const rw = 128;
-  const rh = 256;
+  const rh = 168;
   const rCanvas = document.createElement('canvas');
   rCanvas.width = rw;
   rCanvas.height = rh;
@@ -1559,10 +1526,10 @@ function createInkGoldShockwaveTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Feathered rounded-rect golden radial glow texture for selected 3D hand tile aura (zero hard rectangle!) */
+/** Feathered rounded-rect golden radial glow texture for selected 3D hand tile aura (1:1.31 match, zero hard rectangle!) */
 function createHandSelectionAuraTexture(): THREE.CanvasTexture {
   const W = 128;
-  const H = 256;
+  const H = 168;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -1777,10 +1744,10 @@ function createKanLockAuraTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Pure antique warm-gold glow halo for the latest discard on 3D tabletop (zero emerald-green rim cast) */
+/** Pure antique warm-gold glow halo for the latest discard on 3D tabletop (1:1.31 match, zero emerald-green rim cast) */
 function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
   const W = 128;
-  const H = 256;
+  const H = 168;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;

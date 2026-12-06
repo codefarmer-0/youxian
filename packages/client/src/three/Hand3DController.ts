@@ -5,15 +5,16 @@ import { TILE_LENGTH, TILE_THICKNESS, TILE_WIDTH } from './tileGeometry';
 import type { TileTextureCache } from './tileTextures';
 import type { Hand3DDragState } from './types';
 
-// Physical hand tile dimensions (world units in foreground handScene)
-const HAND_TILE_W = 0.68;
-const HAND_TILE_H = 1.66;
+// Physical single-upright jade hand tile dimensions (1:1.32 ratio, world units in foreground handScene)
+const HAND_TILE_W = 0.72;
+const HAND_TILE_H = 0.95;
 const HAND_TILE_D = 0.14;
 // Generous inter-column breathing channel (>= 4px daylight across 4..12 cols on 844x390 / 667x375 / 1280x800!)
-const COL_GAP = 0.132;
-const STACK_STEP_Y = 0.58;
-// Strictly > HAND_TILE_D + STACK_STEP_Y * tan(0.10) (~0.20) so bottom tile sits cleanly in front with ZERO Z-fighting!
-const STACK_STEP_Z = 0.25;
+const COL_GAP = 0.125;
+// Exposes 77.9% of every stacked card (0.74/0.95) -> 100% of every character & medallion unobstructed (1字 = 1张牌!)
+const STACK_STEP_Y = 0.74;
+// Strictly > HAND_TILE_D + overlap * tan(0.10) (~0.16) so bottom tile sits cleanly in front with ZERO Z-fighting!
+const STACK_STEP_Z = 0.24;
 const MAX_KAN_COLUMNS = 6;
 const MAX_HAND_CONTACT_SHADOWS = 32;
 
@@ -363,7 +364,7 @@ export class Hand3DController {
     this.handContactShadowMat = new THREE.MeshBasicMaterial({
       map: this.textures.contactShadowMaterial.map,
       transparent: true,
-      opacity: 0.31,
+      opacity: 0.36,
       depthWrite: false,
     });
     this.ownedGeometries.push(handShadowGeom);
@@ -383,7 +384,7 @@ export class Hand3DController {
     this.ownedGeometries.push(this.badgeGeom);
 
     // 3D Vertical Golden Insert Pillar (shown when dragging between columns)
-    const pillarGeom = new THREE.BoxGeometry(0.055, 2.25, 0.055);
+    const pillarGeom = new THREE.BoxGeometry(0.055, 1.95, 0.055);
     this.insertPillarMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
@@ -753,7 +754,7 @@ export class Hand3DController {
     const rawH = HAND_TILE_H + Math.max(0, maxColLen - 1) * STACK_STEP_Y;
     const scaleH = rawH > 0 ? maxWorldH / rawH : 1;
 
-    const s = Math.min(0.78, scaleW, scaleH);
+    const s = Math.min(0.90, scaleW, scaleH);
     this.layoutScale = s;
     this.bottomBaseY = bottomY;
 
@@ -818,7 +819,7 @@ export class Hand3DController {
         const baseX = colX * parallaxXFactor;
         const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
 
-        const selY = slot.isSelected ? 0.28 * s : 0;
+        const selY = slot.isSelected ? 0.24 * s : 0;
         // Selected tile pops cleanly forward to z = 0.34 with gentle forward presentation lean (-0.025 vs -0.10)!
         const targetZ = slot.isSelected ? 0.34 : baseZ;
         const targetX = slot.isSelected ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z) : baseX;
@@ -867,10 +868,10 @@ export class Hand3DController {
           badge.material = showKanBadge
             ? this.textures.kanBadgeMaterial
             : this.textures.tingBadgeMaterial;
-          const badgeScale = showKanBadge ? s * 1.12 : s;
+          const badgeScale = showKanBadge ? s * 1.06 : s * 0.96;
           badge.position.set(
-            slot.targetPos.x + tileW * 0.34,
-            slot.targetPos.y + tileH * 0.43,
+            slot.targetPos.x + tileW * 0.35,
+            slot.targetPos.y + tileH * 0.42,
             slot.targetPos.z + HAND_TILE_D * s * 0.58 + 0.05,
           );
           badge.scale.setScalar(badgeScale);
@@ -1245,7 +1246,7 @@ export class Hand3DController {
         } else {
           px = (this.colCenterXs[idx - 1] + this.colCenterXs[idx]) * 0.5;
         }
-        this.insertPillarMesh.position.set(px, this.bottomBaseY + 1.1 * this.layoutScale, 0.22);
+        this.insertPillarMesh.position.set(px, this.bottomBaseY + 1.0 * this.layoutScale, 0.22);
         this.insertPillarMesh.scale.set(1, this.layoutScale, 1);
         this.insertPillarMat.opacity = 0.72 + 0.22 * Math.sin(this.elapsedSec * 9);
         this.insertPillarMesh.visible = true;
@@ -1380,16 +1381,17 @@ export class Hand3DController {
       const m = slot.mesh;
       const tiltX = m.rotation.x - Math.PI / 2;
 
-      // 1) Inter-layer stacked shadow directly behind every front card (rowIdx > 0 sits cleanly in front of rowIdx - 1)
+      // 1) Inter-layer stacked step shadow along the top seam of each front card (rowIdx > 0),
+      //    reinforcing physical card-edge stair-stepping so 1/2/3/4 stacked cards count at a glance!
       if (slot.colLen >= 2 && slot.rowIdx > 0 && shadowCount < MAX_HAND_CONTACT_SHADOWS) {
         this.dummyObj.position.set(
           m.position.x,
-          m.position.y + 0.04 * s,
-          m.position.z - 0.095 * s,
+          m.position.y + 0.08 * s,
+          m.position.z - 0.105 * s,
         );
         this.dummyObj.rotation.order = 'YXZ';
         this.dummyObj.rotation.set(tiltX, m.rotation.y, m.rotation.z);
-        this.dummyObj.scale.set(s * 0.96, s * 0.92, 1);
+        this.dummyObj.scale.set(s * 0.98, s * 0.94, 1);
         this.dummyObj.updateMatrix();
         this.handContactShadowInstanced.setMatrixAt(shadowCount++, this.dummyObj.matrix);
       }
@@ -1473,8 +1475,8 @@ export class Hand3DController {
             ? Math.sin(this.elapsedSec * 5.0) * 0.025
             : 0;
         badge.position.set(
-          slot.mesh.position.x + this.colWorldW * 0.34,
-          slot.mesh.position.y + HAND_TILE_H * this.layoutScale * 0.43 + bob,
+          slot.mesh.position.x + this.colWorldW * 0.35,
+          slot.mesh.position.y + HAND_TILE_H * this.layoutScale * 0.42 + bob,
           slot.mesh.position.z + HAND_TILE_D * this.layoutScale * 0.58 + 0.055,
         );
       }
