@@ -43,7 +43,7 @@ export function detectWebGLSupport(): boolean {
  * Automatically probes WebGL & handles `webglcontextlost`, firing `onWebGLFallback()`
  * with zero black screen, and exposes `window.__YOUXIAN_3D_DEBUG__`.
  */
-export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
+export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
   state,
   tableTheme = 'jade',
   tileBack,
@@ -111,6 +111,7 @@ export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
           tileBack: resolvedBack,
           qualityTier: resolvedQuality,
           effectiveQuality: 'low',
+          effectiveDpr: 0,
           pbrClearcoat: false,
           iblActive: false,
           teahouseEnv: false,
@@ -289,6 +290,6 @@ export const Table3DCanvas: React.FC<Table3DCanvasProps> = ({
       }}
     />
   );
-};
+});
 
 Table3DCanvas.displayName = 'Table3DCanvas';

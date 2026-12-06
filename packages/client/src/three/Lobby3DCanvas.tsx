@@ -42,10 +42,11 @@ export interface Lobby3DCanvasProps {
  * - Supports both declarative `enteringTable` prop and imperative `ref.current.triggerEnterDive()`.
  * - Exposes `window.__YOUXIAN_LOBBY_3D_DEBUG__` and releases 100% of GPU memory on unmount.
  */
-export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>(
-  (
-    {
-      qualityTier = 'auto',
+export const Lobby3DCanvas = React.memo(
+  forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>(
+    (
+      {
+        qualityTier = 'auto',
       reducedMotion = false,
       paused = false,
       enteringTable = false,
@@ -99,6 +100,7 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
             triangles: 0,
             disposed: false,
             qualityTier: qualityTier === 'low' || qualityTier === 'medium' ? qualityTier : 'high',
+            effectiveDpr: 0,
             enteringTable: Boolean(enteringTable),
             fps: 0,
           };
@@ -207,6 +209,7 @@ export const Lobby3DCanvas = forwardRef<Lobby3DCanvasHandle, Lobby3DCanvasProps>
       />
     );
   },
+  ),
 );
 
 Lobby3DCanvas.displayName = 'Lobby3DCanvas';

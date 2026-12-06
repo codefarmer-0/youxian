@@ -224,7 +224,7 @@ export const ProfileModal: React.FC<{
                 )}
               </div>
               {/* Portrait Row 3: Assets & Career stats */}
-              <div style={{ display: 'flex', gap: 10, fontSize: 11.5, color: '#e6d3ad', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 10, fontSize: 11.5, color: '#e6d3ad', flexWrap: 'wrap', alignItems: 'center', fontVariantNumeric: 'tabular-nums' }}>
                 <span
                   title={`${user.coins.toLocaleString()} 金币`}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#ffe57f', fontWeight: 800 }}
@@ -292,7 +292,7 @@ export const ProfileModal: React.FC<{
                     </button>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: isCompactH ? 8 : 10, fontSize: isCompactH ? 11 : 11.5, color: '#e6d3ad', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: isCompactH ? 8 : 10, fontSize: isCompactH ? 11 : 11.5, color: '#e6d3ad', flexWrap: 'wrap', alignItems: 'center', fontVariantNumeric: 'tabular-nums' }}>
                   <span
                     title={`${user.coins.toLocaleString()} 金币`}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#ffe57f', fontWeight: 800 }}
@@ -409,7 +409,8 @@ export const ProfileModal: React.FC<{
               <button
                 key={id}
                 type="button"
-                className="tactile-pill"
+                className="segmented-tab-btn"
+                data-active={active ? 'true' : undefined}
                 onClick={() => {
                   soundEngine.playClick();
                   setProfileTab(id);
@@ -417,13 +418,7 @@ export const ProfileModal: React.FC<{
                 style={{
                   padding: isUltraShortH ? '2px 8px' : isCompactH ? '3.5px 8px' : '5.5px 8px',
                   minHeight: isUltraShortH ? 24 : 28,
-                  borderRadius: 8,
                   fontSize: isUltraShortH ? 11.5 : 12,
-                  fontWeight: 800,
-                  border: active ? '1px solid #fef08a' : '1px solid transparent',
-                  background: active ? 'linear-gradient(180deg, #fae298, #c28316)' : 'transparent',
-                  color: active ? '#2b1004' : '#e6d3ad',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
                 }}
               >
                 {label}

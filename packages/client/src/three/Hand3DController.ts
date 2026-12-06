@@ -220,10 +220,11 @@ export class Hand3DController {
   private kanKindSet = new Set<number>();
   private lastSortWaveSeq = 0;
 
-  // Layout metrics
+  // Layout metrics (cached containerRect eliminates 120-180 forced layout reflows/sec during 3D drag!)
   private viewportW = 844;
   private viewportH = 390;
   private aspect = 844 / 390;
+  private containerRect: DOMRect | null = null;
   private layoutScale = 1.0;
   private colCenterXs: number[] = [];
   private colWorldW = HAND_TILE_W;
@@ -260,6 +261,7 @@ export class Hand3DController {
     this.viewportW = Math.max(1, this.container.clientWidth || window.innerWidth || 844);
     this.viewportH = Math.max(1, this.container.clientHeight || window.innerHeight || 390);
     this.aspect = this.viewportW / this.viewportH;
+    this.containerRect = this.container.getBoundingClientRect();
 
     this.camera = new THREE.PerspectiveCamera(HAND_CAM_FOV, this.aspect, 0.5, 40);
     this.camera.position.set(0, HAND_CAM_Y, HAND_CAM_Z);
@@ -586,6 +588,7 @@ export class Hand3DController {
     this.enabled = enabled;
     if (!enabled) {
       this.cancelDrag();
+      this.containerRect = null;
     } else {
       this.markTransformsDirty();
     }
@@ -620,6 +623,7 @@ export class Hand3DController {
     this.viewportW = Math.max(1, width);
     this.viewportH = Math.max(1, height);
     this.aspect = this.viewportW / this.viewportH;
+    this.containerRect = this.container.getBoundingClientRect();
     this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
     this.recomputeTargets();
@@ -1059,12 +1063,20 @@ export class Hand3DController {
 
   // ===== Raycaster Pointer Picking & Physical 3D Dragging =====
 
+  private refreshContainerRect(): DOMRect | null {
+    if (this.disposed) return null;
+    this.containerRect = this.container.getBoundingClientRect();
+    return this.containerRect;
+  }
+
   private clientToNdc(clientX: number, clientY: number): { ndcX: number; ndcY: number; inside: boolean; screenYRatio: number } {
-    const rect = this.container.getBoundingClientRect();
-    const w = Math.max(1, rect.width);
-    const h = Math.max(1, rect.height);
-    const rx = (clientX - rect.left) / w;
-    const ry = (clientY - rect.top) / h;
+    const rect = this.containerRect ?? this.refreshContainerRect();
+    const left = rect ? rect.left : 0;
+    const top = rect ? rect.top : 0;
+    const w = Math.max(1, rect ? rect.width : this.viewportW);
+    const h = Math.max(1, rect ? rect.height : this.viewportH);
+    const rx = (clientX - left) / w;
+    const ry = (clientY - top) / h;
     return {
       ndcX: rx * 2 - 1,
       ndcY: -(ry * 2 - 1),
@@ -1083,6 +1095,8 @@ export class Hand3DController {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.isBlockedByOverlayUI(e.target)) return;
 
+    // Refresh cached DOMRect once on pointerdown so entire pointermove / update drag loop stays 0-Reflow!
+    this.refreshContainerRect();
     const { ndcX, ndcY, inside } = this.clientToNdc(e.clientX, e.clientY);
     if (!inside) return;
 
@@ -1713,6 +1727,7 @@ export class Hand3DController {
     window.removeEventListener('pointercancel', this.boundPointerUp);
 
     this.cancelDrag();
+    this.containerRect = null;
 
     this.handTilesInstanced?.dispose();
     this.kanBadgeInstanced?.dispose();

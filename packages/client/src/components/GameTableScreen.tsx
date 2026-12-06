@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   codeToRank,
   codeToSize,
@@ -65,8 +65,8 @@ import { ClimaxEventBanner, type ClimaxBannerEvent, type ClimaxBannerTier } from
 import { detectWebGLSupport } from '../utils/webglSupport';
 import type { ActivePropEvent3D, Hand3DDragState } from '../three/types';
 
-const Table3DCanvas = lazy(() =>
-  import('../three/Table3DCanvas').then((m) => ({ default: m.Table3DCanvas })),
+const Table3DCanvas = React.memo(
+  lazy(() => import('../three/Table3DCanvas').then((m) => ({ default: m.Table3DCanvas }))),
 );
 
 interface GameTableScreenProps {
@@ -199,11 +199,12 @@ const MeldCluster: React.FC<{
   compact?: boolean;
   matchTile?: { value: number; isBig: boolean } | null;
   cardBack?: 'brocade' | 'celadon';
-}> = React.memo(({ melds, isOpponent = false, compact = false, matchTile = null, cardBack }) => {
+  compressTall?: boolean;
+}> = React.memo(({ melds, isOpponent = false, compact = false, matchTile = null, cardBack, compressTall = false }) => {
   if (!melds || melds.length === 0) return null;
   const tileW = compact ? 22 : 26;
   const tileH = Math.round(tileW * (61 / 46));
-  const stepY = Math.round(tileH * 0.76);
+  const baseStepY = Math.round(tileH * 0.76);
 
   return (
     <div
@@ -217,6 +218,7 @@ const MeldCluster: React.FC<{
     >
       {melds.map((m, idx) => {
         const count = m.tiles.length;
+        const stepY = compressTall && count >= 4 ? Math.max(10, baseStepY - 3) : baseStepY;
         const stackH = tileH + (count - 1) * stepY;
         const hasExplicitMask = m.tiles.some((t) => Boolean(t.faceDown) || t.id < 0 || t.code === 'HIDDEN');
         const hideAll = !hasExplicitMask && isOpponent && m.faceDown;
@@ -658,11 +660,11 @@ const SeatPlate: React.FC<{
   bubble?: ChatBubbleVM;
   compact?: boolean;
   portraitSide?: boolean;
-  onClickAvatar?: () => void;
+  onClickAvatar?: (seatIndex: SeatIndex) => void;
   onCopyRoomCode?: () => void;
   canManageAi?: boolean;
-  onAddAi?: () => void;
-  onRemoveAi?: () => void;
+  onAddAi?: (seatIndex: SeatIndex) => void;
+  onRemoveAi?: (seatIndex: SeatIndex) => void;
   kanCount?: number;
   bubbleOffsetY?: number;
   bubbleAlignLeft?: boolean;
@@ -715,7 +717,7 @@ const SeatPlate: React.FC<{
           onClick={() => {
             soundEngine.playClick();
             if (canAddHere && onAddAi) {
-              onAddAi();
+              onAddAi(seat.seatIndex as SeatIndex);
             } else if (onCopyRoomCode) {
               onCopyRoomCode();
             }
@@ -1122,13 +1124,13 @@ const SeatPlate: React.FC<{
               tabIndex={onClickAvatar ? 0 : undefined}
               style={{ position: 'relative', cursor: onClickAvatar ? 'pointer' : 'default', flexShrink: 0 }}
               onPointerDown={onClickAvatar ? (e) => e.stopPropagation() : undefined}
-              onClick={onClickAvatar}
+              onClick={onClickAvatar ? () => onClickAvatar(seat.seatIndex as SeatIndex) : undefined}
               onKeyDown={
                 onClickAvatar
                   ? (e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        onClickAvatar();
+                        onClickAvatar(seat.seatIndex as SeatIndex);
                       }
                     }
                   : undefined
@@ -1349,7 +1351,7 @@ const SeatPlate: React.FC<{
               onClick={(e) => {
                 e.stopPropagation();
                 soundEngine.playClick();
-                onRemoveAi();
+                onRemoveAi(seat.seatIndex as SeatIndex);
               }}
               title="移除该座位 AI 腾出空位给好友"
               style={{
@@ -1393,6 +1395,81 @@ const SeatPlate: React.FC<{
   );
 });
 SeatPlate.displayName = 'SeatPlate';
+
+/** Memoized 2D hand tile slot so selecting 1 tile causes ZERO re-renders on the other 14 TileSVGs! */
+const HandTileSlot: React.FC<{
+  tile: TileVM;
+  colIdx: number;
+  width: number;
+  isSel: boolean;
+  highlighted: boolean;
+  kanProtected: boolean;
+  badge?: string;
+  topPx: number;
+  zIndex: number;
+  opacity: number;
+  tileAnimClass?: string;
+  tileAnimDelay?: string;
+  onTileDoubleClick: (tileId: number) => void;
+  onTilePointerDown: (tile: TileVM, colIdx: number, e: React.PointerEvent) => void;
+}> = React.memo(
+  ({
+    tile,
+    colIdx,
+    width,
+    isSel,
+    highlighted,
+    kanProtected,
+    badge,
+    topPx,
+    zIndex,
+    opacity,
+    tileAnimClass,
+    tileAnimDelay,
+    onTileDoubleClick,
+    onTilePointerDown,
+  }) => {
+    const handleDblClick = useCallback(() => {
+      onTileDoubleClick(tile.id);
+    }, [onTileDoubleClick, tile.id]);
+
+    const handlePtrDown = useCallback(
+      (e: React.PointerEvent) => {
+        onTilePointerDown(tile, colIdx, e);
+      },
+      [onTilePointerDown, tile, colIdx],
+    );
+
+    return (
+      <div
+        className={tileAnimClass}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: topPx,
+          zIndex,
+          opacity,
+          touchAction: 'none',
+          animationDelay: tileAnimDelay,
+        }}
+      >
+        <TileSVG
+          value={tile.value}
+          isBig={tile.isBig}
+          width={width}
+          interactive
+          selected={isSel}
+          highlighted={highlighted}
+          kanProtected={kanProtected}
+          badge={badge}
+          onDoubleClick={handleDblClick}
+          onPointerDown={handlePtrDown}
+        />
+      </div>
+    );
+  },
+);
+HandTileSlot.displayName = 'HandTileSlot';
 
 export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   state,
@@ -1591,13 +1668,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     };
   }, []);
 
-  const flashArrangeToast = (msg?: string) => {
+  const flashArrangeToast = useCallback((msg?: string) => {
     if (!msg) return;
     setArrangeToast(msg);
     window.setTimeout(() => {
       setArrangeToast((cur) => (cur === msg ? null : cur));
     }, 2200);
-  };
+  }, []);
 
   const stopRecordingTimer = () => {
     if (micTimerRef.current !== null) {
@@ -1970,8 +2047,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     () => (state.mustDiscardTileIds ? new Set(state.mustDiscardTileIds) : null),
     [state.mustDiscardTileIds],
   );
-  const canPlayTile = (tileId: number) =>
-    isMyTurnDiscard && (!discardableSet || discardableSet.has(tileId));
+  const canPlayTile = useCallback(
+    (tileId: number) => isMyTurnDiscard && (!discardableSet || discardableSet.has(tileId)),
+    [isMyTurnDiscard, discardableSet],
+  );
+  const canPlayTileRef = useRef(canPlayTile);
+  canPlayTileRef.current = canPlayTile;
+  const onDiscardRef = useRef(onDiscard);
+  onDiscardRef.current = onDiscard;
+  const selectedTileIdRef = useRef(selectedTileId);
+  selectedTileIdRef.current = selectedTileId;
 
   const handleTileTap = (tile: TileVM) => {
     soundEngine.playClick();
@@ -1988,22 +2073,33 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     }
   };
 
-  const applyManualOp = (
-    res: { columns: TileVM[][]; changed: boolean; notice?: string },
-    droppedIds?: number[],
-  ) => {
-    if (res.changed) {
-      setColumns(res.columns);
-      setSortMode('manual');
-      soundEngine.playTileClack(1.12);
-      if (droppedIds && droppedIds.length > 0) {
-        triggerDropSpring(droppedIds);
+  const applyManualOp = useCallback(
+    (
+      res: { columns: TileVM[][]; changed: boolean; notice?: string },
+      droppedIds?: number[],
+    ) => {
+      if (res.changed) {
+        setColumns(res.columns);
+        setSortMode('manual');
+        soundEngine.playTileClack(1.12);
+        if (droppedIds && droppedIds.length > 0) {
+          triggerDropSpring(droppedIds);
+        }
       }
+      if (res.notice) {
+        flashArrangeToast(res.notice);
+      }
+    },
+    [flashArrangeToast],
+  );
+
+  const handleTileDoubleClick = useCallback((tileId: number) => {
+    if (canPlayTileRef.current(tileId)) {
+      soundEngine.playTileClack();
+      onDiscardRef.current(tileId);
+      setSelectedTileId(null);
     }
-    if (res.notice) {
-      flashArrangeToast(res.notice);
-    }
-  };
+  }, []);
 
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const dragSessionRef = useRef<{
@@ -2074,7 +2170,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return { type: 'insert', insertIdx: colCount };
   };
 
-  const handleTilePointerDown = (tile: TileVM, srcColIdx: number, e: React.PointerEvent) => {
+  const handleTilePointerDown = useCallback((tile: TileVM, srcColIdx: number, e: React.PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const kanKinds = getProtectedKanKinds(columnsRef.current);
     const tileKind = (tile.isBig ? 10 : 0) + tile.value;
@@ -2096,7 +2192,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     };
     dragSessionRef.current = { ...initial, zoneRect, colRects };
     setDragState(initial);
-  };
+  }, []);
 
   // Global Pointer Move / Up listeners: rAF-batched + direct GPU DOM transform (0 React rerenders per pixel!)
   useEffect(() => {
@@ -2249,13 +2345,67 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return `${who}${state.spotlightTile.source === 'draw' ? '翻牌' : '出牌'}`;
   }, [state.spotlightTile, state.mySeat]);
 
-  const handleCopyRoomCode = () => {
+  const handleCopyRoomCode = useCallback(() => {
     soundEngine.playClick();
     navigator.clipboard?.writeText(state.roomCode).catch(() => {});
     setCopiedCode(true);
     flashArrangeToast(`已复制房号 ${state.roomCode}，快去邀请好友！`);
     window.setTimeout(() => setCopiedCode(false), 1800);
-  };
+  }, [state.roomCode, flashArrangeToast]);
+
+  const handleClickOpponentAvatar = useCallback((seatIndex: SeatIndex) => {
+    setPropPopoverSeat(seatIndex);
+  }, []);
+
+  const handleCloseCurrentTing = useCallback(() => {
+    setShowCurrentTingPopover(false);
+  }, []);
+
+  const handleCloseChat = useCallback(() => {
+    setShowChat(false);
+  }, []);
+
+  const handle3DSelectTile = useCallback((tileId: number | null) => {
+    if (tileId !== null && tileId !== selectedTileIdRef.current) {
+      if (skipNextSelectSoundTileIdRef.current === tileId) {
+        skipNextSelectSoundTileIdRef.current = null;
+      } else {
+        soundEngine.playClick();
+      }
+    }
+    setSelectedTileId(tileId);
+  }, []);
+
+  const handle3DDiscard = useCallback((tileId: number) => {
+    if (canPlayTileRef.current(tileId)) {
+      soundEngine.playTileClack();
+      onDiscardRef.current(tileId);
+      setSelectedTileId(null);
+    }
+  }, []);
+
+  const handle3DMoveTileToColumn = useCallback(
+    (tileId: number, targetCol: number) => {
+      skipNextSelectSoundTileIdRef.current = tileId;
+      const res = moveTileToColumn(columnsRef.current, tileId, targetCol, 4);
+      applyManualOp(res, [tileId]);
+    },
+    [applyManualOp],
+  );
+
+  const handle3DSplitTileToNewColumn = useCallback(
+    (tileId: number, insertIdx: number) => {
+      skipNextSelectSoundTileIdRef.current = tileId;
+      const res = splitTileToNewColumn(columnsRef.current, tileId, insertIdx, 10);
+      applyManualOp(res, [tileId]);
+    },
+    [applyManualOp],
+  );
+
+  const handle3DWebGLFallback = useCallback(() => {
+    setWebglFallback(true);
+    flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
+  }, [flashArrangeToast]);
 
   const formatTileLabel = (t: { value: number; isBig: boolean }) =>
     (t.isBig ? BIG_CHARS[t.value] : SMALL_CHARS[t.value]) || '';
@@ -2541,38 +2691,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             protectedKanKinds={protectedKanKinds}
             sortWaveSeq={sortWaveSeq}
             activePropEvent={activePropEvent}
-            onSelectTile={(tileId) => {
-              if (tileId !== null && tileId !== selectedTileId) {
-                if (skipNextSelectSoundTileIdRef.current === tileId) {
-                  skipNextSelectSoundTileIdRef.current = null;
-                } else {
-                  soundEngine.playClick();
-                }
-              }
-              setSelectedTileId(tileId);
-            }}
-            onDiscard={(tileId) => {
-              if (canPlayTile(tileId)) {
-                soundEngine.playTileClack();
-                onDiscard(tileId);
-                setSelectedTileId(null);
-              }
-            }}
-            onMoveTileToColumn={(tileId, targetCol) => {
-              skipNextSelectSoundTileIdRef.current = tileId;
-              const res = moveTileToColumn(columnsRef.current, tileId, targetCol, 4);
-              applyManualOp(res, [tileId]);
-            }}
-            onSplitTileToNewColumn={(tileId, insertIdx) => {
-              skipNextSelectSoundTileIdRef.current = tileId;
-              const res = splitTileToNewColumn(columnsRef.current, tileId, insertIdx, 10);
-              applyManualOp(res, [tileId]);
-            }}
+            onSelectTile={handle3DSelectTile}
+            onDiscard={handle3DDiscard}
+            onMoveTileToColumn={handle3DMoveTileToColumn}
+            onSplitTileToNewColumn={handle3DSplitTileToNewColumn}
             onDragStateChange={setHand3DDrag}
-            onWebGLFallback={() => {
-              setWebglFallback(true);
-              flashArrangeToast('已自动切换为 2D 经典手绘牌桌');
-            }}
+            onWebGLFallback={handle3DWebGLFallback}
           />
         </Suspense>
       )}
@@ -2612,8 +2736,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               }}
               className="btn-gold"
               style={{
-                padding: '4px 10px',
-                minHeight: 28,
+                padding: '4px 11px',
+                minHeight: 32,
                 fontSize: 10.5,
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2629,8 +2753,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             onClick={() => setDismissPortraitTip(true)}
             className="btn-wood"
             style={{
-              padding: '4px 9px',
-              minHeight: 28,
+              padding: '4px 10px',
+              minHeight: 32,
               fontSize: 10.5,
               display: 'inline-flex',
               alignItems: 'center',
@@ -3008,10 +3132,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   setShowChat(true);
                 }}
                 className="game-orb-btn"
-                style={{ width: 28, height: 28 }}
+                style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28 }}
                 title="快捷语与表情"
               >
-                <ChatIcon size={13} />
+                <ChatIcon size={vp.width >= 1024 ? 14 : 13} />
               </button>
               <button
                 type="button"
@@ -3020,10 +3144,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
                 }}
                 className="game-orb-btn"
-                style={{ width: 28, height: 28, opacity: bgmActive ? 1 : 0.48 }}
+                style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28, opacity: bgmActive ? 1 : 0.48 }}
                 title={bgmActive ? '关闭音乐' : '开启音乐'}
               >
-                <MusicIcon size={13} muted={!bgmActive} />
+                <MusicIcon size={vp.width >= 1024 ? 14 : 13} muted={!bgmActive} />
               </button>
               <button
                 type="button"
@@ -3032,10 +3156,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   if (!audio.sfxEnabled) soundEngine.playClick();
                 }}
                 className="game-orb-btn"
-                style={{ width: 28, height: 28, opacity: sfxActive ? 1 : 0.48 }}
+                style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28, opacity: sfxActive ? 1 : 0.48 }}
                 title={sfxActive ? '关闭音效' : '开启音效'}
               >
-                <SoundIcon size={13} muted={!sfxActive} />
+                <SoundIcon size={vp.width >= 1024 ? 14 : 13} muted={!sfxActive} />
               </button>
               <button
                 type="button"
@@ -3044,10 +3168,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
                 }}
                 className="game-orb-btn"
-                style={{ width: 28, height: 28, opacity: voiceActive ? 1 : 0.48 }}
+                style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28, opacity: voiceActive ? 1 : 0.48 }}
                 title={voiceActive ? '关闭报牌语音' : '开启报牌语音'}
               >
-                <VoiceIcon size={13} muted={!voiceActive} />
+                <VoiceIcon size={vp.width >= 1024 ? 14 : 13} muted={!voiceActive} />
               </button>
               {fs.supported && (
                 <button
@@ -3057,10 +3181,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     fs.toggleFullscreen();
                   }}
                   className="game-orb-btn"
-                  style={{ width: 28, height: 28 }}
+                  style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28 }}
                   title={fs.isFullscreen ? '退出全屏' : '全屏模式'}
                 >
-                  <FullscreenIcon size={12} active={fs.isFullscreen} />
+                  <FullscreenIcon size={vp.width >= 1024 ? 13 : 12} active={fs.isFullscreen} />
                 </button>
               )}
               {state.mode === 'online' && state.config.mode !== 'gold' && (
@@ -3071,7 +3195,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     onRequestDismiss();
                   }}
                   className="game-hud-plaque"
-                  style={{ height: 28, minHeight: 28, padding: '0 9px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, color: '#fca5a5' }}
+                  style={{ height: vp.width >= 1024 ? 32 : 28, minHeight: vp.width >= 1024 ? 32 : 28, padding: '0 9px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, color: '#fca5a5' }}
                 >
                   解散
                 </button>
@@ -3083,10 +3207,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onOpenSettings();
                 }}
                 className="game-orb-btn"
-                style={{ width: 28, height: 28 }}
+                style={{ width: vp.width >= 1024 ? 32 : 28, height: vp.width >= 1024 ? 32 : 28 }}
                 title="设置"
               >
-                <SettingsIcon size={13} />
+                <SettingsIcon size={vp.width >= 1024 ? 14 : 13} />
               </button>
             </>
           )}
@@ -3353,17 +3477,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             fxDirection="down"
             bubble={bubbleForSeat(topSeat.seatIndex)}
             compact
-            onClickAvatar={() => setPropPopoverSeat(topSeat.seatIndex as SeatIndex)}
+            onClickAvatar={handleClickOpponentAvatar}
             onCopyRoomCode={handleCopyRoomCode}
             canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat ? () => onAddAiSeat(topSeat.seatIndex as SeatIndex) : undefined}
-            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(topSeat.seatIndex as SeatIndex) : undefined}
+            onAddAi={onAddAiSeat}
+            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <MeldCluster
               melds={topSeat.melds}
               isOpponent
               compact
+              compressTall={vp.height <= 430}
               matchTile={selectedTileObj}
               cardBack={themePrefs.cardBack}
             />
@@ -3398,11 +3523,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             bubble={bubbleForSeat(leftSeat.seatIndex)}
             compact
             portraitSide={vp.isNarrowPortrait}
-            onClickAvatar={() => setPropPopoverSeat(leftSeat.seatIndex as SeatIndex)}
+            onClickAvatar={handleClickOpponentAvatar}
             onCopyRoomCode={handleCopyRoomCode}
             canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat ? () => onAddAiSeat(leftSeat.seatIndex as SeatIndex) : undefined}
-            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(leftSeat.seatIndex as SeatIndex) : undefined}
+            onAddAi={onAddAiSeat}
+            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <div
@@ -3808,11 +3933,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             bubble={bubbleForSeat(rightSeat.seatIndex)}
             compact
             portraitSide={vp.isNarrowPortrait}
-            onClickAvatar={() => setPropPopoverSeat(rightSeat.seatIndex as SeatIndex)}
+            onClickAvatar={handleClickOpponentAvatar}
             onCopyRoomCode={handleCopyRoomCode}
             canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat ? () => onAddAiSeat(rightSeat.seatIndex as SeatIndex) : undefined}
-            onRemoveAi={onRemoveAiSeat ? () => onRemoveAiSeat(rightSeat.seatIndex as SeatIndex) : undefined}
+            onAddAi={onAddAiSeat}
+            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <div
@@ -3875,7 +4000,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <TingHintStrip
                 title="当前听牌"
                 hints={currentTingHints}
-                onClose={() => setShowCurrentTingPopover(false)}
+                onClose={handleCloseCurrentTing}
               />
             )}
           </div>
@@ -4403,7 +4528,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     outline: isMergeHighlight ? '2px solid #fde047' : 'none',
                     outlineOffset: 2,
                     boxShadow: isMergeHighlight ? '0 0 14px rgba(253,224,71,0.75)' : 'none',
-                    transition: 'outline 0.1s ease, box-shadow 0.1s ease, transform 0.2s ease',
+                    transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                 >
                   {col.map((tile, rowIdx) => {
@@ -4439,7 +4564,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                             ? `${colIdx * 36 + rowIdx * 16}ms`
                             : undefined;
                     return (
-                      <div
+                      <HandTileSlot
                         key={
                           isDropSpring
                             ? `${tile.id}-drop-${dropSpring?.seq}`
@@ -4447,36 +4572,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                               ? `${tile.id}-${handAnim.kind}-${handAnim.seq}`
                               : tile.id
                         }
-                        className={tileAnimClass}
-                        style={{
-                          position: 'absolute',
-                          left: 0,
-                          top: topPx,
-                          zIndex: isSel ? 35 : rowIdx + 1,
-                          opacity: isBeingDragged ? 0.28 : 1,
-                          touchAction: 'none',
-                          animationDelay: tileAnimDelay,
-                        }}
-                      >
-                        <TileSVG
-                          value={tile.value}
-                          isBig={tile.isBig}
-                          width={handTileWidth}
-                          interactive
-                          selected={isSel}
-                          highlighted={canTingAfterDiscard && !isSel}
-                          kanProtected={lockedKan}
-                          badge={tileBadge}
-                          onDoubleClick={() => {
-                            if (canPlayTile(tile.id)) {
-                              soundEngine.playTileClack();
-                              onDiscard(tile.id);
-                              setSelectedTileId(null);
-                            }
-                          }}
-                          onPointerDown={(e) => handleTilePointerDown(tile, colIdx, e)}
-                        />
-                      </div>
+                        tile={tile}
+                        colIdx={colIdx}
+                        width={handTileWidth}
+                        isSel={isSel}
+                        highlighted={canTingAfterDiscard && !isSel}
+                        kanProtected={lockedKan}
+                        badge={tileBadge}
+                        topPx={topPx}
+                        zIndex={isSel ? 35 : rowIdx + 1}
+                        opacity={isBeingDragged ? 0.28 : 1}
+                        tileAnimClass={tileAnimClass}
+                        tileAnimDelay={tileAnimDelay}
+                        onTileDoubleClick={handleTileDoubleClick}
+                        onTilePointerDown={handleTilePointerDown}
+                      />
                     );
                   })}
                 </div>
@@ -4723,7 +4833,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   ? 'linear-gradient(90deg, transparent 8%, rgba(254, 240, 138, 0.95) 50%, transparent 92%)'
                   : 'linear-gradient(90deg, transparent 10%, rgba(253, 224, 71, 0.52) 50%, transparent 90%)',
                 boxShadow: inDiscardZone ? '0 0 12px rgba(253, 224, 71, 0.72)' : 'none',
-                transition: themePrefs.reducedMotion ? undefined : 'background 0.14s ease, box-shadow 0.14s ease',
+                transition: themePrefs.reducedMotion ? undefined : 'opacity 0.14s ease',
               }}
             />
             <div
@@ -4744,8 +4854,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
-                transform: !themePrefs.reducedMotion && inDiscardZone ? 'scale(1.07)' : 'scale(1)',
-                transition: themePrefs.reducedMotion ? undefined : 'transform 0.14s cubic-bezier(0.22, 1.28, 0.36, 1), box-shadow 0.14s ease',
+                transform: !themePrefs.reducedMotion && inDiscardZone ? 'scale3d(1.07, 1.07, 1)' : 'scale3d(1, 1, 1)',
+                transition: themePrefs.reducedMotion ? undefined : 'transform 0.14s cubic-bezier(0.22, 1.28, 0.36, 1)',
                 boxShadow: inDiscardZone
                   ? '0 0 22px rgba(253,224,71,0.78), 0 0 0 3px rgba(253,224,71,0.24)'
                   : '0 4px 12px rgba(0,0,0,0.52)',
@@ -4772,7 +4882,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             right: 0,
             ...(isHand3D
               ? { bottom: (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost }
-              : { top: Math.max(32, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - (selectedStatusFeedback ? 58 : 34)) }),
+              : { top: Math.max(36, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - (selectedStatusFeedback ? 54 : 30)) }),
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -4829,7 +4939,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   [selectedTileId],
                 )
               }
-              className="btn-wood"
+              className="btn-wood tactile-pill"
               style={{ padding: '2px 7px', fontSize: 10.5 }}
             >
               ← 入左列
@@ -4843,7 +4953,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   [selectedTileId],
                 )
               }
-              className="btn-wood"
+              className="btn-wood tactile-pill"
               style={{ padding: '2px 7px', fontSize: 10.5 }}
             >
               入右列 →
@@ -4857,7 +4967,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   [selectedTileId],
                 )
               }
-              className="btn-wood"
+              className="btn-wood tactile-pill"
               style={{ padding: '2px 7px', fontSize: 10.5, color: '#a7f3d0' }}
             >
               ＋ 拆新列
@@ -4871,7 +4981,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   (columns[selectedColIdx] || []).map((t) => t.id),
                 )
               }
-              className="btn-wood"
+              className="btn-wood tactile-pill"
               style={{ padding: '2px 6px', fontSize: 10.5 }}
               title="整列左移"
             >
@@ -4886,7 +4996,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   (columns[selectedColIdx] || []).map((t) => t.id),
                 )
               }
-              className="btn-wood"
+              className="btn-wood tactile-pill"
               style={{ padding: '2px 6px', fontSize: 10.5 }}
               title="整列右移"
             >
@@ -5369,7 +5479,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             onSendEmoji={onSendEmojiChat}
             onSendText={onSendTextChat}
             onSendProp={onSendPropChat}
-            onClose={() => setShowChat(false)}
+            onClose={handleCloseChat}
           />
         </Suspense>
       )}

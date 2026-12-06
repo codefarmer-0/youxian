@@ -49,20 +49,30 @@ export default defineConfig({
           if (
             id.includes('/src/components/GameTableScreen') ||
             id.includes('/src/components/ChatAndVoteOverlays') ||
-            id.includes('/src/components/ClimaxEventBanner') ||
-            id.includes('/src/components/WinCelebration3D')
+            id.includes('/src/components/ClimaxEventBanner')
           ) {
             return 'game-table';
           }
+          if (id.includes('/src/components/WinCelebration3D')) {
+            return 'win-celebration';
+          }
           if (
             id.includes('/src/components/Modals') ||
-            id.includes('/src/components/CommercialModals') ||
-            id.includes('/src/components/SettlementModals') ||
-            id.includes('/src/components/ProfileModal') ||
-            id.includes('/src/components/ReplayViewerModal') ||
             id.includes('/src/components/UpdateModal')
           ) {
-            return 'modals';
+            return 'modals-core';
+          }
+          if (id.includes('/src/components/CommercialModals')) {
+            return 'modals-commercial';
+          }
+          if (id.includes('/src/components/SettlementModals')) {
+            return 'modals-settlement';
+          }
+          if (id.includes('/src/components/ProfileModal')) {
+            return 'modals-profile';
+          }
+          if (id.includes('/src/components/ReplayViewerModal')) {
+            return 'modals-replay';
           }
           if (
             id.includes('/packages/shared/') ||

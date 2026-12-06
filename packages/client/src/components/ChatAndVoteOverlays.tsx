@@ -203,7 +203,8 @@ export const QuickChatDrawer: React.FC<{
               <button
                 key={k}
                 type="button"
-                className="tactile-pill"
+                className="segmented-tab-btn"
+                data-active={active ? 'true' : undefined}
                 onClick={() => {
                   soundEngine.playClick();
                   setTab(k);
@@ -211,11 +212,7 @@ export const QuickChatDrawer: React.FC<{
                 style={{
                   padding: '6px 0',
                   minHeight: 30,
-                  borderRadius: 7,
                   fontSize: 11.5,
-                  fontWeight: 800,
-                  background: active ? 'linear-gradient(180deg, #f3c85c, #ba7f19)' : 'transparent',
-                  color: active ? '#2b1004' : '#e6d3ad',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -239,6 +236,7 @@ export const QuickChatDrawer: React.FC<{
                 maxHeight: 165,
                 minHeight: 120,
                 overflowY: 'auto',
+                overscrollBehavior: 'contain',
                 background: 'rgba(0,0,0,0.32)',
                 borderRadius: 8,
                 padding: '6px 8px',
@@ -612,10 +610,12 @@ export const DismissVoteModal: React.FC<{
         >
           <div
             style={{
-              width: `${pct}%`,
+              width: '100%',
               height: '100%',
               background: 'linear-gradient(90deg, #b91c1c 0%, #f59e0b 50%, #fef08a 100%)',
-              transition: 'width 0.5s linear',
+              transformOrigin: 'left center',
+              transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`,
+              transition: 'transform 0.5s linear',
             }}
           />
         </div>

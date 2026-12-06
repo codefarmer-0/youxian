@@ -9,7 +9,7 @@ import {
   type UpdateProgressEvent,
 } from '../services/updater';
 import { soundEngine } from '../utils/audio';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 
 export const UpdateModal: React.FC<{
   info: UpdateCheckResult;
@@ -231,10 +231,12 @@ export const UpdateModal: React.FC<{
             >
               <div
                 style={{
-                  width: `${Math.min(100, Math.max(2, progress.percent))}%`,
+                  width: '100%',
                   height: '100%',
                   background: 'linear-gradient(90deg, #dc2626 0%, #f59e0b 55%, #fef08a 100%)',
-                  transition: 'width 0.16s ease',
+                  transformOrigin: 'left center',
+                  transform: `scaleX(${Math.min(1, Math.max(0.02, progress.percent / 100))})`,
+                  transition: 'transform 0.16s ease-out',
                 }}
               />
             </div>

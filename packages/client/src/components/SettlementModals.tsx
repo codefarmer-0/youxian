@@ -152,7 +152,7 @@ export const RoundResultModal: React.FC<{
           />
 
           {/* Body */}
-          <div style={{ padding: isCompactH ? '7px 10px' : '10px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 8 }}>
+          <div style={{ padding: isCompactH ? '7px 10px' : '10px 14px', overflowY: 'auto', overscrollBehavior: 'contain', display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 8 }}>
             {result.isDraw ? (
               /* Zen Huangzhuang Draw Notice Card */
               <div
@@ -335,21 +335,25 @@ export const RoundResultModal: React.FC<{
                     return (
                       <span
                         key={i}
-                        style={{
-                          position: 'relative',
-                          overflow: 'hidden',
-                          background: isMajor
-                            ? 'linear-gradient(180deg, #fff2a8 0%, #e4a828 65%, #b5730a 100%)'
-                            : 'rgba(128, 22, 18, 0.56)',
-                          border: isMajor ? '1px solid #fffbeb' : '1px solid rgba(247, 207, 99, 0.56)',
-                          borderRadius: 6,
-                          padding: '2px 8px',
-                          fontSize: 11.5,
-                          color: isMajor ? '#2b1004' : '#fff3c4',
-                          boxShadow: isMajor
-                            ? '0 2px 8px rgba(245, 184, 46, 0.36), inset 0 1px 0 rgba(255,255,255,0.75)'
-                            : 'none',
-                        }}
+                        className="fan-chip-enter"
+                        style={
+                          {
+                            position: 'relative',
+                            overflow: 'hidden',
+                            background: isMajor
+                              ? 'linear-gradient(180deg, #fff2a8 0%, #e4a828 65%, #b5730a 100%)'
+                              : 'rgba(128, 22, 18, 0.56)',
+                            border: isMajor ? '1px solid #fffbeb' : '1px solid rgba(247, 207, 99, 0.56)',
+                            borderRadius: 6,
+                            padding: '2px 8px',
+                            fontSize: 11.5,
+                            color: isMajor ? '#2b1004' : '#fff3c4',
+                            boxShadow: isMajor
+                              ? '0 2px 8px rgba(245, 184, 46, 0.36), inset 0 1px 0 rgba(255,255,255,0.75)'
+                              : 'none',
+                            '--chip-delay': `${140 + i * 55}ms`,
+                          } as React.CSSProperties
+                        }
                       >
                         <strong>{f.name}</strong>
                         {f.detail ? ` ${f.detail}` : ''}
@@ -698,33 +702,39 @@ export const FinalResultModal: React.FC<{
               gridTemplateColumns: isPortraitW ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
               gap: isUltraNarrowW ? 6 : 10,
               overflowY: 'auto',
+              overscrollBehavior: 'contain',
             }}
           >
-            {summary.players.map((p) => {
+            {summary.players.map((p, idx) => {
               const isLucky = !p.isBigWinner && p.seatIndex === luckySeat && p.seatIndex !== charitySeat;
               const isCharity = !p.isBigWinner && p.seatIndex === charitySeat;
+              const podiumDelayMs = p.isBigWinner ? 240 : 40 + idx * 45;
               return (
                 <div
                   key={p.seatIndex}
-                  style={{
-                    position: 'relative',
-                    borderRadius: 14,
-                    padding: isUltraNarrowW ? '14px 6px 9px' : '17px 10px 12px',
-                    textAlign: 'center',
-                    transform: p.isBigWinner ? 'translateY(-5px)' : undefined,
-                    background: p.isBigWinner
-                      ? 'linear-gradient(180deg, rgba(180,115,22,0.52), rgba(66,24,10,0.94))'
-                      : 'rgba(18, 6, 4, 0.56)',
-                    border: p.isBigWinner ? '2px solid #fde047' : '1px solid rgba(230,182,71,0.32)',
-                    boxShadow: p.isBigWinner
-                      ? '0 10px 24px rgba(0,0,0,0.6), 0 0 22px rgba(253,224,71,0.34), inset 0 1px 0 rgba(255,248,205,0.42)'
-                      : 'inset 0 1px 0 rgba(255, 240, 196, 0.14)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 6,
-                    overflow: 'visible',
-                  }}
+                  className="podium-card-enter"
+                  style={
+                    {
+                      position: 'relative',
+                      borderRadius: 14,
+                      padding: isUltraNarrowW ? '14px 6px 9px' : '17px 10px 12px',
+                      textAlign: 'center',
+                      marginTop: p.isBigWinner ? -5 : 0,
+                      background: p.isBigWinner
+                        ? 'linear-gradient(180deg, rgba(180,115,22,0.52), rgba(66,24,10,0.94))'
+                        : 'rgba(18, 6, 4, 0.56)',
+                      border: p.isBigWinner ? '2px solid #fde047' : '1px solid rgba(230,182,71,0.32)',
+                      boxShadow: p.isBigWinner
+                        ? '0 10px 24px rgba(0,0,0,0.6), 0 0 22px rgba(253,224,71,0.34), inset 0 1px 0 rgba(255,248,205,0.42)'
+                        : 'inset 0 1px 0 rgba(255, 240, 196, 0.14)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 6,
+                      overflow: 'visible',
+                      '--podium-delay': `${podiumDelayMs}ms`,
+                    } as React.CSSProperties
+                  }
                 >
                   {/* Slow Rotating Imperial Aura Behind Grand Winner */}
                   {p.isBigWinner && (

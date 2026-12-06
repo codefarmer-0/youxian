@@ -49,6 +49,7 @@ export interface Table3DDebugState {
   readonly tileBack: CardBackId;
   readonly qualityTier: QualityTier;
   readonly effectiveQuality: EffectiveQualityTier;
+  readonly effectiveDpr?: number;
   readonly pbrClearcoat: boolean;
   readonly iblActive: boolean;
   readonly teahouseEnv: boolean;
@@ -132,6 +133,13 @@ export function normalizeTableTheme(theme?: TableTheme3D): TableThemeId {
 export function normalizeQualityTier(tier?: QualityTier): QualityTier {
   if (tier === 'high' || tier === 'medium' || tier === 'low') return tier;
   return 'auto';
+}
+
+/** Quality-tiered DPR cap shared across Table3DEngine & Lobby3DScene (high: 2.0, medium: 1.5 [-43.8% px], low: 1.25 [-61.0% px]). */
+export function getQualityDprCap(quality: EffectiveQualityTier): number {
+  if (quality === 'low') return 1.25;
+  if (quality === 'medium') return 1.5;
+  return 2.0;
 }
 
 export function normalizeHighlightKind(

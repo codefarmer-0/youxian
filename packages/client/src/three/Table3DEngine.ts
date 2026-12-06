@@ -18,6 +18,7 @@ import {
 } from './tileGeometry';
 import { getTileAtlasUvOffset, TileTextureCache } from './tileTextures';
 import {
+  getQualityDprCap,
   normalizeHighlightKind,
   normalizeQualityTier,
   normalizeTableTheme,
@@ -600,10 +601,21 @@ export class Table3DEngine {
     pos: this.camTargetPosScratch,
     lookAt: this.camTargetLookScratch,
   };
+  // Reusable anchor/spotlight scratch vectors (eliminates per-action Vector3 heap allocations!)
+  private readonly anchorScratchA = new THREE.Vector3();
+  private readonly anchorScratchB = new THREE.Vector3();
+  private readonly meldCenterScratch = new THREE.Vector3();
+  private readonly spotlightStartScratch = new THREE.Vector3();
+  private readonly spotlightEndScratch = new THREE.Vector3();
   private camAnimElapsed = 1;
   private camAnimDuration = 0.45;
   private viewportAspect = 16 / 9;
+  private lastViewportW = 844;
+  private lastViewportH = 390;
+  private effectiveDpr = 1;
   private topDeckHoverStaticUploaded = false;
+  private deckHoverFrameCounter = 0;
+  private backShadowFullUploadPending = false;
 
   // Micro-shake, Hu 3-stage cinematic zoom & warm glory pulse state
   private shakeTimeLeft = 0;
@@ -696,8 +708,6 @@ export class Table3DEngine {
     this.renderer = renderer;
     this.rendererKind = renderer.capabilities.isWebGL2 ? 'webgl2' : 'webgl';
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
@@ -731,7 +741,7 @@ export class Table3DEngine {
     this.viewportAspect = w / h;
 
     this.camera = new THREE.PerspectiveCamera(38, this.viewportAspect, 0.5, 65);
-    renderer.setSize(w, h, false);
+    this.applyRendererPixelRatio(w, h);
 
     // Lazy PBR texture/material cache + 3 shared geometries
     this.textures = new TileTextureCache(
@@ -821,6 +831,17 @@ export class Table3DEngine {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
     }
+
+    // Pre-compile tabletop & foreground hand WebGL shaders once on mount to eliminate first-throw / Hu VFX compile hitch
+    try {
+      renderer.compile(this.scene, this.camera);
+      if (this.handController) {
+        renderer.compile(this.handController.scene, this.handController.camera);
+      }
+    } catch {
+      // Non-fatal on restricted WebGL drivers
+    }
+
     this.publishDebug();
     this.startLoop();
   }
@@ -1202,11 +1223,11 @@ export class Table3DEngine {
     return this.camTargetScratch;
   }
 
-  private getSeatAnchorPos(relSeat: number): THREE.Vector3 {
-    if (relSeat === 0) return new THREE.Vector3(0, 0.85, 4.1);
-    if (relSeat === 1) return new THREE.Vector3(5.5, 0.72, -0.35);
-    if (relSeat === 2) return new THREE.Vector3(0, 0.72, -3.45);
-    return new THREE.Vector3(-5.5, 0.72, -0.35);
+  private getSeatAnchorPos(relSeat: number, out: THREE.Vector3 = this.anchorScratchA): THREE.Vector3 {
+    if (relSeat === 0) return out.set(0, 0.85, 4.1);
+    if (relSeat === 1) return out.set(5.5, 0.72, -0.35);
+    if (relSeat === 2) return out.set(0, 0.72, -3.45);
+    return out.set(-5.5, 0.72, -0.35);
   }
 
   private getSelfMeldZ(): number {
@@ -1214,28 +1235,32 @@ export class Table3DEngine {
     return this.selfHandLeftMaxHeight >= 4 ? 1.19 : 1.28;
   }
 
-  private getSeatMeldCenter(relSeat: number): THREE.Vector3 {
-    if (relSeat === 0) return new THREE.Vector3(-3.35, 0.02, this.getSelfMeldZ());
-    if (relSeat === 1) return new THREE.Vector3(4.64, 0.02, -1.16);
-    if (relSeat === 2) return new THREE.Vector3(0, 0.02, -2.62);
-    return new THREE.Vector3(-4.64, 0.02, -1.16);
+  private getSeatMeldCenter(relSeat: number, out: THREE.Vector3 = this.meldCenterScratch): THREE.Vector3 {
+    if (relSeat === 0) return out.set(-3.35, 0.02, this.getSelfMeldZ());
+    if (relSeat === 1) return out.set(4.64, 0.02, -1.16);
+    if (relSeat === 2) return out.set(0, 0.02, -2.62);
+    return out.set(-4.64, 0.02, -1.16);
   }
 
-  private getActiveDeckTopPos(deckCount: number): THREE.Vector3 {
+  private getActiveDeckTopPos(deckCount: number, out: THREE.Vector3 = this.anchorScratchA): THREE.Vector3 {
     const idx = Math.max(0, deckCount - 1);
     const isRightCol = idx >= DECK_MAX_PER_COL;
     const colLevel = isRightCol ? idx - DECK_MAX_PER_COL : idx;
     const x = isRightCol ? DECK_COL_RIGHT_X : DECK_COL_LEFT_X;
     const y = (TILE_THICKNESS * DECK_TILE_SCALE_Y) / 2 + colLevel * DECK_STEP_Y + 0.08;
-    return new THREE.Vector3(x, y, DECK_Z);
+    return out.set(x, y, DECK_Z);
   }
 
-  private unprojectLaunchToTable(ndcX: number, ndcY: number): THREE.Vector3 {
+  private unprojectLaunchToTable(
+    ndcX: number,
+    ndcY: number,
+    out: THREE.Vector3 = this.anchorScratchA,
+  ): THREE.Vector3 {
     this.tempVec2.set(ndcX, ndcY);
     this.unprojRay.setFromCamera(this.tempVec2, this.camera);
     const hit = this.unprojRay.ray.intersectPlane(this.launchPlane, this.tempVec3);
-    if (!hit) return this.getSeatAnchorPos(0);
-    return new THREE.Vector3(
+    if (!hit) return this.getSeatAnchorPos(0, out);
+    return out.set(
       THREE.MathUtils.clamp(hit.x, -5.2, 5.2),
       1.1,
       THREE.MathUtils.clamp(hit.z, 1.9, 5.2),
@@ -1276,7 +1301,9 @@ export class Table3DEngine {
 
   private triggerHuCelebration(winnerRel?: number, huLabel?: string, isSpecial = false): void {
     const winnerPos =
-      winnerRel !== undefined ? this.getSeatAnchorPos(winnerRel) : new THREE.Vector3(0, 0.4, 0);
+      winnerRel !== undefined
+        ? this.getSeatAnchorPos(winnerRel, this.anchorScratchA)
+        : this.anchorScratchA.set(0, 0.4, 0);
 
     // Respect reducedMotion: skip camera zoom, shake & particle storm; play calm warm glow & static lotus ring
     if (this.reducedMotion) {
@@ -1346,9 +1373,24 @@ export class Table3DEngine {
 
   // ===== Phase 4 Quality Tier & Auto-LOD =====
 
+  private applyRendererPixelRatio(width?: number, height?: number): void {
+    if (!this.renderer || this.disposed) return;
+    const cap = getQualityDprCap(this.effectiveQuality);
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    this.effectiveDpr = dpr;
+    const w = Math.max(1, Math.round(width ?? this.lastViewportW));
+    const h = Math.max(1, Math.round(height ?? this.lastViewportH));
+    this.lastViewportW = w;
+    this.lastViewportH = h;
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h, false);
+  }
+
   private applyEffectiveQuality(next: EffectiveQualityTier): void {
     if (!this.renderer || this.disposed || this.effectiveQuality === next) return;
     this.effectiveQuality = next;
+    // Dynamically scale canvas pixel ratio by quality tier (high: 2.0, medium: 1.5, low: 1.25 -> -61% GPU pixels!)
+    this.applyRendererPixelRatio();
 
     const env = next === 'low' ? null : this.envHandle?.texture ?? null;
     this.scene.environment = env;
@@ -1420,8 +1462,7 @@ export class Table3DEngine {
     this.viewportAspect = w / h;
     this.camera.aspect = this.viewportAspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(w, h, false);
+    this.applyRendererPixelRatio(w, h);
 
     this.handController?.resize(w, h);
 
@@ -1430,6 +1471,7 @@ export class Table3DEngine {
       this.curCamPos.copy(target.pos);
       this.curCamLook.copy(target.lookAt);
     }
+    this.publishDebug();
   }
 
   public setTableTheme(theme: TableTheme3D): void {
@@ -1493,6 +1535,7 @@ export class Table3DEngine {
   public setReducedMotion(reduced: boolean): void {
     this.reducedMotion = Boolean(reduced);
     this.topDeckHoverStaticUploaded = false;
+    this.deckHoverFrameCounter = 0;
     this.teahouseEnv?.setReducedMotion(this.reducedMotion);
     this.propsFx?.setReducedMotion(this.reducedMotion);
     this.handController?.setReducedMotion(this.reducedMotion);
@@ -1597,8 +1640,8 @@ export class Table3DEngine {
     const toRel = (ev.targetSeat - mySeat + 4) % 4;
     this.propsFx.triggerProp(
       ev.propId,
-      this.getSeatAnchorPos(fromRel),
-      this.getSeatAnchorPos(toRel),
+      this.getSeatAnchorPos(fromRel, this.anchorScratchA),
+      this.getSeatAnchorPos(toRel, this.anchorScratchB),
     );
   }
 
@@ -1873,6 +1916,7 @@ export class Table3DEngine {
     this.deckBaseRing.visible = deckCount > 0;
     this.topDeckHover = null;
     this.topDeckHoverStaticUploaded = false;
+    this.deckHoverFrameCounter = 0;
 
     const leftColCount = Math.min(deckCount, DECK_MAX_PER_COL);
     const rightColCount = Math.max(0, deckCount - DECK_MAX_PER_COL);
@@ -2000,7 +2044,10 @@ export class Table3DEngine {
     );
 
     this.backShadowInstanced.count = backShadowCount;
+    // Clear any partial deck-hover update range so full sync uploads all rebuilt instances cleanly
+    this.backShadowInstanced.instanceMatrix.clearUpdateRanges?.();
     this.backShadowInstanced.instanceMatrix.needsUpdate = true;
+    this.backShadowFullUploadPending = true;
 
     this.deckBodyInstanced.count = deckBodyCount;
     this.deckBodyInstanced.instanceMatrix.needsUpdate = true;
@@ -2530,11 +2577,12 @@ export class Table3DEngine {
         this.spotlightMesh.scale.setScalar(SPOTLIGHT_SCALE);
         this.spotlightMesh.rotation.set(SPOTLIGHT_TILT_X, 0, 0);
       } else if (spot.source === 'draw') {
-        const startPos = this.getActiveDeckTopPos(this.activeDeckCount + 1);
+        const startPos = this.getActiveDeckTopPos(this.activeDeckCount + 1, this.spotlightStartScratch);
+        this.spotlightEndScratch.copy(SPOTLIGHT_POS);
         this.spotlightAnim = {
           kind: 'draw',
           startPos,
-          endPos: SPOTLIGHT_POS.clone(),
+          endPos: this.spotlightEndScratch,
           startScale: DECK_TILE_SCALE_XZ,
           endScale: SPOTLIGHT_SCALE,
           startRotX: 0,
@@ -2553,14 +2601,15 @@ export class Table3DEngine {
         const handLaunch =
           relFrom === 0 ? this.handController?.consumeDiscardLaunchNdc(spot.tile.id) : null;
         const startPos = handLaunch
-          ? this.unprojectLaunchToTable(handLaunch.ndcX, handLaunch.ndcY)
-          : this.getSeatAnchorPos(relFrom);
+          ? this.unprojectLaunchToTable(handLaunch.ndcX, handLaunch.ndcY, this.spotlightStartScratch)
+          : this.getSeatAnchorPos(relFrom, this.spotlightStartScratch);
+        this.spotlightEndScratch.copy(SPOTLIGHT_POS);
         const spinY = relFrom === 1 ? -0.42 : relFrom === 3 ? 0.42 : relFrom === 2 ? -0.20 : 0.16;
         const spinZ = relFrom === 1 ? -0.28 : relFrom === 3 ? 0.28 : 0.12;
         this.spotlightAnim = {
           kind: 'discard',
           startPos,
-          endPos: SPOTLIGHT_POS.clone(),
+          endPos: this.spotlightEndScratch,
           startScale: 1.08,
           endScale: SPOTLIGHT_SCALE,
           startRotX: -0.35,
@@ -2697,6 +2746,7 @@ export class Table3DEngine {
       // Render Pass 1: Main 3D Tabletop + Teahouse Env + 3D Props/Hu VFX
       this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
+      this.backShadowFullUploadPending = false;
       let totalCalls = this.renderer.info.render.calls;
       let totalTris = this.renderer.info.render.triangles;
 
@@ -2805,10 +2855,18 @@ export class Table3DEngine {
     this.camera.lookAt(this.curCamLook);
 
     // 2. Active top deck tile gentle micro-levitation + endgame (<=8 tiles) crimson-amber halo tension
+    // Uses 30Hz cadence + 16-float partial addUpdateRange upload (-99.6% GPU upload bandwidth vs full 128-instance upload!)
     if (this.topDeckHover && this.activeDeckCount > 0) {
       const hover = this.topDeckHover;
       const isEndgame = this.activeDeckCount <= 8;
-      if (!this.reducedMotion || !this.topDeckHoverStaticUploaded) {
+      let shouldUploadTopDeck = false;
+      if (this.reducedMotion) {
+        shouldUploadTopDeck = !this.topDeckHoverStaticUploaded;
+      } else {
+        this.deckHoverFrameCounter++;
+        shouldUploadTopDeck = (this.deckHoverFrameCounter & 1) === 0;
+      }
+      if (shouldUploadTopDeck) {
         const floatY = this.reducedMotion ? 0.018 : 0.024 + 0.016 * Math.sin(t * 2.6);
         this.dummyObj.position.set(hover.x, hover.baseY + floatY, hover.z);
         this.dummyObj.rotation.order = 'YXZ';
@@ -2816,7 +2874,16 @@ export class Table3DEngine {
         this.dummyObj.scale.set(DECK_TILE_SCALE_XZ, DECK_TILE_SCALE_Y, DECK_TILE_SCALE_XZ);
         this.dummyObj.updateMatrix();
         this.backShadowInstanced.setMatrixAt(hover.instanceIndex, this.dummyObj.matrix);
-        this.backShadowInstanced.instanceMatrix.needsUpdate = true;
+        const imAttr = this.backShadowInstanced.instanceMatrix;
+        if (
+          !this.backShadowFullUploadPending &&
+          typeof imAttr.clearUpdateRanges === 'function' &&
+          typeof imAttr.addUpdateRange === 'function'
+        ) {
+          imAttr.clearUpdateRanges();
+          imAttr.addUpdateRange(hover.instanceIndex * 16, 16);
+        }
+        imAttr.needsUpdate = true;
         if (this.reducedMotion) {
           this.topDeckHoverStaticUploaded = true;
         }
@@ -3153,6 +3220,7 @@ export class Table3DEngine {
       tileBack: this.tileBack,
       qualityTier: this.qualityTier,
       effectiveQuality: this.effectiveQuality,
+      effectiveDpr: this.effectiveDpr,
       pbrClearcoat: this.textures ? this.textures.isClearcoatActive() : false,
       iblActive: Boolean(this.envHandle && this.effectiveQuality !== 'low'),
       teahouseEnv: Boolean(this.teahouseEnv && !this.disposed),

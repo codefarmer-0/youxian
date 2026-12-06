@@ -275,6 +275,8 @@ export const ReplayViewerModal: React.FC<{
                   borderRadius: 10,
                   background: 'rgba(0,0,0,0.34)',
                   border: '1px solid rgba(230,182,71,0.32)',
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: 'auto 68px',
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>

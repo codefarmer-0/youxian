@@ -519,7 +519,8 @@ export const SettingsModal: React.FC<{
               <button
                 key={id}
                 type="button"
-                className="tactile-pill"
+                className="segmented-tab-btn"
+                data-active={active ? 'true' : undefined}
                 onClick={() => {
                   soundEngine.playClick();
                   setSettingsTab(id);
@@ -527,16 +528,7 @@ export const SettingsModal: React.FC<{
                 style={{
                   padding: isCompactH ? '4px 6px' : '6px 6px',
                   minHeight: 28,
-                  borderRadius: 8,
                   fontSize: 12,
-                  fontWeight: 800,
-                  border: active ? '1px solid #fef08a' : '1px solid transparent',
-                  background: active
-                    ? 'linear-gradient(180deg, #fae298, #c28316)'
-                    : 'transparent',
-                  color: active ? '#2b1004' : '#e6d3ad',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.45)' : 'none',
-                  position: 'relative',
                 }}
               >
                 {label}
@@ -1013,19 +1005,49 @@ export const SettingsModal: React.FC<{
               )}
 
               {themePrefs.renderMode === '2d' && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 5, borderTop: '1px solid rgba(230,182,71,0.16)' }}>
                   <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>精简动效（低配省电）</span>
-                  <button
-                    type="button"
-                    className={themePrefs.reducedMotion ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '4px 12px', fontSize: 11 }}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setThemePrefs({ reducedMotion: !themePrefs.reducedMotion });
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gap: 3,
+                      padding: 2,
+                      borderRadius: 9,
+                      background: 'rgba(12, 5, 3, 0.62)',
+                      border: '1px solid rgba(236, 190, 82, 0.34)',
+                      flexShrink: 0,
                     }}
                   >
-                    {themePrefs.reducedMotion ? '已开启精简' : '完整动效'}
-                  </button>
+                    {(
+                      [
+                        [false, '完整动效'],
+                        [true, '精简省电'],
+                      ] as const
+                    ).map(([reducedVal, label]) => {
+                      const active = themePrefs.reducedMotion === reducedVal;
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className="segmented-tab-btn"
+                          data-active={active ? 'true' : undefined}
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setThemePrefs({ reducedMotion: reducedVal });
+                          }}
+                          style={{
+                            padding: '4px 10px',
+                            minHeight: 28,
+                            fontSize: 11,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1123,6 +1145,7 @@ export const SettingsModal: React.FC<{
                         borderRadius: 8,
                         fontSize: isCompactH ? 10.5 : 11,
                         fontWeight: 800,
+                        fontVariantNumeric: 'tabular-nums',
                         whiteSpace: 'nowrap',
                         opacity: isSpeedLockedByOwner && !active ? 0.55 : 1,
                         border: active ? '1.5px solid #fef08a' : '1px solid rgba(230, 182, 71, 0.3)',
@@ -1410,19 +1433,16 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <button
                 key={id}
                 type="button"
-                className="tactile-pill"
+                className="segmented-tab-btn"
+                data-active={active ? 'true' : undefined}
                 onClick={() => {
                   soundEngine.playClick();
                   setTab(id);
                 }}
                 style={{
                   padding: '5px 6px',
-                  borderRadius: 8,
+                  minHeight: 28,
                   fontSize: 12,
-                  fontWeight: 800,
-                  border: active ? '1px solid #fef08a' : '1px solid transparent',
-                  background: active ? 'linear-gradient(180deg, #fae298, #c28316)' : 'transparent',
-                  color: active ? '#2b1004' : '#e6d3ad',
                 }}
               >
                 {label}
@@ -1453,7 +1473,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 ['明暗展示规范', '手坎暗放不示众、暗偎全暗、亮偎「两暗一明」、提牌「三暗一明」、跑牌四张全明，严防信息泄露。'],
                 ['零胡息与五福报警', '无 15 胡息门槛；凑齐「四清」且手牌仅剩一对时自动触发「五福报警」，随后成胡按五福/跑双 40 倍大番！'],
               ].map(([t, d]) => (
-                <div key={t} style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px' }}>
+                <div key={t} style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px', contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{t}</div>
                   <div style={{ fontSize: 11, color: '#e6d3ad' }}>{d}</div>
                 </div>
@@ -1496,12 +1516,60 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         {tab === 'hu' && (
           <div key="rules-hu" className="tab-panel-fade" style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 7 }}>
-            {[
-              ['常规胡型（自摸 / 放炮）', '平胡 4/12 · 碰胡 5/15 · 偎胡 6 · 跑/破跑胡 8/24 · 提胡 12'],
-              ['三大 & 四清成胡', '碰三大胡 9/27 · 偎三大胡 10 · 碰四清胡 9/42（包付 42 倍！）· 偎四清胡 10'],
-              ['天地胡 & 特级大番', '天胡 每人 20 倍（消起手龙/坎分）· 地胡 庄家包付 24 倍 · 小七对 / 双龙 / 五福 / 跑双 均 40 倍大番！'],
-              ['有胡必胡 & 顺位抢胡', '有胡必胡（默认开启：可胡时不可过，多家同胡按自摸 > 下家 > 对家 > 上家顺位抢胡）；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。'],
-            ].map(([title, desc]) => (
+            {(
+              [
+                {
+                  title: '常规胡型（自摸 / 放炮）',
+                  body: (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
+                      <span style={{ whiteSpace: 'nowrap' }}>平胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>4/12</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>碰胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>5/15</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>偎胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>6</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>跑/破跑胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>8/24</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>提胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>12</strong></span>
+                    </div>
+                  ),
+                },
+                {
+                  title: '三大 & 四清成胡',
+                  body: (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
+                      <span style={{ whiteSpace: 'nowrap' }}>碰三大胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>9/27</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>偎三大胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>10</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>碰四清胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>9/42</strong>（包付 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>42倍</strong>）</span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>偎四清胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>10</strong></span>
+                    </div>
+                  ),
+                },
+                {
+                  title: '天地胡 & 特级大番',
+                  body: (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
+                      <span style={{ whiteSpace: 'nowrap' }}>天胡每人 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>20倍</strong>（消起手龙/坎分）</span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>地胡庄家包付 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>24倍</strong></span>
+                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>小七对/双龙/五福/跑双均 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>40倍</strong> 大番</span>
+                    </div>
+                  ),
+                },
+                {
+                  title: '有胡必胡 & 顺位抢胡',
+                  body: (
+                    <div style={{ lineHeight: 1.55 }}>
+                      <strong style={{ color: '#fde047' }}>有胡必胡</strong>（默认开启：可胡不可过，多家同胡按 <span style={{ whiteSpace: 'nowrap' }}>自摸 &gt; 下家 &gt; 对家 &gt; 上家</span> 顺位抢胡）；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。
+                    </div>
+                  ),
+                },
+              ] as const
+            ).map(({ title, body }) => (
               <div
                 key={title}
                 style={{
@@ -1509,10 +1577,12 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   border: '1px solid rgba(230,182,71,0.28)',
                   borderRadius: 9,
                   padding: '8px 10px',
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: 'auto 68px',
                 }}
               >
-                <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{title}</div>
-                <div style={{ fontSize: 11, color: '#f3e5c8' }}>{desc}</div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 4 }}>{title}</div>
+                <div style={{ fontSize: 11, color: '#f3e5c8', lineHeight: 1.55 }}>{body}</div>
               </div>
             ))}
           </div>

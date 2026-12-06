@@ -1,5 +1,107 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { getThemePrefs, type CardBackId } from '../utils/themePrefs';
+
+/**
+ * Global Singleton SVG <defs> for all 2D Zipai <TileSVG> instances.
+ * Mounted once at App root without `display: none` or `visibility: hidden`
+ * so Chromium/WebKit `url(#zp-...)` paint servers resolve reliably while
+ * eliminating ~2,090 duplicate <defs>/<stop> SVG DOM nodes on a full table!
+ */
+export const TileSVGSharedDefs: React.FC = React.memo(() => (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    style={{
+      position: 'fixed',
+      width: 0,
+      height: 0,
+      overflow: 'hidden',
+      pointerEvents: 'none',
+    }}
+  >
+    <defs>
+      {/* Ancient Xuan-Paper Ivory Face Gradient (Calibrated to 3D #fdf7e9 warm Xuan-paper!) */}
+      <linearGradient id="zp-ivory" x1="0" y1="0" x2="0.88" y2="1">
+        <stop offset="0%" stopColor="#fdf7e9" />
+        <stop offset="28%" stopColor="#faf0da" />
+        <stop offset="74%" stopColor="#efe0bc" />
+        <stop offset="100%" stopColor="#e0c28c" />
+      </linearGradient>
+      {/* Warm Amber Edge Vignette & Soft Xuan-Paper Sheen */}
+      <radialGradient id="zp-vignette" cx="50%" cy="46%" r="64%">
+        <stop offset="56%" stopColor="#ffffff" stopOpacity="0" />
+        <stop offset="100%" stopColor="#b07f36" stopOpacity="0.16" />
+      </radialGradient>
+      <linearGradient id="zp-sheen" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#ffffff" stopOpacity="0.84" />
+        <stop offset="24%" stopColor="#ffffff" stopOpacity="0.08" />
+        <stop offset="82%" stopColor="#c99c4e" stopOpacity="0.05" />
+        <stop offset="100%" stopColor="#946825" stopOpacity="0.2" />
+      </linearGradient>
+      {/* Big Tile Medallion Soft Warm-Gold Glow (Red & Ink variants) */}
+      <radialGradient id="zp-medallion-red" cx="50%" cy="46%" r="54%">
+        <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.13" />
+        <stop offset="72%" stopColor="#c21d1d" stopOpacity="0.05" />
+        <stop offset="100%" stopColor="#c21d1d" stopOpacity="0.1" />
+      </radialGradient>
+      <radialGradient id="zp-medallion-ink" cx="50%" cy="46%" r="54%">
+        <stop offset="0%" stopColor="#d4a652" stopOpacity="0.13" />
+        <stop offset="72%" stopColor="#6e522d" stopOpacity="0.05" />
+        <stop offset="100%" stopColor="#2c2219" stopOpacity="0.1" />
+      </radialGradient>
+      {/* Imperial Palace Cinnabar Red Ink (二七十 / 贰柒拾: #c21d1d -> #8b1010) */}
+      <linearGradient id="zp-red" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#c82020" />
+        <stop offset="52%" stopColor="#ac1717" />
+        <stop offset="100%" stopColor="#8b1010" />
+      </linearGradient>
+      {/* Deep Huimo Pine-Soot Ink (#201b18 -> #0c0a08) */}
+      <linearGradient id="zp-ink" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#201b18" />
+        <stop offset="56%" stopColor="#14110f" />
+        <stop offset="100%" stopColor="#0c0a08" />
+      </linearGradient>
+      {/* Deep Lacquer / Longquan Celadon Back Bases */}
+      <linearGradient id="zp-back-brocade" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#7b1414" />
+        <stop offset="50%" stopColor="#4e0a0a" />
+        <stop offset="100%" stopColor="#260404" />
+      </linearGradient>
+      <linearGradient id="zp-back-celadon" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#0e5e56" />
+        <stop offset="50%" stopColor="#083b36" />
+        <stop offset="100%" stopColor="#041f1c" />
+      </linearGradient>
+      {/* Imperial Gold Trim */}
+      <linearGradient id="zp-gold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#fff7cc" />
+        <stop offset="50%" stopColor="#eab949" />
+        <stop offset="100%" stopColor="#9a5c08" />
+      </linearGradient>
+      {/* 3D Bamboo-Bone Sandwich Bottom Edge (Face / Brocade Back / Celadon Back) */}
+      <linearGradient id="zp-bevel-face" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#82602f" />
+        <stop offset="48%" stopColor="#caa66a" />
+        <stop offset="100%" stopColor="#6e4e24" />
+      </linearGradient>
+      <linearGradient id="zp-bevel-brocade" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#240404" />
+        <stop offset="48%" stopColor="#480a0a" />
+        <stop offset="100%" stopColor="#1b0303" />
+      </linearGradient>
+      <linearGradient id="zp-bevel-celadon" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#051f1c" />
+        <stop offset="48%" stopColor="#0d4741" />
+        <stop offset="100%" stopColor="#031715" />
+      </linearGradient>
+      {/* Rounded clip path for card-back artwork */}
+      <clipPath id="zp-back-clip" clipPathUnits="userSpaceOnUse">
+        <rect x="2.2" y="2" width="39.6" height="52.6" rx="4.4" />
+      </clipPath>
+    </defs>
+  </svg>
+));
+TileSVGSharedDefs.displayName = 'TileSVGSharedDefs';
 
 export const SMALL_CHARS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
 export const BIG_CHARS = ['', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'] as const;
@@ -78,7 +180,6 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     className = '',
     style,
   }) => {
-    const uid = useId().replace(/:/g, '');
     const resolvedBack = cardBack ?? getThemePrefs().cardBack;
     const isCeladon = resolvedBack === 'celadon';
     const dim = SIZE_MAP[size];
@@ -87,7 +188,14 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     const red = isRedValue(value);
     const char = getTileChar(value, isBig);
 
-    const inkFill = red ? `url(#zp-red-${uid})` : `url(#zp-ink-${uid})`;
+    const inkFill = red ? 'url(#zp-red)' : 'url(#zp-ink)';
+    const medallionFill = red ? 'url(#zp-medallion-red)' : 'url(#zp-medallion-ink)';
+    const backFill = isCeladon ? 'url(#zp-back-celadon)' : 'url(#zp-back-brocade)';
+    const bevelFill = faceDown
+      ? isCeladon
+        ? 'url(#zp-bevel-celadon)'
+        : 'url(#zp-bevel-brocade)'
+      : 'url(#zp-bevel-face)';
     const ringColor = red ? '#b51b1b' : '#2c2219';
     const accentColor = red ? '#c86428' : '#9c7c48';
     const frameOuter = red ? 'rgba(186, 30, 26, 0.34)' : 'rgba(72, 56, 38, 0.36)';
@@ -124,67 +232,6 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
           xmlns="http://www.w3.org/2000/svg"
           style={{ display: 'block', overflow: 'visible' }}
         >
-          <defs>
-            {/* Ancient Xuan-Paper Ivory Face Gradient (Calibrated to 3D #fdf7e9 warm Xuan-paper!) */}
-            <linearGradient id={`zp-ivory-${uid}`} x1="0" y1="0" x2="0.88" y2="1">
-              <stop offset="0%" stopColor="#fdf7e9" />
-              <stop offset="28%" stopColor="#faf0da" />
-              <stop offset="74%" stopColor="#efe0bc" />
-              <stop offset="100%" stopColor="#e0c28c" />
-            </linearGradient>
-            {/* Warm Amber Edge Vignette & Soft Xuan-Paper Sheen */}
-            <radialGradient id={`zp-vignette-${uid}`} cx="50%" cy="46%" r="64%">
-              <stop offset="56%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#b07f36" stopOpacity="0.16" />
-            </radialGradient>
-            <linearGradient id={`zp-sheen-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.84" />
-              <stop offset="24%" stopColor="#ffffff" stopOpacity="0.08" />
-              <stop offset="82%" stopColor="#c99c4e" stopOpacity="0.05" />
-              <stop offset="100%" stopColor="#946825" stopOpacity="0.2" />
-            </linearGradient>
-            {/* Big Tile Medallion Soft Warm-Gold Glow */}
-            <radialGradient id={`zp-medallion-${uid}`} cx="50%" cy="46%" r="54%">
-              <stop offset="0%" stopColor={red ? '#f59e0b' : '#d4a652'} stopOpacity="0.13" />
-              <stop offset="72%" stopColor={red ? '#c21d1d' : '#6e522d'} stopOpacity="0.05" />
-              <stop offset="100%" stopColor={red ? '#c21d1d' : '#2c2219'} stopOpacity="0.1" />
-            </radialGradient>
-            {/* Imperial Palace Cinnabar Red Ink (二七十 / 贰柒拾: #c21d1d -> #8b1010) */}
-            <linearGradient id={`zp-red-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#c82020" />
-              <stop offset="52%" stopColor="#ac1717" />
-              <stop offset="100%" stopColor="#8b1010" />
-            </linearGradient>
-            {/* Deep Huimo Pine-Soot Ink (#201b18 -> #0c0a08) */}
-            <linearGradient id={`zp-ink-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#201b18" />
-              <stop offset="56%" stopColor="#14110f" />
-              <stop offset="100%" stopColor="#0c0a08" />
-            </linearGradient>
-            {/* Deep Lacquer / Longquan Celadon Back Base */}
-            <linearGradient id={`zp-back-${uid}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={isCeladon ? '#0e5e56' : '#7b1414'} />
-              <stop offset="50%" stopColor={isCeladon ? '#083b36' : '#4e0a0a'} />
-              <stop offset="100%" stopColor={isCeladon ? '#041f1c' : '#260404'} />
-            </linearGradient>
-            {/* Imperial Gold Trim */}
-            <linearGradient id={`zp-gold-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fff7cc" />
-              <stop offset="50%" stopColor="#eab949" />
-              <stop offset="100%" stopColor="#9a5c08" />
-            </linearGradient>
-            {/* 3D Bamboo-Bone Sandwich Bottom Edge */}
-            <linearGradient id={`zp-bevel-${uid}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={faceDown ? (isCeladon ? '#051f1c' : '#240404') : '#82602f'} />
-              <stop offset="48%" stopColor={faceDown ? (isCeladon ? '#0d4741' : '#480a0a') : '#caa66a'} />
-              <stop offset="100%" stopColor={faceDown ? (isCeladon ? '#031715' : '#1b0303') : '#6e4e24'} />
-            </linearGradient>
-            {/* Rounded clip path for card-back artwork */}
-            <clipPath id={`zp-back-clip-${uid}`}>
-              <rect x="2.2" y="2" width="39.6" height="52.6" rx="4.4" />
-            </clipPath>
-          </defs>
-
           {/* Grounded Soft Contact Drop Shadow (distinct stacked tile separation) */}
           {!selected && (
             <rect x="2.0" y="5.1" width="42.6" height="55.3" rx="6.4" fill="rgba(0,0,0,0.52)" />
@@ -205,7 +252,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
             width="42.6"
             height="55.1"
             rx="6.0"
-            fill={`url(#zp-bevel-${uid})`}
+            fill={bevelFill}
           />
           {/* Thin lacquer sandwich core seam */}
           <rect
@@ -235,7 +282,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 width="42"
                 height="54.6"
                 rx="5.6"
-                fill={`url(#zp-back-${uid})`}
+                fill={backFill}
               />
               <image
                 href={isCeladon ? './art/card_back_celadon.webp' : './art/card_back_brocade.webp'}
@@ -244,7 +291,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 width="39.6"
                 height="52.6"
                 preserveAspectRatio="xMidYMid slice"
-                clipPath={`url(#zp-back-clip-${uid})`}
+                clipPath="url(#zp-back-clip)"
                 opacity="0.62"
               />
               <rect
@@ -309,7 +356,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 width="41"
                 height="53.6"
                 rx="5.2"
-                fill={`url(#zp-sheen-${uid})`}
+                fill="url(#zp-sheen)"
                 opacity="0.28"
               />
               <rect
@@ -319,7 +366,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 height="54.6"
                 rx="5.6"
                 fill="none"
-                stroke={`url(#zp-gold-${uid})`}
+                stroke="url(#zp-gold)"
                 strokeWidth="1.4"
               />
             </g>
@@ -332,10 +379,10 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 width="42"
                 height="54.6"
                 rx="5.6"
-                fill={`url(#zp-ivory-${uid})`}
+                fill="url(#zp-ivory)"
                 stroke={
                   selected || highlighted
-                    ? `url(#zp-gold-${uid})`
+                    ? 'url(#zp-gold)'
                     : kanProtected
                       ? '#e9bc54'
                       : '#d6ba8b'
@@ -343,7 +390,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 strokeWidth={selected || highlighted ? '2.2' : kanProtected ? '1.65' : '1.15'}
               />
               {/* Warm amber edge vignette + fine Xuan-paper fiber streaks + top silk sheen */}
-              <rect x="1.5" y="1.3" width="41" height="53.6" rx="5.1" fill={`url(#zp-vignette-${uid})`} />
+              <rect x="1.5" y="1.3" width="41" height="53.6" rx="5.1" fill="url(#zp-vignette)" />
               <path
                 d="M9 8 V48 M17 7 V49 M27 8 V48 M35 9 V47"
                 stroke="#9a7438"
@@ -351,7 +398,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                 strokeOpacity="0.065"
                 strokeDasharray="5 3 2 4"
               />
-              <rect x="1.5" y="1.3" width="41" height="53.6" rx="5.1" fill={`url(#zp-sheen-${uid})`} />
+              <rect x="1.5" y="1.3" width="41" height="53.6" rx="5.1" fill="url(#zp-sheen)" />
 
               {/* Crisp Top Edge Ivory Highlight + 0.5px Warm-Amber Bevel Shadow (unmistakable stacked tile steps!) */}
               <line
@@ -436,7 +483,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
                     cx="22"
                     cy="27.5"
                     r="16.5"
-                    fill={`url(#zp-medallion-${uid})`}
+                    fill={medallionFill}
                     stroke={ringColor}
                     strokeWidth="1.45"
                     strokeOpacity="0.82"

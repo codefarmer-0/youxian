@@ -39,6 +39,8 @@
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
       font-size: 14px;
       line-height: 1.5;
+      touch-action: manipulation;
+      overscroll-behavior: contain;
     }
 
     .hidden { display: none !important; }
@@ -298,6 +300,7 @@
     .table-wrap {
       width: 100%;
       overflow-x: auto;
+      overscroll-behavior: contain;
       border: 1px solid rgba(245, 203, 92, 0.16);
       border-radius: 10px;
       background: #180b06;
@@ -320,6 +323,7 @@
       font-weight: 700;
       white-space: nowrap;
     }
+    tbody tr { content-visibility: auto; contain-intrinsic-size: auto 44px; }
     tbody tr:hover { background: rgba(245, 203, 92, 0.05); }
     .cell-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
     .actions-cell { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -382,6 +386,7 @@
       max-width: 520px;
       max-height: 90vh;
       overflow-y: auto;
+      overscroll-behavior: contain;
       background: linear-gradient(180deg, #2b140c 0%, #1b0c07 100%);
       border: 1px solid var(--border-gold-strong);
       border-radius: 14px;
@@ -1289,12 +1294,29 @@
         });
       });
 
+      var userSearchDebounceTimer = null;
       $('userSearchBtn').addEventListener('click', function () {
+        if (userSearchDebounceTimer) {
+          clearTimeout(userSearchDebounceTimer);
+          userSearchDebounceTimer = null;
+        }
         state.usersPage = 1;
         loadUsers().catch(function (e) { showToast(e.message, true); });
       });
+      $('userSearchInput').addEventListener('input', function () {
+        if (userSearchDebounceTimer) clearTimeout(userSearchDebounceTimer);
+        userSearchDebounceTimer = setTimeout(function () {
+          userSearchDebounceTimer = null;
+          state.usersPage = 1;
+          loadUsers().catch(function (err) { showToast(err.message, true); });
+        }, 250);
+      });
       $('userSearchInput').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
+          if (userSearchDebounceTimer) {
+            clearTimeout(userSearchDebounceTimer);
+            userSearchDebounceTimer = null;
+          }
           state.usersPage = 1;
           loadUsers().catch(function (err) { showToast(err.message, true); });
         }

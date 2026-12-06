@@ -5,7 +5,7 @@ import {
   SignInDayVM,
   TeahouseClubVM,
 } from '../types/viewModel';
-import { ModalShell } from './Modals';
+import { ModalShell } from './ModalShell';
 import { PlayerAvatar } from './Avatars';
 import { formatAssetAmount, GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
 import { SparkBoltIcon } from './GuofengIcons';
@@ -223,11 +223,15 @@ export const ShopModal: React.FC<{
         )}
 
         <div
-          style={
-            isNarrowShop
-              ? { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }
-              : { display: 'flex', gap: isUltraShort ? 6 : 8, flexWrap: 'wrap' }
-          }
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gap: 5,
+            padding: 3,
+            borderRadius: 11,
+            background: 'rgba(12, 5, 3, 0.62)',
+            border: '1px solid rgba(236, 190, 82, 0.34)',
+          }}
         >
           {(
             [
@@ -244,11 +248,12 @@ export const ShopModal: React.FC<{
                 soundEngine.playClick();
                 setCat(k);
               }}
-              className={cat === k ? 'btn-gold' : 'btn-wood'}
+              className="segmented-tab-btn"
+              data-active={cat === k ? 'true' : undefined}
               style={{
-                padding: isNarrowShop ? '5px 2px' : isUltraShort ? '4px 11px' : '6px 14px',
+                padding: isNarrowShop ? '5px 2px' : isUltraShort ? '4px 8px' : '6px 10px',
                 fontSize: isNarrowShop || isUltraShort ? 11.5 : 12,
-                minHeight: isNarrowShop ? 30 : isUltraShort ? 28 : 34,
+                minHeight: isNarrowShop ? 30 : isUltraShort ? 28 : 32,
                 whiteSpace: 'nowrap',
               }}
             >
@@ -299,10 +304,11 @@ export const ShopModal: React.FC<{
                   padding: isUltraShort ? '6px 7px 6px' : isNarrowShop ? '8px 7px 7px' : '12px 11px 10px',
                   display: 'flex',
                   flexDirection: 'column',
-                  justifyContent: 'space-between',
                   alignItems: 'center',
                   textAlign: 'center',
                   gap: isUltraShort ? 3.5 : isNarrowShop ? 4 : 7,
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: 'auto 210px',
                 }}
               >
                 {item.tag && (
@@ -357,49 +363,74 @@ export const ShopModal: React.FC<{
                   />
                 </div>
 
-                <div>
+                <div style={{ width: '100%' }}>
                   <div style={{ fontSize: isNarrowShop ? 12.5 : 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
                     {displayName}
                   </div>
-                  <div style={{ fontSize: isNarrowShop ? 10 : 10.5, color: '#cbb78e', marginTop: 2 }}>{displayDesc}</div>
+                  <div
+                    style={{
+                      fontSize: isNarrowShop ? 10 : 10.5,
+                      color: '#cbb78e',
+                      marginTop: 2,
+                      minHeight: 28,
+                      lineHeight: 1.35,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      textWrap: 'balance',
+                    }}
+                  >
+                    {displayDesc}
+                  </div>
                 </div>
                 <div
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: isNarrowShop ? 5 : 7,
-                    flexWrap: 'wrap',
-                    fontSize: isNarrowShop ? 11 : 11.5,
-                    color: '#86efac',
-                    fontWeight: 800,
-                  }}
-                >
-                  {item.coins ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                      <GoldCoinSVG size={13} />+{formatAssetAmount(item.coins)}
-                    </span>
-                  ) : null}
-                  {item.roomCards ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047' }}>
-                      <YuanbaoSVG size={14} />+{formatAssetAmount(item.roomCards)} 元宝
-                    </span>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  disabled={buyingId !== null}
-                  onClick={() => handleBuy(item)}
-                  className="btn-gold"
-                  style={{
                     width: '100%',
-                    padding: isUltraShort || isNarrowShop ? '4px 0' : '6px 0',
-                    fontSize: isNarrowShop ? 11.5 : 12.5,
-                    minHeight: isUltraShort || isNarrowShop ? 30 : 34,
+                    marginTop: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: isUltraShort ? 3.5 : isNarrowShop ? 4 : 7,
                   }}
                 >
-                  {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
-                </button>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: isNarrowShop ? 5 : 7,
+                      flexWrap: 'wrap',
+                      fontSize: isNarrowShop ? 11 : 11.5,
+                      color: '#86efac',
+                      fontWeight: 800,
+                    }}
+                  >
+                    {item.coins ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <GoldCoinSVG size={13} />+{formatAssetAmount(item.coins)}
+                      </span>
+                    ) : null}
+                    {item.roomCards ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047' }}>
+                        <YuanbaoSVG size={14} />+{formatAssetAmount(item.roomCards)} 元宝
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={buyingId !== null}
+                    onClick={() => handleBuy(item)}
+                    className="btn-gold"
+                    style={{
+                      width: '100%',
+                      padding: isUltraShort || isNarrowShop ? '4px 0' : '6px 0',
+                      fontSize: isNarrowShop ? 11.5 : 12.5,
+                      minHeight: isUltraShort || isNarrowShop ? 30 : 34,
+                    }}
+                  >
+                    {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -733,11 +764,11 @@ export const ReliefModal: React.FC<{
                 setBusy(false);
               }
             }}
-            className="btn-gold"
+            className={eligible ? 'btn-gold' : 'btn-wood'}
             style={{
               padding: '7px 22px',
               fontSize: 13,
-              filter: !eligible ? 'saturate(0.55)' : undefined,
+              color: eligible ? undefined : '#cbb78e',
             }}
           >
             {busy
@@ -793,7 +824,7 @@ export const ReliefModal: React.FC<{
               }}
             >
               <div style={{ fontSize: 10.5, color: '#cbb78e' }}>{label}</div>
-              <div style={{ fontSize: 14, fontWeight: 900, color: col, marginTop: 2 }}>{val}</div>
+              <div style={{ fontSize: 14, fontWeight: 900, color: col, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>{val}</div>
             </div>
           ))}
         </div>
@@ -960,6 +991,7 @@ export const TeahouseModal: React.FC<{
                 <button
                   key={c.id}
                   type="button"
+                  className="tactile-pill"
                   onClick={() => {
                     soundEngine.playClick();
                     setSelectedId(c.id);
@@ -1209,6 +1241,8 @@ export const TeahouseModal: React.FC<{
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 6,
+                        contentVisibility: 'auto',
+                        containIntrinsicSize: 'auto 96px',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
@@ -1422,6 +1456,8 @@ export const LeaderboardModal: React.FC<{
                   e.rank === 1
                     ? '0 0 14px rgba(253, 224, 71, 0.22), inset 0 1px 0 rgba(255, 248, 210, 0.24)'
                     : 'inset 0 1px 0 rgba(255, 240, 196, 0.12)',
+                contentVisibility: 'auto',
+                containIntrinsicSize: 'auto 68px',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: e.rank === 1 ? 13 : 10, minWidth: 0 }}>
@@ -1499,7 +1535,7 @@ export const LeaderboardModal: React.FC<{
                       flexWrap: 'wrap',
                     }}
                   >
-                    <span style={{ whiteSpace: 'nowrap' }}>累计胜局：{e.wins} 场</span>
+                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>累计胜局：{e.wins} 场</span>
                     {isPortrait && e.title && (
                       <span
                         style={{
@@ -1528,6 +1564,7 @@ export const LeaderboardModal: React.FC<{
                   fontSize: 15,
                   fontWeight: 900,
                   color: '#fde047',
+                  fontVariantNumeric: 'tabular-nums',
                   flexShrink: 0,
                 }}
               >

@@ -210,12 +210,27 @@ export const ModalShell: React.FC<{
           </button>
         )}
 
-        {/* Scrollable Body with Subtle Bottom Fade Cue */}
+        {/* Scrollable Body with Symmetrical Top & Bottom Subtle Fade Cues + overscroll contain */}
         <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 6,
+              right: 6,
+              top: 0,
+              height: 12,
+              pointerEvents: 'none',
+              zIndex: 2,
+              background: 'linear-gradient(180deg, rgba(44, 18, 9, 0.56) 0%, rgba(44, 18, 9, 0) 100%)',
+            }}
+          />
           <div
             style={{
               padding: isShort ? '8px 14px 12px' : '12px 16px 14px',
               overflowY: 'auto',
+              overscrollBehavior: 'contain',
+              WebkitOverflowScrolling: 'touch',
               flex: 1,
               minHeight: 0,
             }}
@@ -229,8 +244,9 @@ export const ModalShell: React.FC<{
               left: 6,
               right: 6,
               bottom: 0,
-              height: 16,
+              height: 14,
               pointerEvents: 'none',
+              zIndex: 2,
               background: 'linear-gradient(180deg, rgba(26, 10, 6, 0) 0%, rgba(26, 10, 6, 0.72) 100%)',
               borderRadius: footer ? 0 : '0 0 12px 12px',
             }}

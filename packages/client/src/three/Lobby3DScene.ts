@@ -24,6 +24,7 @@ import {
 import { createZipaiTileGeometry } from './tileGeometry';
 import { TileTextureCache } from './tileTextures';
 import {
+  getQualityDprCap,
   normalizeQualityTier,
   type EffectiveQualityTier,
   type QualityTier,
@@ -36,6 +37,7 @@ export interface Lobby3DDebugState {
   readonly triangles: number;
   readonly disposed: boolean;
   readonly qualityTier: EffectiveQualityTier;
+  readonly effectiveDpr: number;
   readonly enteringTable: boolean;
   readonly fps: number;
 }
@@ -922,6 +924,9 @@ export class Lobby3DScene {
   private lowFpsSeconds = 0;
   private lastFrameDrawCalls = 0;
   private lastFrameTriangles = 0;
+  private lastViewportW = 844;
+  private lastViewportH = 390;
+  private effectiveDpr = 0;
   private firstFramePublished = false;
   private pageHidden = typeof document !== 'undefined' && document.hidden;
   private externalPaused = false;
@@ -1015,8 +1020,6 @@ export class Lobby3DScene {
     this.renderer = renderer;
     this.rendererKind = renderer.capabilities.isWebGL2 ? 'webgl2' : 'webgl';
 
-    const dprCap = this.effectiveQuality === 'low' ? 1.25 : 2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
@@ -1035,7 +1038,7 @@ export class Lobby3DScene {
     const w = Math.max(1, this.container.clientWidth || window.innerWidth || 844);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight || 390);
     this.camera = new THREE.PerspectiveCamera(38, w / h, 0.2, 42);
-    renderer.setSize(w, h, false);
+    this.applyRendererPixelRatio(w, h);
 
     if (this.effectiveQuality !== 'low') {
       try {
@@ -1533,7 +1536,7 @@ export class Lobby3DScene {
       opacity: 0.92,
       incenseOpacity: 0.86,
       swayAmp: 0.06,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      pixelRatio: this.effectiveDpr || Math.min(window.devicePixelRatio || 1, getQualityDprCap(this.effectiveQuality)),
     });
     this.ownedMaterials.push(this.smokeMat);
 
@@ -1839,17 +1842,26 @@ export class Lobby3DScene {
       this.bronzeMat.needsUpdate = true;
     }
 
-    if (this.renderer) {
-      const cap = this.effectiveQuality === 'low' ? 1.25 : 2;
-      const dpr = Math.min(window.devicePixelRatio || 1, cap);
-      this.renderer.setPixelRatio(dpr);
-      if (this.smokeMat?.uniforms?.uPixelRatio) {
-        this.smokeMat.uniforms.uPixelRatio.value = dpr;
-      }
-    }
+    this.applyRendererPixelRatio();
 
     if (this.tileTextures.setQuality(this.effectiveQuality, envTex)) {
       this.rebindTierMaterials();
+    }
+  }
+
+  private applyRendererPixelRatio(width?: number, height?: number): void {
+    if (!this.renderer || this.disposed) return;
+    const cap = getQualityDprCap(this.effectiveQuality);
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    this.effectiveDpr = dpr;
+    const w = Math.max(1, Math.round(width ?? this.lastViewportW));
+    const h = Math.max(1, Math.round(height ?? this.lastViewportH));
+    this.lastViewportW = w;
+    this.lastViewportH = h;
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h, false);
+    if (this.smokeMat?.uniforms?.uPixelRatio) {
+      this.smokeMat.uniforms.uPixelRatio.value = dpr;
     }
   }
 
@@ -1987,13 +1999,8 @@ export class Lobby3DScene {
     const h = Math.max(1, Math.round(height));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const cap = this.effectiveQuality === 'low' ? 1.25 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, cap);
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h, false);
-    if (this.smokeMat?.uniforms?.uPixelRatio) {
-      this.smokeMat.uniforms.uPixelRatio.value = dpr;
-    }
+    this.applyRendererPixelRatio(w, h);
+    this.publishDebug();
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -2079,6 +2086,7 @@ export class Lobby3DScene {
       triangles: this.disposed ? 0 : this.lastFrameTriangles,
       disposed: this.disposed,
       qualityTier: this.effectiveQuality,
+      effectiveDpr: this.disposed || !this.active ? 0 : this.effectiveDpr,
       enteringTable: this.enteringTable,
       fps: this.currentFps,
     };

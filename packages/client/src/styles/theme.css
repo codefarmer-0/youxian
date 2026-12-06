@@ -71,9 +71,25 @@ button:disabled {
   opacity: 0.55;
 }
 
+button:focus-visible {
+  outline: 2px solid rgba(253, 224, 71, 0.85);
+  outline-offset: 2px;
+}
+
 input,
-select {
+select,
+textarea {
   font-family: inherit;
+  outline: none;
+}
+
+input:not([type="range"]):not([type="checkbox"]):focus,
+select:focus,
+textarea:focus {
+  border-color: rgba(253, 224, 71, 0.9) !important;
+  box-shadow:
+    0 0 0 2px rgba(253, 224, 71, 0.22),
+    inset 0 1px 4px rgba(0, 0, 0, 0.65);
   outline: none;
 }
 
@@ -436,10 +452,10 @@ select {
   cursor: pointer;
 }
 
-/* Lobby Bottom Dock Jade-Plinth Micro-Lift + Bottom Warm-Gold Light Bead */
+/* Lobby Bottom Dock Jade-Plinth Micro-Lift + Bottom Warm-Gold Light Bead (Pure GPU!) */
 .dock-btn-lift {
   position: relative;
-  transition: transform 0.16s var(--ease-spring-snappy), background 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 0.16s var(--ease-spring-snappy);
 }
 .dock-btn-lift::after {
   content: "";
@@ -451,32 +467,30 @@ select {
   border-radius: 50%;
   background: #fef08a;
   box-shadow: 0 0 8px rgba(253, 224, 71, 0.92);
-  transform: translateX(-50%) scale(0);
+  transform: translateX(-50%) scale3d(0, 0, 1);
   opacity: 0;
   transition: transform 0.18s var(--ease-bounce-reward), opacity 0.16s ease;
   pointer-events: none;
 }
 .dock-btn-lift:hover {
-  transform: translateY(-2px);
+  transform: translate3d(0, -2px, 0);
   background: linear-gradient(180deg, rgba(253, 224, 71, 0.16), rgba(253, 224, 71, 0.04));
-  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.45);
 }
 .dock-btn-lift .dock-jade-well {
-  transition: transform 0.2s var(--ease-bounce-reward), border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 0.2s var(--ease-bounce-reward);
 }
 .dock-btn-lift:hover .dock-jade-well,
 .dock-btn-lift:active .dock-jade-well {
-  transform: scale(1.1) translateY(-2px);
+  transform: translate3d(0, -2px, 0) scale3d(1.1, 1.1, 1);
   border-color: rgba(254, 240, 138, 0.56);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.72), 0 0 10px rgba(250, 204, 21, 0.34);
 }
 .dock-btn-lift:hover::after,
 .dock-btn-lift:active::after {
-  transform: translateX(-50%) scale(1);
+  transform: translateX(-50%) scale3d(1, 1, 1);
   opacity: 1;
 }
 .dock-btn-lift:active {
-  transform: translateY(1px) scale(0.95);
+  transform: translate3d(0, 1px, 0) scale3d(0.95, 0.95, 1);
 }
 
 /* Luxury Lacquer & Mahogany Panel with Subtle Song-Brocade Gilded Lattice */
@@ -498,13 +512,13 @@ select {
 .lobby-card {
   position: relative;
   overflow: hidden;
-  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, filter 0.15s ease;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lobby-card:hover {
-  filter: brightness(1.06);
+  border-color: rgba(254, 240, 138, 0.85);
 }
 .lobby-card:active {
-  transform: translateY(3px) scale(0.988);
+  transform: translate3d(0, 3px, 0) scale3d(0.988, 0.988, 1);
 }
 
 /* ===== Native Mobile Game 3D Tactile Plaques, Orbs & Seals ===== */
@@ -524,7 +538,7 @@ select {
   overflow: hidden;
   border-radius: 15px;
   transform: perspective(800px) translateZ(0);
-  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .game-plaque-btn::after {
   content: "";
@@ -539,14 +553,14 @@ select {
   pointer-events: none;
 }
 .game-plaque-btn:hover {
-  filter: brightness(1.07);
-  transform: perspective(800px) rotateX(2.5deg) translateY(-1px);
+  transform: perspective(800px) rotateX(2.5deg) translate3d(0, -1px, 0);
 }
 .game-plaque-btn:active {
-  transform: perspective(800px) rotateX(-2.5deg) translateY(3px) scale(0.985);
+  transform: perspective(800px) rotateX(-2.5deg) translate3d(0, 3px, 0) scale3d(0.985, 0.985, 1);
 }
 
 .game-orb-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -558,7 +572,18 @@ select {
     0 3px 0 rgba(20, 7, 3, 0.92),
     0 6px 14px rgba(0, 0, 0, 0.52),
     inset 0 1px 1px rgba(255, 244, 196, 0.38);
-  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease;
+  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Invisible 31x40px HIG touch-target expansion: 40px vertical thumb reach + 2px horizontal isolation between 33px-spaced orbs! */
+.game-orb-btn::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 31px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
 }
 .game-orb-btn:hover:not(:disabled) {
   border-color: #fef08a;
@@ -747,24 +772,24 @@ select {
   will-change: transform;
 }
 
-/* Lobby Tier / Difficulty Selector Bounce & Right Sub-Card Arrow Nudge */
+/* Lobby Tier / Difficulty Selector Bounce & Right Sub-Card Arrow Nudge (Pure GPU!) */
 .lobby-tier-btn {
-  transition: transform 0.16s var(--ease-bounce-reward), border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.14s var(--ease-bounce-reward);
 }
 .lobby-tier-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale3d(0.96, 0.96, 1);
 }
 .lobby-sub-card {
-  transition: transform 0.14s var(--ease-spring-snappy), filter 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.14s var(--ease-spring-snappy);
 }
 .lobby-sub-card:active:not(:disabled) {
-  transform: translateY(1px) scale(0.985);
+  transform: translate3d(0, 1px, 0) scale3d(0.985, 0.985, 1);
 }
 .lobby-sub-card .lobby-sub-arrow {
   transition: transform 0.16s var(--ease-spring-snappy);
 }
 .lobby-sub-card:hover .lobby-sub-arrow {
-  transform: translateX(3px);
+  transform: translate3d(3px, 0, 0);
 }
 
 @keyframes huAuraSpin {
@@ -851,7 +876,7 @@ select {
   align-items: center;
   justify-content: center;
   padding: 12px;
-  animation: fadeIn 0.18s ease-out;
+  animation: fadeIn 120ms ease-out;
 }
 @media (min-width: 1024px) and (hover: hover) {
   .modal-backdrop {
@@ -873,8 +898,8 @@ select {
 
 @keyframes popIn {
   0% {
-    opacity: 0;
-    transform: scale3d(0.92, 0.92, 1) translate3d(0, 10px, 0);
+    opacity: 0.45;
+    transform: scale3d(0.95, 0.95, 1) translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
@@ -1048,7 +1073,7 @@ select {
 }
 
 .animate-pop {
-  animation: popIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: popIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-stamp {
@@ -1132,7 +1157,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms var(--ease-bounce-reward);
 }
 
 .zipai-tile-wrap.interactive {
@@ -1145,8 +1170,8 @@ select {
 }
 
 .zipai-tile-wrap.selected {
-  transform: translate3d(0, -6px, 16px) rotateX(-6deg) scale3d(1.03, 1.03, 1) !important;
-  filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.62)) drop-shadow(0 0 8px rgba(254, 240, 138, 0.96));
+  transform: translate3d(0, -9px, 16px) scale3d(1.045, 1.045, 1) !important;
+  filter: drop-shadow(0 13px 14px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 8px rgba(254, 240, 138, 0.96));
   z-index: 30 !important;
   will-change: transform;
 }
@@ -1726,14 +1751,67 @@ select {
   will-change: transform;
 }
 
-/* 7. Shop Card Gentle Hover Float */
+/* 7. Shop Card Gentle Hover Float (Pure GPU transform + static border highlight!) */
 .shop-card-hover {
-  transition: transform 0.18s var(--ease-spring-snappy), border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 0.16s var(--ease-spring-snappy);
 }
 .shop-card-hover:hover {
-  transform: translateY(-2px);
-  border-color: rgba(253, 224, 71, 0.82) !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58), 0 0 14px rgba(245, 203, 92, 0.22) !important;
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(253, 224, 71, 0.85) !important;
+}
+
+/* Unified Commercial Gilded Segmented Tab Button across all 5 Modal Tab Bars */
+.segmented-tab-btn {
+  position: relative;
+  border-radius: 8px;
+  font-weight: 800;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e6d3ad;
+  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.segmented-tab-btn:active:not(:disabled) {
+  transform: scale3d(0.95, 0.95, 1);
+}
+.segmented-tab-btn[data-active="true"] {
+  border-color: #fef08a;
+  background: linear-gradient(180deg, #fce7a2 0%, #e5b33d 55%, #b87814 100%);
+  color: #2b1004;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 232, 0.88),
+    0 2px 8px rgba(0, 0, 0, 0.45),
+    0 0 10px rgba(250, 204, 21, 0.28);
+}
+
+/* Settlement Climax Choreography: Staggered Fan Seal Pop & Podium Finale Lift (Pure GPU!) */
+@keyframes fanChipPop {
+  0% {
+    opacity: 0;
+    transform: scale3d(0.86, 0.86, 1) translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
+  }
+}
+
+.fan-chip-enter {
+  animation: fanChipPop 240ms var(--ease-bounce-reward) var(--chip-delay, 140ms) both;
+}
+
+@keyframes podiumCardEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.94, 0.94, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.podium-card-enter {
+  animation: podiumCardEnter 280ms var(--ease-bounce-reward) var(--podium-delay, 0ms) both;
 }
 
 [data-reduced-motion="true"] .climax-banner-anim {
@@ -1932,6 +2010,8 @@ select {
 [data-reduced-motion="true"] .ting-strip-enter,
 [data-reduced-motion="true"] .toast-drop-in,
 [data-reduced-motion="true"] .animate-pop,
+[data-reduced-motion="true"] .fan-chip-enter,
+[data-reduced-motion="true"] .podium-card-enter,
 [data-reduced-motion="true"] .ting-pill-breath::before,
 [data-reduced-motion="true"] .deck-low-pulse::before,
 [data-reduced-motion="true"] .seat-active-ring::before,

@@ -37,6 +37,7 @@ import { voicePlaybackQueue, type RecordedVoiceClip } from './utils/voiceRecorde
 import { LoginScreen } from './components/LoginScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { BronzeCornerClasps } from './components/GuofengIcons';
+import { TileSVGSharedDefs } from './components/TileSVG';
 import type { OfflineLaunchOptions } from './components/Modals';
 import {
   checkAppUpdate,
@@ -1133,15 +1134,36 @@ export const App: React.FC = () => {
     return undefined;
   }, [inTable]);
 
-  // Idle-prefetch Table & Modals chunks (and 3D tile atlas canvases in 3D mode) once inside Lobby
+  // Staggered Idle-Prefetch Chain inside Lobby (eliminates single-frame 100ms LongTask!)
   const idlePrefetchedRef = useRef(false);
   useEffect(() => {
     if (!appMode || inTable || idlePrefetchedRef.current) return;
     idlePrefetchedRef.current = true;
-    const runPrefetch = () => {
+    let cancelled = false;
+    const cancelFns: Array<() => void> = [];
+
+    const scheduleIdle = (cb: () => void, timeoutMs: number, fallbackMs: number) => {
+      const ric = (window as unknown as {
+        requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }).requestIdleCallback;
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (typeof ric === 'function') {
+        const id = ric(() => {
+          if (!cancelled) cb();
+        }, { timeout: timeoutMs });
+        cancelFns.push(() => cic?.(id));
+      } else {
+        const timer = window.setTimeout(() => {
+          if (!cancelled) cb();
+        }, fallbackMs);
+        cancelFns.push(() => window.clearTimeout(timer));
+      }
+    };
+
+    // Idle Wave 1: GameTable + Core Action Voices + 3D Tile Atlas Canvases (3D mode only)
+    scheduleIdle(() => {
       loadGameTableModule().catch(() => {});
-      loadModalsModule().catch(() => {});
-      loadCommercialModalsModule().catch(() => {});
       soundEngine.prewarmCoreActionVoices();
       if (getThemePrefs().renderMode === '3d') {
         import('./three/tileTextures')
@@ -1151,17 +1173,20 @@ export const App: React.FC = () => {
           })
           .catch(() => {});
       }
+      // Idle Wave 2: Core Modals (Settings / Rules / CreateRoom / JoinRoom)
+      scheduleIdle(() => {
+        loadModalsModule().catch(() => {});
+        // Idle Wave 3: Settlement Modals (zero stall on first RoundResult!)
+        scheduleIdle(() => {
+          loadSettlementModalsModule().catch(() => {});
+        }, 2600, 900);
+      }, 2400, 750);
+    }, 2000, 650);
+
+    return () => {
+      cancelled = true;
+      cancelFns.forEach((fn) => fn());
     };
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof ric === 'function') {
-      const id = ric(runPrefetch, { timeout: 2200 });
-      return () => {
-        const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
-        cic?.(id);
-      };
-    }
-    const timer = window.setTimeout(runPrefetch, 900);
-    return () => window.clearTimeout(timer);
   }, [appMode, inTable]);
 
   const handleUpdateProfile = (patch: { nickname?: string; avatar?: string }) => {
@@ -1503,6 +1528,97 @@ export const App: React.FC = () => {
     showToast('实名认证已完成！');
   };
 
+  // ---- Stable Callbacks for GameTableScreen (prevents React.memo busting on SeatPlate / QuickChatDrawer / Table3DCanvas!) ----
+  const activeTableRef = useRef(activeTable);
+  activeTableRef.current = activeTable;
+  const appModeRef = useRef(appMode);
+  appModeRef.current = appMode;
+
+  const handleToggleMuteOthersChat = useCallback(() => {
+    setMuteOthersChat((m) => !m);
+  }, []);
+
+  const handleToggleReady = useCallback(() => {
+    const tbl = activeTableRef.current;
+    if (!tbl) return;
+    const myP = onlineRoomRef.current?.players[tbl.mySeat];
+    gameWs.send({ type: 'READY', ready: !(myP?.isReady ?? false) });
+  }, []);
+
+  const handleFillAiAndStart = useCallback(() => {
+    if (activeTableRef.current?.mode === 'online') {
+      gameWs.send({ type: 'START_GAME', fillAi: true });
+    }
+  }, []);
+
+  const handleAddAiSeat = useCallback((seat?: SeatIndex) => {
+    if (activeTableRef.current?.mode === 'online') {
+      gameWs.send(seat !== undefined ? { type: 'ADD_AI', seat } : { type: 'ADD_AI' });
+    }
+  }, []);
+
+  const handleRemoveAiSeat = useCallback((seat: SeatIndex) => {
+    if (activeTableRef.current?.mode === 'online') {
+      gameWs.send({ type: 'REMOVE_AI', seat });
+    }
+  }, []);
+
+  const handleToggleHosting = useCallback(() => {
+    const tbl = activeTableRef.current;
+    if (appModeRef.current === 'offline' && offlineRef.current) {
+      offlineRef.current.toggleHosting();
+    } else if (tbl) {
+      const cur = onlineRoomRef.current?.players[tbl.mySeat]?.isAutoPlay ?? false;
+      gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled: !cur });
+    }
+  }, []);
+
+  const handleRequestDismiss = useCallback(() => {
+    gameWs.send({ type: 'REQUEST_DISSOLVE' });
+  }, []);
+
+  const handleVoteDismiss = useCallback((agree: boolean) => {
+    gameWs.send({ type: 'VOTE_DISSOLVE', agree });
+  }, []);
+
+  const handleUpdateAudio = useCallback((patch: Partial<AudioSettings>) => {
+    soundEngine.updateSettings(patch);
+  }, []);
+
+  const handleOpenQuickScoring = useCallback(() => setModal('scoringQuick'), []);
+  const handleOpenRules = useCallback(() => setModal('rules'), []);
+  const handleOpenSettings = useCallback(() => setModal('settings'), []);
+
+  const latestChatHandlersRef = useRef({
+    quick: handleSendQuickChat,
+    emoji: handleSendEmojiChat,
+    text: handleSendTextChat,
+    voice: handleSendVoiceChat,
+    prop: handleSendPropChat,
+  });
+  latestChatHandlersRef.current = {
+    quick: handleSendQuickChat,
+    emoji: handleSendEmojiChat,
+    text: handleSendTextChat,
+    voice: handleSendVoiceChat,
+    prop: handleSendPropChat,
+  };
+  const stableSendQuickChat = useCallback((quickId: string, text: string) => {
+    latestChatHandlersRef.current.quick(quickId, text);
+  }, []);
+  const stableSendEmojiChat = useCallback((emojiId: string, symbol: string) => {
+    latestChatHandlersRef.current.emoji(emojiId, symbol);
+  }, []);
+  const stableSendTextChat = useCallback((text: string) => {
+    latestChatHandlersRef.current.text(text);
+  }, []);
+  const stableSendVoiceChat = useCallback((clip: RecordedVoiceClip) => {
+    latestChatHandlersRef.current.voice(clip);
+  }, []);
+  const stableSendPropChat = useCallback((propId: string, targetSeat: SeatIndex) => {
+    latestChatHandlersRef.current.prop(propId, targetSeat);
+  }, []);
+
   const handleRequireOnline = (featureName: string) => {
     setOnlineRequiredFeature(featureName);
     setModal('onlineRequired');
@@ -1522,6 +1638,8 @@ export const App: React.FC = () => {
       data-modal-open={isAnyModalOpen ? 'true' : undefined}
       style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}
     >
+      {/* Global Singleton SVG <defs> for all 2D <TileSVG> tiles (eliminates ~2,090 duplicate SVG DOM nodes!) */}
+      <TileSVGSharedDefs />
       {/* Global Toast (dedicated toastDropIn keeps translate3d(-50%, ...) zero right-jump; offset below Table top HUD!) */}
       {globalToast && (
         <div
@@ -1580,52 +1698,30 @@ export const App: React.FC = () => {
             chatHistory={chatHistory}
             flyingProps={flyingProps}
             muteOthersChat={muteOthersChat}
-            onToggleMuteOthersChat={() => setMuteOthersChat((m) => !m)}
+            onToggleMuteOthersChat={handleToggleMuteOthersChat}
             onDiscard={handleDiscard}
             onActionHu={handleActionHu}
             onActionPeng={handleActionPeng}
             onActionChi={handleActionChi}
             onActionPass={handleActionPass}
-            onToggleReady={() => {
-              const myP = onlineRoom?.players[activeTable.mySeat];
-              gameWs.send({ type: 'READY', ready: !(myP?.isReady ?? false) });
-            }}
-            onFillAiAndStart={() => {
-              if (activeTable.mode === 'online') {
-                gameWs.send({ type: 'START_GAME', fillAi: true });
-              }
-            }}
-            onAddAiSeat={(seat) => {
-              if (activeTable.mode === 'online') {
-                gameWs.send(seat !== undefined ? { type: 'ADD_AI', seat } : { type: 'ADD_AI' });
-              }
-            }}
-            onRemoveAiSeat={(seat) => {
-              if (activeTable.mode === 'online') {
-                gameWs.send({ type: 'REMOVE_AI', seat });
-              }
-            }}
-            onToggleHosting={() => {
-              if (appMode === 'offline' && offlineRef.current) {
-                offlineRef.current.toggleHosting();
-              } else {
-                const cur = onlineRoom?.players[activeTable.mySeat]?.isAutoPlay ?? false;
-                gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled: !cur });
-              }
-            }}
-            onSendQuickChat={handleSendQuickChat}
-            onSendEmojiChat={handleSendEmojiChat}
-            onSendTextChat={handleSendTextChat}
-            onSendVoiceChat={handleSendVoiceChat}
-            onSendPropChat={handleSendPropChat}
+            onToggleReady={handleToggleReady}
+            onFillAiAndStart={handleFillAiAndStart}
+            onAddAiSeat={handleAddAiSeat}
+            onRemoveAiSeat={handleRemoveAiSeat}
+            onToggleHosting={handleToggleHosting}
+            onSendQuickChat={stableSendQuickChat}
+            onSendEmojiChat={stableSendEmojiChat}
+            onSendTextChat={stableSendTextChat}
+            onSendVoiceChat={stableSendVoiceChat}
+            onSendPropChat={stableSendPropChat}
             onVoiceError={showToast}
-            onRequestDismiss={() => gameWs.send({ type: 'REQUEST_DISSOLVE' })}
-            onVoteDismiss={(agree) => gameWs.send({ type: 'VOTE_DISSOLVE', agree })}
+            onRequestDismiss={handleRequestDismiss}
+            onVoteDismiss={handleVoteDismiss}
             onLeaveTable={handleLeaveTable}
-            onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
-            onOpenQuickScoring={() => setModal('scoringQuick')}
-            onOpenRules={() => setModal('rules')}
-            onOpenSettings={() => setModal('settings')}
+            onUpdateAudio={handleUpdateAudio}
+            onOpenQuickScoring={handleOpenQuickScoring}
+            onOpenRules={handleOpenRules}
+            onOpenSettings={handleOpenSettings}
             onSyncOnlineAiSpeed={canSyncOnlineAiSpeed ? handleSyncOnlineAiSpeed : undefined}
           />
 

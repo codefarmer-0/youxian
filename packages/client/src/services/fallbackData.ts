@@ -10,7 +10,7 @@ export const FALLBACK_SHOP_ITEMS: ShopItemVM[] = [
   {
     id: 'gold_6',
     name: '茶客金币袋',
-    description: '立享 12,000 金币，畅玩初级与中级金币场',
+    description: '立享 12,000 金币，畅玩初中级场',
     category: 'coins',
     priceCny: 6,
     coins: 12000,

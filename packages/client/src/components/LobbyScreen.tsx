@@ -248,7 +248,7 @@ const GamePlaqueEntry: React.FC<{
   );
 };
 
-export const LobbyScreen: React.FC<LobbyScreenProps> = ({
+export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
   appMode,
   user,
   audio,
@@ -382,13 +382,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           flexWrap: vp.isNarrowPortrait ? 'wrap' : 'nowrap',
         }}
       >
-        {/* Top-Left Floating Sculpted Player Nameplate + Hand-Painted Portrait */}
+        {/* Top-Left Floating Sculpted Player Nameplate + Hand-Painted Portrait (Avatar + Nickname both tap into ProfileModal!) */}
         <div
           className="game-hud-plaque"
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
+            gap: 6,
             padding: compact ? '3px 10px 3px 4px' : '4px 12px 4px 5px',
             borderRadius: 999,
             minWidth: 0,
@@ -396,30 +396,44 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         >
           <button
             type="button"
+            className="tactile-pill"
             title="打开玩家档案与立绘皮肤中心"
             onClick={() => {
               soundEngine.playClick();
               onOpenProfile?.();
             }}
-            style={{ padding: 0, borderRadius: '50%', flexShrink: 0 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '0 2px 0 0',
+              borderRadius: 999,
+              background: 'transparent',
+              border: 'none',
+              textAlign: 'left',
+              minWidth: 0,
+              cursor: 'pointer',
+            }}
           >
-            <PlayerAvatar seed={user.avatar || user.id} name={user.nickname} size={compact ? 34 : 40} />
+            <span style={{ flexShrink: 0, display: 'inline-flex', borderRadius: '50%' }}>
+              <PlayerAvatar seed={user.avatar || user.id} name={user.nickname} size={compact ? 34 : 40} />
+            </span>
+            <span
+              style={{
+                fontSize: compact ? 12.5 : 13.5,
+                fontWeight: 900,
+                color: '#fff8e1',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: vp.isNarrowPortrait ? 90 : 122,
+              }}
+            >
+              {user.nickname}
+            </span>
           </button>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span
-                style={{
-                  fontSize: compact ? 12.5 : 13.5,
-                  fontWeight: 900,
-                  color: '#fff8e1',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  maxWidth: vp.isNarrowPortrait ? 90 : 122,
-                }}
-              >
-                {user.nickname}
-              </span>
               {!isOffline &&
                 (user.realNameVerified ? (
                   <span
@@ -689,6 +703,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           gap: vp.isNarrowPortrait ? 10 : 12,
           padding: vp.isNarrowPortrait ? '6px 0' : '4px 4px',
           overflowY: vp.isNarrowPortrait ? 'auto' : 'visible',
+          overscrollBehavior: 'contain',
         }}
       >
         {/* LEFT: Floating Sculpted 3D Quick-Start Main Plaque (Frosted Translucent Lacquer over 3D Teahouse) */}
@@ -791,9 +806,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       setOfflineDiff(d);
                     }}
                     style={{
-                      padding: '3px 2px',
+                      padding: '4px 2px',
+                      minHeight: 30,
                       borderRadius: 7,
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontWeight: 800,
                       border: active ? '1px solid #fde047' : '1px solid transparent',
                       background: active
@@ -1268,4 +1284,5 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       </footer>
     </div>
   );
-};
+});
+LobbyScreen.displayName = 'LobbyScreen';
