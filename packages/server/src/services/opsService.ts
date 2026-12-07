@@ -11,7 +11,7 @@ import type {
 } from '@youxian/shared';
 import type { AppDatabase, UserRow } from '../db/database.js';
 import { hashPassword, randomId } from '../utils/crypto.js';
-import { HttpError } from '../utils/http.js';
+import { HttpError, parsePositiveIntLimit } from '../utils/http.js';
 
 const MAX_RESOURCE_BALANCE = 9_999_999_999;
 
@@ -164,7 +164,7 @@ export class OpsService {
   }
 
   public listUserMatchRecords(userId: string, limit = 30): MatchHistoryItem[] {
-    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const safeLimit = parsePositiveIntLimit(limit, 30, 100);
     const rows = this.db.db
       .prepare(
         `SELECT m.*, mp.seat AS my_seat, mp.final_score AS my_score, mp.is_winner
@@ -219,7 +219,21 @@ export class OpsService {
     });
   }
 
-  public getMatchDetail(matchId: string) {
+  private assertMatchAccess(matchId: string, viewer: { id: string; role: string }): void {
+    if (viewer.role === 'admin') return;
+    const participant = this.db.db
+      .prepare('SELECT 1 AS ok FROM match_participants WHERE match_id = ? AND user_id = ?')
+      .get(matchId, viewer.id) as { ok: number } | undefined;
+    if (!participant) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'You do not have permission to access this match record or replay'
+      );
+    }
+  }
+
+  public getMatchDetail(matchId: string, viewer?: { id: string; role: string }) {
     const r = this.db.db
       .prepare('SELECT * FROM match_records WHERE id = ?')
       .get(matchId) as
@@ -239,6 +253,9 @@ export class OpsService {
       | undefined;
     if (!r) {
       throw new HttpError(404, 'MATCH_NOT_FOUND', 'Match record not found');
+    }
+    if (viewer) {
+      this.assertMatchAccess(r.id, viewer);
     }
 
     const rounds = this.db.db
@@ -275,7 +292,7 @@ export class OpsService {
     };
   }
 
-  public getReplayById(replayId: string): ReplayRecord {
+  public getReplayById(replayId: string, viewer?: { id: string; role: string }): ReplayRecord {
     const r = this.db.db
       .prepare('SELECT * FROM round_replays WHERE id = ?')
       .get(replayId) as
@@ -293,10 +310,17 @@ export class OpsService {
     if (!r) {
       throw new HttpError(404, 'REPLAY_NOT_FOUND', 'Replay not found');
     }
+    if (viewer) {
+      this.assertMatchAccess(r.match_id, viewer);
+    }
     return this.formatReplayRow(r);
   }
 
-  public getRoundReplay(matchId: string, roundIndex: number): ReplayRecord {
+  public getRoundReplay(
+    matchId: string,
+    roundIndex: number,
+    viewer?: { id: string; role: string }
+  ): ReplayRecord {
     const r = this.db.db
       .prepare('SELECT * FROM round_replays WHERE match_id = ? AND round_index = ?')
       .get(matchId, roundIndex) as
@@ -313,6 +337,9 @@ export class OpsService {
       | undefined;
     if (!r) {
       throw new HttpError(404, 'REPLAY_NOT_FOUND', 'Round replay not found');
+    }
+    if (viewer) {
+      this.assertMatchAccess(r.match_id, viewer);
     }
     return this.formatReplayRow(r);
   }
@@ -351,7 +378,7 @@ export class OpsService {
   }
 
   public getLeaderboard(type: 'gold' | 'wins' | 'score' = 'gold', limit = 50): LeaderboardEntry[] {
-    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const safeLimit = parsePositiveIntLimit(limit, 50, 100);
     const orderBy =
       type === 'wins'
         ? 'total_wins DESC, total_score DESC'
@@ -418,24 +445,75 @@ export class OpsService {
 
   public createAnnouncement(
     actorId: string,
-    input: { title: string; content: string; level?: string; priority?: number; durationHours?: number }
-  ): Announcement {
-    const title = input.title.trim();
-    const content = input.content.trim();
-    if (!title || !content) {
-      throw new HttpError(400, 'INVALID_ANNOUNCEMENT', 'Title and content are required');
+    input: {
+      title?: unknown;
+      content?: unknown;
+      level?: unknown;
+      priority?: unknown;
+      durationHours?: unknown;
     }
+  ): Announcement {
+    if (typeof input.title !== 'string' || typeof input.content !== 'string') {
+      throw new HttpError(400, 'INVALID_ANNOUNCEMENT', 'Title and content must be strings');
+    }
+    const title = input.title
+      .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+    const content = input.content
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+    const titleLen = Array.from(title).length;
+    const contentLen = Array.from(content).length;
+    if (titleLen < 1 || titleLen > 60) {
+      throw new HttpError(400, 'INVALID_ANNOUNCEMENT', 'Announcement title must be 1-60 characters');
+    }
+    if (contentLen < 1 || contentLen > 400) {
+      throw new HttpError(
+        400,
+        'INVALID_ANNOUNCEMENT',
+        'Announcement content must be 1-400 characters'
+      );
+    }
+    if (/[<>]/.test(title) || /[<>]/.test(content)) {
+      throw new HttpError(
+        400,
+        'INVALID_ANNOUNCEMENT',
+        'Announcement title and content must not contain < or > characters'
+      );
+    }
+
+    const durationHours = input.durationHours === undefined ? 168 : input.durationHours;
+    if (
+      typeof durationHours !== 'number' ||
+      !Number.isSafeInteger(durationHours) ||
+      durationHours < 1 ||
+      durationHours > 8760
+    ) {
+      throw new HttpError(
+        400,
+        'INVALID_DURATION',
+        'durationHours must be an integer between 1 and 8760'
+      );
+    }
+
+    let level: 'info' | 'highlight' | 'warning';
+    if (input.level !== undefined) {
+      if (input.level !== 'info' && input.level !== 'highlight' && input.level !== 'warning') {
+        throw new HttpError(
+          400,
+          'INVALID_LEVEL',
+          "Announcement level must be 'info', 'highlight', or 'warning'"
+        );
+      }
+      level = input.level;
+    } else {
+      const priority = typeof input.priority === 'number' && Number.isFinite(input.priority) ? input.priority : 1;
+      level = priority >= 3 ? 'warning' : priority === 2 ? 'highlight' : 'info';
+    }
+
     const now = Date.now();
     const id = randomId('ann');
-    const durationMs = Math.max(1, input.durationHours ?? 168) * 3600_000;
-    const level =
-      input.level && ['info', 'highlight', 'warning'].includes(input.level)
-        ? input.level
-        : (input.priority ?? 1) >= 3
-          ? 'warning'
-          : (input.priority ?? 1) === 2
-            ? 'highlight'
-            : 'info';
+    const durationMs = durationHours * 3600_000;
 
     this.db.db
       .prepare(
@@ -444,7 +522,7 @@ export class OpsService {
       )
       .run(id, title, content, level, now, now + durationMs, actorId, now);
 
-    this.logAudit(actorId, 'announcement.create', id, { title, level });
+    this.logAudit(actorId, 'announcement.create', id, { title, level, durationHours });
     return {
       id,
       title,
@@ -456,11 +534,19 @@ export class OpsService {
   }
 
   public deactivateAnnouncement(actorId: string, id: string): void {
-    this.db.db.prepare('UPDATE announcements SET active = 0 WHERE id = ?').run(id);
+    const info = this.db.db.prepare('UPDATE announcements SET active = 0 WHERE id = ?').run(id);
+    if (Number(info.changes) === 0) {
+      throw new HttpError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found');
+    }
     this.logAudit(actorId, 'announcement.deactivate', id, {});
   }
 
-  public banUser(actorId: string, targetUserId: string, durationMinutes: number, reason: string) {
+  public banUser(
+    actorId: string,
+    targetUserId: string,
+    rawDurationMinutes: unknown,
+    rawReason: unknown
+  ) {
     if (actorId === targetUserId) {
       throw new HttpError(
         400,
@@ -468,13 +554,30 @@ export class OpsService {
         '禁止对当前登录管理员账号执行封禁或降权操作'
       );
     }
+    const durationMinutes = rawDurationMinutes === undefined ? 60 : rawDurationMinutes;
+    if (
+      typeof durationMinutes !== 'number' ||
+      !Number.isSafeInteger(durationMinutes) ||
+      durationMinutes < 1 ||
+      durationMinutes > 5_256_000
+    ) {
+      throw new HttpError(
+        400,
+        'INVALID_DURATION',
+        'durationMinutes must be an integer between 1 and 5256000'
+      );
+    }
     const user = this.db.db.prepare('SELECT id FROM users WHERE id = ?').get(targetUserId);
     if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
 
-    const bannedUntil = Date.now() + Math.max(1, durationMinutes) * 60_000;
+    const reason =
+      typeof rawReason === 'string' && rawReason.trim().length > 0
+        ? rawReason.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 200)
+        : '违反平台公平竞技规则';
+    const bannedUntil = Date.now() + durationMinutes * 60_000;
     this.db.db
       .prepare('UPDATE users SET banned_until = ?, ban_reason = ?, updated_at = ? WHERE id = ?')
-      .run(bannedUntil, reason.trim().slice(0, 200), Date.now(), targetUserId);
+      .run(bannedUntil, reason, Date.now(), targetUserId);
     this.db.db
       .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?')
       .run(targetUserId);
@@ -533,8 +636,8 @@ export class OpsService {
     role?: string;
     status?: string;
   }) {
-    const page = Math.max(1, Math.floor(Number(params.page) || 1));
-    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(params.pageSize) || 20)));
+    const page = parsePositiveIntLimit(params.page, 1, 100_000);
+    const pageSize = parsePositiveIntLimit(params.pageSize, 20, 100);
     const offset = (page - 1) * pageSize;
     const now = Date.now();
 
@@ -906,9 +1009,10 @@ export class OpsService {
   }
 
   public listAuditLogs(limit = 50) {
+    const safeLimit = parsePositiveIntLimit(limit, 50, 200);
     const rows = this.db.db
       .prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
-      .all(Math.min(Math.max(1, limit), 200)) as Array<{
+      .all(safeLimit) as Array<{
       id: string;
       actor_id: string;
       action: string;

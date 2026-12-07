@@ -93,22 +93,25 @@ function loadPrefs(): ThemePrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const p = JSON.parse(raw) as Partial<ThemePrefs>;
-      const qt = p.qualityTier;
-      const qualityTier: QualityTierId =
-        qt === 'high' || qt === 'medium' || qt === 'low' || qt === 'auto' ? qt : 'auto';
-      return {
-        tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
-        cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
-        renderMode: p.renderMode === '2d' ? '2d' : '3d',
-        cameraPreset: p.cameraPreset === 'top3d' ? 'top3d' : 'classic3d',
-        qualityTier,
-        hand3DEnabled: p.hand3DEnabled !== undefined ? Boolean(p.hand3DEnabled) : true,
-        lobby3DEnabled: p.lobby3DEnabled !== undefined ? Boolean(p.lobby3DEnabled) : true,
-        reducedMotion: Boolean(p.reducedMotion),
-        aiThinkDelayMs: p.aiThinkDelayMs !== undefined ? clampAiThinkDelayMs(p.aiThinkDelayMs) : 2000,
-        customBaseScore: p.customBaseScore !== undefined ? sanitizeCustomBaseScore(p.customBaseScore) : 1,
-      };
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const p = parsed as Partial<ThemePrefs>;
+        const qt = p.qualityTier;
+        const qualityTier: QualityTierId =
+          qt === 'high' || qt === 'medium' || qt === 'low' || qt === 'auto' ? qt : 'auto';
+        return {
+          tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
+          cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
+          renderMode: p.renderMode === '2d' ? '2d' : '3d',
+          cameraPreset: p.cameraPreset === 'top3d' ? 'top3d' : 'classic3d',
+          qualityTier,
+          hand3DEnabled: typeof p.hand3DEnabled === 'boolean' ? p.hand3DEnabled : true,
+          lobby3DEnabled: typeof p.lobby3DEnabled === 'boolean' ? p.lobby3DEnabled : true,
+          reducedMotion: typeof p.reducedMotion === 'boolean' ? p.reducedMotion : false,
+          aiThinkDelayMs: p.aiThinkDelayMs !== undefined ? clampAiThinkDelayMs(p.aiThinkDelayMs) : 2000,
+          customBaseScore: p.customBaseScore !== undefined ? sanitizeCustomBaseScore(p.customBaseScore) : 1,
+        };
+      }
     }
   } catch {
     // ignore

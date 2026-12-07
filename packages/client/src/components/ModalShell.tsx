@@ -169,10 +169,12 @@ export const ModalShell: React.FC<{
             style={{
               textAlign: 'center',
               fontSize: isShort ? 10 : 11,
+              fontVariantNumeric: 'tabular-nums',
               color: '#e6cfa0',
               paddingBottom: isShort ? 3 : 6,
               borderBottom: '1px solid rgba(245, 203, 92, 0.24)',
               margin: '0 16px',
+              overflowWrap: 'anywhere',
               flexShrink: 0,
             }}
           >
@@ -180,7 +182,7 @@ export const ModalShell: React.FC<{
           </div>
         )}
 
-        {/* Protruding Circular 3D Cinnabar Close Orb */}
+        {/* Protruding Circular 3D Cinnabar Close Orb (stays cleanly inside dialog right edge on <=430px portrait for 0px overflow!) */}
         {!hideClose && (
           <button
             type="button"
@@ -192,17 +194,18 @@ export const ModalShell: React.FC<{
             className="btn-red"
             style={{
               position: 'absolute',
-              top: -11,
-              right: -11,
+              top: isNarrowW ? -10 : -11,
+              right: isNarrowW ? 2 : -11,
               zIndex: 6,
-              width: isShort ? 32 : 34,
-              height: isShort ? 32 : 34,
+              width: isShort || isNarrowW ? 30 : 34,
+              height: isShort || isNarrowW ? 30 : 34,
               borderRadius: '50%',
-              fontSize: isShort ? 13 : 15,
+              fontSize: isShort || isNarrowW ? 13 : 15,
               fontWeight: 900,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
               boxShadow: '0 3px 0 #4a0707, 0 6px 14px rgba(0,0,0,0.68)',
             }}
           >

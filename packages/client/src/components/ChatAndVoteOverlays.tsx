@@ -658,9 +658,25 @@ export const DismissVoteModal: React.FC<{
                 </div>
                 <span
                   style={{
-                    color: st === 'agree' ? '#4ade80' : st === 'reject' ? '#f87171' : '#fde68a',
+                    color: st === 'agree' ? '#86efac' : st === 'reject' ? '#fecaca' : '#fef08a',
+                    background:
+                      st === 'agree'
+                        ? 'rgba(21, 128, 61, 0.34)'
+                        : st === 'reject'
+                          ? 'rgba(185, 28, 28, 0.36)'
+                          : 'rgba(146, 64, 14, 0.34)',
+                    border:
+                      st === 'agree'
+                        ? '1px solid rgba(74, 222, 128, 0.55)'
+                        : st === 'reject'
+                          ? '1px solid rgba(248, 113, 113, 0.55)'
+                          : '1px solid rgba(253, 224, 71, 0.48)',
+                    borderRadius: 999,
+                    padding: '1.5px 8px',
                     fontWeight: 800,
-                    fontSize: 11,
+                    fontSize: 10.5,
+                    lineHeight: 1.35,
+                    whiteSpace: 'nowrap',
                     flexShrink: 0,
                   }}
                 >

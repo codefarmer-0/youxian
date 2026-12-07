@@ -3283,3 +3283,658 @@ test('v2.7.0 Round 1/5 WS: GOLD room dissolve blocked, offline human auto-agrees
     await app.stop();
   }
 });
+
+test('v2.10.0 Round 1/5: finalizeMatch room cleanup + dissolve clear, same-socket repeat AUTH, offline owner no auto-start, duplicate DISCARD idempotency, queue eviction CANCELLED & chat cooldown pruning', async () => {
+  // Part A: Fast match server for P0 #1 (finalizeMatch leak & lingering dissolveVote), P0 #2 (same-socket repeat AUTH),
+  //         P1 #4 (offline owner no auto-start), P1 #6 (flushQueueToRoom CANCELLED) & P2 #8 (chat cooldown pruning)
+  const fastApp = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    roundEndAutoNextMs: 20,
+    matchmakingAiFillMs: 120,
+    dissolveTimeoutMs: 60_000,
+    chatQuickCooldownMs: 5000,
+    testMaxAssets: false,
+  });
+  const fastStarted = await fastApp.start();
+
+  try {
+    const connectFast = async (nickname: string) => {
+      const g = await api<{
+        user: { id: string };
+        tokens: { accessToken: string };
+      }>(fastStarted.baseUrl, 'POST', '/api/auth/guest', { body: { nickname } });
+      if (!g.body.ok) throw new Error('guest login failed');
+      const token = g.body.data.tokens.accessToken;
+      const client = await WsTestClient.connect(
+        `${fastStarted.wsUrl}?token=${encodeURIComponent(token)}`
+      );
+      await client.waitFor((m) => m.type === 'AUTH_OK');
+      return { userId: g.body.data.user.id, token, client };
+    };
+
+    // --- 1 & 2. P0 #2 (same-socket repeat AUTH) + P0 #1 (finalizeMatch clears dissolveVote & deletes roomsByCode) ---
+    const p0 = await connectFast('终局甲');
+    const p1 = await connectFast('终局乙');
+
+    p0.client.send({
+      type: 'CREATE_ROOM',
+      config: { totalRounds: 4, allowAiFill: true },
+    });
+    const waitSnap = await p0.client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    const roomCode = waitSnap.room.roomCode;
+    p1.client.send({ type: 'JOIN_ROOM', roomCode });
+    await p1.client.waitFor((m) => m.type === 'ROOM_STATE' && m.room.roomCode === roomCode);
+
+    p0.client.send({ type: 'START_GAME', fillAi: true });
+    await Promise.all([
+      p0.client.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING', 3000),
+      p1.client.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING', 3000),
+    ]);
+
+    // P2 #8: exercise chat cooldowns and verify cleanupStaleCooldowns prunes entries older than 60s
+    p0.client.send({ type: 'CHAT_QUICK', quickId: 'q1' });
+    await p0.client.waitFor((m) => m.type === 'CHAT_BROADCAST' && m.kind === 'QUICK');
+    p0.client.send({ type: 'CHAT_EMOJI', emojiId: 'e1' });
+    await p0.client.waitFor((m) => m.type === 'CHAT_BROADCAST' && m.kind === 'EMOJI');
+    // Prune with future timestamp (+65s) -> clears stale entries so immediate re-send succeeds
+    fastApp.rooms.cleanupStaleCooldowns(Date.now() + 65_000);
+    p0.client.send({ type: 'CHAT_QUICK', quickId: 'q2' });
+    const qAfterPrune = await p0.client.waitFor<Extract<ServerMessage, { type: 'CHAT_BROADCAST' }>>(
+      (m) => m.type === 'CHAT_BROADCAST' && m.kind === 'QUICK' && m.contentId === 'q2',
+      2000
+    );
+    assert.equal(qAfterPrune.contentId, 'q2');
+
+    // Start dissolve vote: p1 stays PENDING
+    p0.client.inbox.length = 0;
+    p1.client.inbox.length = 0;
+    p0.client.send({ type: 'REQUEST_DISSOLVE' });
+    const voteStarted = await p0.client.waitFor<
+      Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>
+    >((m) => m.type === 'DISSOLVE_UPDATE' && m.vote !== null, 2000);
+    assert.equal(voteStarted.vote?.votes[1], 'PENDING');
+
+    // P0 #2: p1 sends repeat AUTH on the SAME active WS socket -> must NOT unregister/dissolve/flicker offline
+    p0.client.inbox.length = 0;
+    p1.client.send({ type: 'AUTH', token: p1.token });
+    const reAuthOk = await p1.client.waitFor<Extract<ServerMessage, { type: 'AUTH_OK' }>>(
+      (m) => m.type === 'AUTH_OK',
+      2000
+    );
+    assert.equal(reAuthOk.activeRoomCode, roomCode);
+    await new Promise((r) => setTimeout(r, 80));
+
+    const offlineFlickers = p0.client.inbox.filter(
+      (m) => m.type === 'PLAYER_PRESENCE' && m.seat === 1 && m.isOnline === false
+    );
+    assert.equal(offlineFlickers.length, 0, 'Same-socket repeat AUTH must never emit isOnline: false');
+    const accidentalDissolve = p0.client.inbox.filter(
+      (m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true
+    );
+    assert.equal(
+      accidentalDissolve.length,
+      0,
+      'Same-socket repeat AUTH must never auto-agree or dissolve an active room'
+    );
+    const liveSnap = fastApp.rooms.getRoomInfo(roomCode);
+    assert.equal(liveSnap.status, 'PLAYING');
+    assert.equal(liveSnap.dissolveVote?.votes[1], 'PENDING');
+
+    // Now let both humans auto-play all 4 rounds to natural MATCH_SETTLEMENT while dissolveVote is still PENDING
+    p0.client.inbox.length = 0;
+    p0.client.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    p1.client.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+
+    const settlement = await p0.client.waitFor<
+      Extract<ServerMessage, { type: 'MATCH_SETTLEMENT' }>
+    >((m) => m.type === 'MATCH_SETTLEMENT', 10_000);
+    assert.equal(settlement.summary.roomCode, roomCode);
+
+    // P0 #1 assertions: lingering dissolveVote cleared & broadcast, final ROOM_STATE has dissolveVote: null,
+    // and finished room deleted from roomsByCode (zero memory leak!)
+    const dissolveCleared = p0.client.inbox.some(
+      (m) => m.type === 'DISSOLVE_UPDATE' && m.vote === null && m.dissolved === false
+    );
+    assert.equal(
+      dissolveCleared,
+      true,
+      'finalizeMatch must broadcast DISSOLVE_UPDATE(vote: null, dissolved: false) when a vote was pending'
+    );
+    const finishedRoomMsgs = p0.client.inbox.filter(
+      (m): m is Extract<ServerMessage, { type: 'ROOM_STATE' }> =>
+        m.type === 'ROOM_STATE' && m.room.status === 'FINISHED'
+    );
+    assert.ok(finishedRoomMsgs.length >= 1);
+    assert.equal(finishedRoomMsgs[finishedRoomMsgs.length - 1].room.dissolveVote, null);
+    assert.throws(
+      () => fastApp.rooms.getRoomInfo(roomCode),
+      /not found/i,
+      'finalizeMatch must delete finished room from roomsByCode to prevent memory/code leak'
+    );
+
+    await p0.client.close();
+    await p1.client.close();
+
+    // --- 3. P1 #4: Offline owner prevents 4-human auto-start ---
+    const o0 = await connectFast('离线房主0');
+    const o1 = await connectFast('在线闲家1');
+    const o2 = await connectFast('在线闲家2');
+    const o3 = await connectFast('在线闲家3');
+
+    o0.client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4 } });
+    const oWait = await o0.client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    const offlineRoomCode = oWait.room.roomCode;
+
+    // Owner goes offline BEFORE the 4th human joins
+    await o0.client.close();
+    await new Promise((r) => setTimeout(r, 60));
+
+    o1.client.send({ type: 'JOIN_ROOM', roomCode: offlineRoomCode });
+    o2.client.send({ type: 'JOIN_ROOM', roomCode: offlineRoomCode });
+    o3.client.send({ type: 'JOIN_ROOM', roomCode: offlineRoomCode });
+    await o3.client.waitFor(
+      (m) =>
+        m.type === 'ROOM_STATE' &&
+        m.room.roomCode === offlineRoomCode &&
+        m.room.players.filter((p) => p !== null).length === 4,
+      2000
+    );
+    await new Promise((r) => setTimeout(r, 120));
+    const snapWithOfflineOwner = fastApp.rooms.getRoomInfo(offlineRoomCode);
+    assert.equal(
+      snapWithOfflineOwner.status,
+      'WAITING',
+      'Room must NOT auto-start when owner/human is offline'
+    );
+
+    await o1.client.close();
+    await o2.client.close();
+    await o3.client.close();
+
+    // --- 4. P1 #6: flushQueueToRoom evicted player receives MATCH_STATUS: CANCELLED ---
+    const evicted = await connectFast('金币不足淘汰');
+    evicted.client.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    await evicted.client.waitFor(
+      (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING',
+      2000
+    );
+    // Drop gold below BEGINNER minGold (1000) before matchmakingAiFillMs (120ms) fires
+    fastApp.db.db.prepare('UPDATE users SET gold = 0 WHERE id = ?').run(evicted.userId);
+    const cancelledStatus = await evicted.client.waitFor<
+      Extract<ServerMessage, { type: 'MATCH_STATUS' }>
+    >((m) => m.type === 'MATCH_STATUS' && m.status === 'CANCELLED' && m.tier === 'BEGINNER', 2000);
+    assert.equal(cancelledStatus.status, 'CANCELLED');
+    await evicted.client.close();
+  } finally {
+    await fastApp.stop();
+  }
+
+  // Part B: Normal-speed stepping server for P1 #5 (idempotent duplicate DISCARD on rapid double-click)
+  const stepApp = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 600,
+    testMaxAssets: false,
+  });
+  const stepStarted = await stepApp.start();
+
+  try {
+    const connectStep = async (nickname: string) => {
+      const g = await api<{
+        user: { id: string };
+        tokens: { accessToken: string };
+      }>(stepStarted.baseUrl, 'POST', '/api/auth/guest', { body: { nickname } });
+      if (!g.body.ok) throw new Error('guest login failed');
+      const client = await WsTestClient.connect(
+        `${stepStarted.wsUrl}?token=${encodeURIComponent(g.body.data.tokens.accessToken)}`
+      );
+      await client.waitFor((m) => m.type === 'AUTH_OK');
+      return { userId: g.body.data.user.id, client };
+    };
+
+    const sPlayers = await Promise.all([
+      connectStep('双击出牌0'),
+      connectStep('双击出牌1'),
+      connectStep('双击出牌2'),
+      connectStep('双击出牌3'),
+    ]);
+
+    // Ensure we get a WAIT_DISCARD opening (re-roll only on ~1% natural TianHu)
+    let dealerIdx = 0;
+    let dealerState: SanitizedGameState | null = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      sPlayers[0].client.send({
+        type: 'CREATE_ROOM',
+        config: { totalRounds: 4, aiActionDelayMs: 600, autoWinSpecialHand: false },
+      });
+      const wRoom = await sPlayers[0].client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+        (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+      );
+      for (let i = 1; i < 4; i += 1) {
+        sPlayers[i].client.send({ type: 'JOIN_ROOM', roomCode: wRoom.room.roomCode });
+      }
+      const states = await Promise.all(
+        sPlayers.map((p) =>
+          p.client.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
+            (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 1,
+            3000
+          )
+        )
+      );
+      dealerIdx = states[0].state.dealerSeat;
+      if (states[dealerIdx].state.phase === 'WAIT_DISCARD') {
+        dealerState = states[dealerIdx].state;
+        break;
+      }
+      // Dissolve and re-roll on rare natural TianHu
+      sPlayers[0].client.send({ type: 'REQUEST_DISSOLVE' });
+      for (let i = 1; i < 4; i += 1) {
+        sPlayers[i].client.send({ type: 'VOTE_DISSOLVE', agree: true });
+      }
+      await sPlayers[0].client.waitFor(
+        (m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true,
+        2000
+      );
+    }
+
+    assert.ok(dealerState, 'Should obtain a WAIT_DISCARD opening state');
+    const hand = dealerState.players[dealerIdx].hand!;
+    const counts = new Map<number, number>();
+    for (const t of hand) {
+      const code = Math.floor(t / 4) + 1;
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    const legalTile = hand.find((t) => (counts.get(Math.floor(t / 4) + 1) ?? 0) < 3) ?? hand[0];
+    const dealerClient = sPlayers[dealerIdx].client;
+    dealerClient.inbox.length = 0;
+
+    // Send the EXACT SAME DISCARD twice back-to-back (0ms gap, simulating rapid double-click)
+    dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: legalTile } });
+    dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: legalTile } });
+
+    await dealerClient.waitFor(
+      (m) => m.type === 'GAME_STATE' && m.state.seq > dealerState!.seq,
+      3000
+    );
+    await new Promise((r) => setTimeout(r, 120));
+
+    const dupErrors = dealerClient.inbox.filter((m) => m.type === 'ERROR');
+    assert.equal(
+      dupErrors.length,
+      0,
+      'Rapid double-click DISCARD of the exact same tileId must be silently swallowed without 409/400 ERROR'
+    );
+
+    // Confirm a genuinely forged/different DISCARD is STILL rejected with ERROR
+    dealerClient.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId: 999 } });
+    const forgedErr = await dealerClient.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && (m.code === 'ILLEGAL_ACTION' || m.code === 'ACTION_STEPPING'),
+      2000
+    );
+    assert.ok(forgedErr.code === 'ILLEGAL_ACTION' || forgedErr.code === 'ACTION_STEPPING');
+
+    for (const p of sPlayers) {
+      await p.client.close();
+    }
+  } finally {
+    await stepApp.stop();
+  }
+});
+
+test('v2.10.0 Round 2/5: record/replay IDOR 403, LIMIT NaN 200 fallback, ban/announcement bounds, idempotency conflict 409, club XSS/approve validation & deactivate 404', async () => {
+  const testAdminUser = 'r2_sec_admin';
+  const testAdminPass = 'R2SecAdminPass_456!';
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    roundEndAutoNextMs: 15,
+    testMaxAssets: false,
+    sandboxPayment: true,
+    adminApiKey: 'r2-sec-key',
+    adminUsername: testAdminUser,
+    adminPassword: testAdminPass,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+
+  try {
+    // Login admin, Player A (match participant), and Player B (outsider)
+    const admRes = await api<{ accessToken: string }>(baseUrl, 'POST', '/api/admin/login', {
+      body: { username: testAdminUser, password: testAdminPass },
+    });
+    assert.equal(admRes.status, 200);
+    if (!admRes.body.ok) throw new Error('admin login failed');
+    const adminToken = admRes.body.data.accessToken;
+
+    const aRes = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '对局甲' } }
+    );
+    const bRes = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '旁观乙' } }
+    );
+    if (!aRes.body.ok || !bRes.body.ok) throw new Error('guest login failed');
+    const aToken = aRes.body.data.tokens.accessToken;
+    const aId = aRes.body.data.user.id;
+    const bToken = bRes.body.data.tokens.accessToken;
+    const bId = bRes.body.data.user.id;
+
+    // 1. Play a quick 4-round AI match with Player A to produce real matchId & replayId
+    const wsA = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(aToken)}`);
+    await wsA.waitFor((m) => m.type === 'AUTH_OK');
+    wsA.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, allowAiFill: true } });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING');
+    wsA.send({ type: 'START_GAME', fillAi: true });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'PLAYING', 3000);
+    wsA.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    await wsA.waitFor((m) => m.type === 'MATCH_SETTLEMENT', 10_000);
+    await wsA.close();
+
+    const aRecords = await api<Array<{ matchId: string; replayIds: string[] }>>(
+      baseUrl,
+      'GET',
+      '/api/records?limit=10',
+      { token: aToken }
+    );
+    assert.equal(aRecords.status, 200);
+    if (!aRecords.body.ok || aRecords.body.data.length === 0) {
+      throw new Error('Expected at least 1 match record for Player A');
+    }
+    const matchId = aRecords.body.data[0].matchId;
+    const replayId = aRecords.body.data[0].replayIds[0];
+
+    // P0 #1: Player A (participant) -> 200, Admin -> 200, Player B (outsider) -> 403 FORBIDDEN on all 3 endpoints
+    for (const ep of [
+      `/api/records/${matchId}`,
+      `/api/records/${matchId}/replays/1`,
+      `/api/replays/${replayId}`,
+    ]) {
+      const okA = await api(baseUrl, 'GET', ep, { token: aToken });
+      assert.equal(okA.status, 200, `Participant should read ${ep}`);
+      const okAdmin = await api(baseUrl, 'GET', ep, { token: adminToken });
+      assert.equal(okAdmin.status, 200, `Admin should read ${ep}`);
+      const forbidB = await api(baseUrl, 'GET', ep, { token: bToken });
+      assert.equal(forbidB.status, 403, `Outsider must get 403 on ${ep}`);
+      if (!forbidB.body.ok) assert.equal(forbidB.body.code, 'FORBIDDEN');
+    }
+
+    // 2. P0 #2: ?limit=abc / ?limit=-5 / ?page=abc&pageSize=xyz never throw 500
+    for (const [ep, tok] of [
+      ['/api/leaderboard?limit=abc', undefined],
+      ['/api/leaderboard?limit=-5', undefined],
+      ['/api/ledger?limit=abc', aToken],
+      ['/api/records?limit=abc', aToken],
+      ['/api/admin/users?page=abc&pageSize=xyz', adminToken],
+      [`/api/admin/users/${aId}/ledger?limit=abc`, adminToken],
+      ['/api/admin/audit-logs?limit=abc', adminToken],
+    ] as const) {
+      const res = await api(baseUrl, 'GET', ep, tok ? { token: tok } : {});
+      assert.equal(res.status, 200, `Malformed limit/page on ${ep} must safely fall back to 200`);
+    }
+
+    // 3. P0 #3: Ban & announcement strict validation
+    for (const badDur of ['abc', 0, -10, 1.5, 5_256_001, null]) {
+      const badBan = await api(baseUrl, 'POST', `/api/admin/users/${bId}/ban`, {
+        token: adminToken,
+        body: { durationMinutes: badDur, reason: 'test' },
+      });
+      assert.equal(badBan.status, 400, `ban durationMinutes=${String(badDur)} must return 400`);
+      if (!badBan.body.ok) assert.equal(badBan.body.code, 'INVALID_DURATION');
+    }
+
+    for (const [badAnn, expectedCode] of [
+      [{ title: '<script>alert(1)</script>', content: 'ok' }, 'INVALID_ANNOUNCEMENT'],
+      [{ title: 'ok', content: '<img src=x onerror=1>' }, 'INVALID_ANNOUNCEMENT'],
+      [{ title: 'a'.repeat(61), content: 'ok' }, 'INVALID_ANNOUNCEMENT'],
+      [{ title: 'ok', content: 'b'.repeat(401) }, 'INVALID_ANNOUNCEMENT'],
+      [{ title: 'ok', content: 'ok', durationHours: 0 }, 'INVALID_DURATION'],
+      [{ title: 'ok', content: 'ok', durationHours: 8761 }, 'INVALID_DURATION'],
+      [{ title: 'ok', content: 'ok', durationHours: 'abc' }, 'INVALID_DURATION'],
+      [{ title: 'ok', content: 'ok', level: 'urgent' }, 'INVALID_LEVEL'],
+    ] as const) {
+      const res = await api(baseUrl, 'POST', '/api/admin/announcements', {
+        token: adminToken,
+        body: badAnn,
+      });
+      assert.equal(res.status, 400, `Invalid announcement ${JSON.stringify(badAnn)} must return 400`);
+      if (!res.body.ok) assert.equal(res.body.code, expectedCode);
+    }
+
+    const goodAnn = await api<{ id: string }>(baseUrl, 'POST', '/api/admin/announcements', {
+      token: adminToken,
+      body: { title: '合规公告', content: '湘韵茶楼正常营业', level: 'highlight', durationHours: 24 },
+    });
+    assert.equal(goodAnn.status, 201);
+
+    // 4. P1 #6: Deactivating non-existent announcement returns 404 ANNOUNCEMENT_NOT_FOUND & writes zero audit logs
+    const auditsBefore = app.ops.listAuditLogs(50).filter((x) => x.action === 'announcement.deactivate').length;
+    const delMissing = await api(baseUrl, 'DELETE', '/api/admin/announcements/non_existent_id', {
+      token: adminToken,
+    });
+    assert.equal(delMissing.status, 404);
+    if (!delMissing.body.ok) assert.equal(delMissing.body.code, 'ANNOUNCEMENT_NOT_FOUND');
+    const auditsAfter = app.ops.listAuditLogs(50).filter((x) => x.action === 'announcement.deactivate').length;
+    assert.equal(auditsAfter, auditsBefore, '404 deactivate must NOT write a fake audit log');
+
+    // 5. P1 #4: Shop order X-Idempotency-Key cross-product / cross-channel conflict -> 409 IDEMPOTENCY_KEY_CONFLICT
+    const conflictKey = 'r2-conflict-idem-key-001';
+    const o1 = await api<{ orderNo: string }>(baseUrl, 'POST', '/api/shop/orders', {
+      token: aToken,
+      headers: { 'X-Idempotency-Key': conflictKey },
+      body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+    });
+    assert.equal(o1.status, 201);
+
+    const oSame = await api<{ orderNo: string; deduplicated?: boolean }>(
+      baseUrl,
+      'POST',
+      '/api/shop/orders',
+      {
+        token: aToken,
+        headers: { 'X-Idempotency-Key': conflictKey },
+        body: { itemId: 'prod_gold_6', channel: 'SANDBOX' },
+      }
+    );
+    assert.equal(oSame.status, 200);
+    if (oSame.body.ok && o1.body.ok) {
+      assert.equal(oSame.body.data.orderNo, o1.body.data.orderNo);
+    }
+
+    const oDiffItem = await api(baseUrl, 'POST', '/api/shop/orders', {
+      token: aToken,
+      headers: { 'X-Idempotency-Key': conflictKey },
+      body: { itemId: 'prod_gold_30', channel: 'SANDBOX' },
+    });
+    assert.equal(oDiffItem.status, 409);
+    if (!oDiffItem.body.ok) assert.equal(oDiffItem.body.code, 'IDEMPOTENCY_KEY_CONFLICT');
+
+    const oDiffChan = await api(baseUrl, 'POST', '/api/shop/orders', {
+      token: aToken,
+      headers: { 'X-Idempotency-Key': conflictKey },
+      body: { itemId: 'prod_gold_6', channel: 'WECHAT' },
+    });
+    assert.equal(oDiffChan.status, 409);
+    if (!oDiffChan.body.ok) assert.equal(oDiffChan.body.code, 'IDEMPOTENCY_KEY_CONFLICT');
+
+    // 6. P1 #5: Club create XSS block & review strict boolean approve
+    const xssClubName = await api(baseUrl, 'POST', '/api/clubs', {
+      token: aToken,
+      body: { name: '<script>bad</script>', notice: 'ok' },
+    });
+    assert.equal(xssClubName.status, 400);
+    if (!xssClubName.body.ok) assert.equal(xssClubName.body.code, 'INVALID_CLUB_NAME');
+
+    const xssClubNotice = await api(baseUrl, 'POST', '/api/clubs', {
+      token: aToken,
+      body: { name: '正宗攸县茶楼', notice: '<img src=x>' },
+    });
+    assert.equal(xssClubNotice.status, 400);
+    if (!xssClubNotice.body.ok) assert.equal(xssClubNotice.body.code, 'INVALID_CLUB_NOTICE');
+
+    const goodClub = await api<{ id: string }>(baseUrl, 'POST', '/api/clubs', {
+      token: aToken,
+      body: { name: '安全茶楼', notice: '欢迎切磋' },
+    });
+    assert.equal(goodClub.status, 201);
+    if (!goodClub.body.ok) throw new Error('goodClub failed');
+    const cId = goodClub.body.data.id;
+
+    await api(baseUrl, 'POST', `/api/clubs/${cId}/join`, { token: bToken });
+
+    // Missing or non-boolean approve -> 400 INVALID_APPROVE (must NOT silently reject!)
+    const missingApprove = await api(baseUrl, 'POST', `/api/clubs/${cId}/members/${bId}/review`, {
+      token: aToken,
+      body: {},
+    });
+    assert.equal(missingApprove.status, 400);
+    if (!missingApprove.body.ok) assert.equal(missingApprove.body.code, 'INVALID_APPROVE');
+
+    const strApprove = await api(baseUrl, 'POST', `/api/clubs/${cId}/members/${bId}/review`, {
+      token: aToken,
+      body: { approve: 'true' },
+    });
+    assert.equal(strApprove.status, 400);
+    if (!strApprove.body.ok) assert.equal(strApprove.body.code, 'INVALID_APPROVE');
+
+    // Valid boolean approve -> 200 APPROVED
+    const okApprove = await api<{ status: string }>(
+      baseUrl,
+      'POST',
+      `/api/clubs/${cId}/members/${bId}/review`,
+      { token: aToken, body: { approve: true } }
+    );
+    assert.equal(okApprove.status, 200);
+    if (okApprove.body.ok) assert.equal(okApprove.body.data.status, 'APPROVED');
+  } finally {
+    await app.stop();
+  }
+});
+
+test('v2.10.0 Round 4/5: unauthenticated WS >1MB DoS survival, HTTP non-object JSON 400, WS strict type guards & API security headers', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    aiActionDelayMs: 5,
+    testMaxAssets: false,
+  });
+  const { baseUrl, wsUrl } = await app.start();
+
+  try {
+    // 1. P2 #4: API responses carry X-Content-Type-Options, X-Frame-Options & Referrer-Policy
+    for (const ep of ['/health', '/api/leaderboard']) {
+      const res = await fetch(`${baseUrl}${ep}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(res.headers.get('x-frame-options'), 'DENY');
+      assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+    }
+
+    // 2. P0 #2: HTTP POST/PATCH with JSON null, [], 123, "str" returns clean 400 INVALID_JSON (never 500)
+    const guest = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: '安全测试员' } }
+    );
+    assert.equal(guest.status, 200);
+    if (!guest.body.ok) throw new Error('guest login failed');
+    const token = guest.body.data.tokens.accessToken;
+
+    for (const rawPayload of ['null', '[]', '123', '"hello"']) {
+      for (const [method, ep, authed] of [
+        ['POST', '/api/auth/guest', false],
+        ['POST', '/api/auth/login', false],
+        ['PATCH', '/api/me', true],
+        ['POST', '/api/clubs', true],
+        ['POST', '/api/shop/orders', true],
+      ] as const) {
+        const res = await fetch(`${baseUrl}${ep}`, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authed ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: rawPayload,
+        });
+        assert.equal(
+          res.status,
+          400,
+          `${method} ${ep} with body ${rawPayload} must return 400 (not 500)`
+        );
+        const json = (await res.json()) as { ok: boolean; code: string };
+        assert.equal(json.ok, false);
+        assert.equal(json.code, 'INVALID_JSON');
+      }
+    }
+
+    // 3. P0 #1: Unauthenticated WS sending >1MB (1.2MB) frame must NOT crash server; normal clients stay healthy
+    const normalWs = await WsTestClient.connect(`${wsUrl}?token=${encodeURIComponent(token)}`);
+    await normalWs.waitFor((m) => m.type === 'AUTH_OK');
+
+    const attackerWs = new WebSocket(wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      attackerWs.once('open', () => resolve());
+      attackerWs.once('error', reject);
+    });
+    const attackerClosed = new Promise<number>((resolve) => {
+      attackerWs.once('close', (code) => resolve(code));
+      attackerWs.once('error', () => resolve(1006));
+    });
+    attackerWs.send('X'.repeat(1_250_000));
+    const closeCode = await attackerClosed;
+    assert.ok(closeCode === 1009 || closeCode === 1006, `Oversized WS closed cleanly (${closeCode})`);
+
+    // Verify server survived and normal client PING/PONG + /health work immediately
+    const pingTs = Date.now();
+    normalWs.send({ type: 'PING', ts: pingTs });
+    const pong = await normalWs.waitFor<Extract<ServerMessage, { type: 'PONG' }>>(
+      (m) => m.type === 'PONG' && m.ts === pingTs,
+      2000
+    );
+    assert.equal(pong.ts, pingTs);
+    const healthAfterDos = await fetch(`${baseUrl}/health`);
+    assert.equal(healthAfterDos.status, 200);
+
+    // 4. P1 #3: WS strict payload type guards (zero INTERNAL_ERROR on malformed fields)
+    const malformedCases: Array<[unknown, string, 'ERROR' | 'AUTH_ERROR']> = [
+      [{ type: 'JOIN_ROOM', roomCode: 123456 }, 'INVALID_ROOM_CODE', 'ERROR'],
+      [{ type: 'JOIN_ROOM', roomCode: null }, 'INVALID_ROOM_CODE', 'ERROR'],
+      [{ type: 'CREATE_ROOM', config: 'bad' }, 'INVALID_CONFIG', 'ERROR'],
+      [{ type: 'CREATE_ROOM', config: [] }, 'INVALID_CONFIG', 'ERROR'],
+      [{ type: 'CHAT_TEXT', text: 12345 }, 'INVALID_CHAT_TEXT', 'ERROR'],
+      [{ type: 'CHAT_QUICK', quickId: null }, 'INVALID_QUICK_CHAT', 'ERROR'],
+      [{ type: 'CHAT_EMOJI', emojiId: {} }, 'INVALID_EMOJI', 'ERROR'],
+      [{ type: 'SET_AI_SPEED', aiActionDelayMs: 'fast' }, 'INVALID_AI_SPEED', 'ERROR'],
+      [{ type: 'QUICK_MATCH', tier: 99 }, 'INVALID_TIER', 'ERROR'],
+      [{ type: 'AUTH', token: 123 }, 'UNAUTHORIZED', 'AUTH_ERROR'],
+    ];
+
+    for (const [payload, expectedCode, expectedType] of malformedCases) {
+      normalWs.ws.send(JSON.stringify(payload));
+      const reply = await normalWs.waitFor(
+        (m) => m.type === expectedType && 'code' in m && m.code === expectedCode,
+        2000
+      );
+      assert.equal(reply.type, expectedType);
+    }
+
+    await normalWs.close();
+  } finally {
+    await app.stop();
+  }
+});

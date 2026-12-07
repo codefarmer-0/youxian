@@ -214,12 +214,18 @@ export const VoiceIcon: React.FC<IconProps & { muted?: boolean }> = ({
 );
 
 /** 全屏 / 退出全屏 */
-export const FullscreenIcon: React.FC<IconProps & { active?: boolean }> = ({ size = 14, active, className, style }) => (
+export const FullscreenIcon: React.FC<IconProps & { active?: boolean }> = ({
+  size = 14,
+  active,
+  color,
+  className,
+  style,
+}) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style}>
     {active ? (
       <path
         d="M9 4 V9 H4 M15 4 V9 H20 M9 20 V15 H4 M15 20 V15 H20"
-        stroke="#fde68a"
+        stroke={color || '#fde68a'}
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -227,7 +233,7 @@ export const FullscreenIcon: React.FC<IconProps & { active?: boolean }> = ({ siz
     ) : (
       <path
         d="M4 9 V4 H9 M20 9 V4 H15 M4 15 V20 H9 M20 15 V20 H15"
-        stroke="#fde68a"
+        stroke={color || '#fde68a'}
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"

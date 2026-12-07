@@ -81,6 +81,7 @@ interface InternalRoom {
   roundEndTimer: ReturnType<typeof setTimeout> | null;
   stepTimer: ReturnType<typeof setTimeout> | null;
   isStepping: boolean;
+  lastSubmittedDiscard: { roundIndex: number; seat: SeatIndex; tileId: number; at: number } | null;
   lastSummary: MatchSummary | null;
 }
 
@@ -94,6 +95,7 @@ interface QueueEntry {
 const AI_NAMES = ['攸县老汤', '洣水阿娇', '大同桥琴仔'];
 const AI_AVATARS = ['portrait-laotang', 'portrait-ajiao', 'portrait-qinzai'];
 const DISCONNECT_AI_GRACE_MS = 6000;
+const CHAT_COOLDOWN_TTL_MS = 60_000;
 
 const SENSITIVE_WORDS = [
   '傻逼',
@@ -190,6 +192,7 @@ export class RoomManager implements RoomApiHooks {
   private readonly chatTextLastSent = new Map<string, number>();
   private readonly chatVoiceLastSent = new Map<string, number>();
   private readonly chatPropLastSent = new Map<string, number>();
+  private lastChatCooldownCleanupAt = 0;
   private readonly matchQueues: Record<GoldTier, QueueEntry[]> = {
     BEGINNER: [],
     INTERMEDIATE: [],
@@ -206,7 +209,8 @@ export class RoomManager implements RoomApiHooks {
 
   public registerConnection(userId: string, conn: ClientConnection): { activeRoomCode?: string } {
     const prev = this.connections.get(userId);
-    if (prev && prev !== conn) {
+    const isSameConn = prev === conn;
+    if (prev && !isSameConn) {
       prev.close(4001, 'Replaced by a newer connection');
     }
     this.connections.set(userId, conn);
@@ -220,12 +224,14 @@ export class RoomManager implements RoomApiHooks {
           const wasOffline = !room.players[seat]!.isOnline;
           room.players[seat]!.isOnline = true;
           delete room.disconnectedAt[seat];
-          this.broadcastToRoom(room, {
-            type: 'PLAYER_PRESENCE',
-            seat,
-            isOnline: true,
-            isAutoPlay: room.players[seat]!.isAutoPlay,
-          });
+          if (!isSameConn || wasOffline) {
+            this.broadcastToRoom(room, {
+              type: 'PLAYER_PRESENCE',
+              seat,
+              isOnline: true,
+              isAutoPlay: room.players[seat]!.isAutoPlay,
+            });
+          }
           if (wasOffline && room.aiTimer) {
             clearTimeout(room.aiTimer);
             room.aiTimer = null;
@@ -508,6 +514,7 @@ export class RoomManager implements RoomApiHooks {
       roundEndTimer: null,
       stepTimer: null,
       isStepping: false,
+      lastSubmittedDiscard: null,
       lastSummary: null,
     };
 
@@ -593,9 +600,9 @@ export class RoomManager implements RoomApiHooks {
     const snap = this.toRoomSnapshot(room);
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: snap });
 
-    // Auto-start only when all 4 seats are occupied by ready human players
-    // (rooms with manually added AI remain in WAITING until owner explicitly starts)
-    if (room.players.every((p) => p !== null && !p.isAi && p.isReady)) {
+    // Auto-start only when all 4 seats are occupied by online & ready human players
+    // (rooms with manually added AI or an offline owner/player remain in WAITING)
+    if (room.players.every((p) => p !== null && !p.isAi && p.isReady && p.isOnline)) {
       this.beginMatch(room);
     }
     return this.toRoomSnapshot(room);
@@ -656,7 +663,7 @@ export class RoomManager implements RoomApiHooks {
     room.players[seat]!.isReady = ready;
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
 
-    if (room.players.every((p) => p !== null && !p.isAi && p.isReady)) {
+    if (room.players.every((p) => p !== null && !p.isAi && p.isReady && p.isOnline)) {
       this.beginMatch(room);
     }
   }
@@ -874,6 +881,20 @@ export class RoomManager implements RoomApiHooks {
       throw new HttpError(403, 'NOT_IN_ROOM', 'You are not seated in this room');
     }
 
+    const state = room.gameState;
+    if (
+      action.type === 'DISCARD' &&
+      room.lastSubmittedDiscard &&
+      room.lastSubmittedDiscard.roundIndex === state.roundIndex &&
+      room.lastSubmittedDiscard.seat === seat &&
+      room.lastSubmittedDiscard.tileId === action.tileId &&
+      Date.now() - room.lastSubmittedDiscard.at <= 3000 &&
+      (room.isStepping || !state.players[seat].hand.includes(action.tileId))
+    ) {
+      // Idempotent swallow of rapid double-click on the exact same tileId just discarded this round
+      return;
+    }
+
     const isClaimAction =
       action.type === 'PASS' ||
       action.type === 'CHI' ||
@@ -889,7 +910,6 @@ export class RoomManager implements RoomApiHooks {
     }
 
     if (isClaimAction) {
-      const state = room.gameState;
       if (state.phase !== 'WAIT_CLAIM') {
         // Stale in-flight PASS/CHI/PENG/HU arrived after WAIT_CLAIM already resolved; ignore idempotently
         return;
@@ -1030,12 +1050,38 @@ export class RoomManager implements RoomApiHooks {
     this.checkDissolveOutcome(room);
   }
 
+  public cleanupStaleCooldowns(now = Date.now()): void {
+    const cutoff = now - CHAT_COOLDOWN_TTL_MS;
+    const maps = [
+      this.chatQuickLastSent,
+      this.chatEmojiLastSent,
+      this.chatTextLastSent,
+      this.chatVoiceLastSent,
+      this.chatPropLastSent,
+    ];
+    for (const m of maps) {
+      for (const [uid, ts] of m.entries()) {
+        if (ts < cutoff) {
+          m.delete(uid);
+        }
+      }
+    }
+    this.lastChatCooldownCleanupAt = now;
+  }
+
+  private maybePruneChatCooldowns(now: number): void {
+    if (now - this.lastChatCooldownCleanupAt >= CHAT_COOLDOWN_TTL_MS) {
+      this.cleanupStaleCooldowns(now);
+    }
+  }
+
   public sendChatQuick(userId: string, quickId: string): void {
     const room = this.requireUserRoom(userId);
     const seat = this.findUserSeat(room, userId);
     if (seat === null || !room.players[seat]) return;
 
     const now = Date.now();
+    this.maybePruneChatCooldowns(now);
     const lastSent = this.chatQuickLastSent.get(userId) ?? 0;
     if (now - lastSent < this.config.chatQuickCooldownMs) {
       throw new HttpError(429, 'CHAT_RATE_LIMITED', '发送快捷语过于频繁，请稍后再试');
@@ -1066,6 +1112,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
 
     const now = Date.now();
+    this.maybePruneChatCooldowns(now);
     const lastSent = this.chatEmojiLastSent.get(userId) ?? 0;
     if (now - lastSent < this.config.chatQuickCooldownMs) {
       throw new HttpError(429, 'CHAT_RATE_LIMITED', '发送表情过于频繁，请稍后再试');
@@ -1096,6 +1143,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
 
     const now = Date.now();
+    this.maybePruneChatCooldowns(now);
     const lastSent = this.chatTextLastSent.get(userId) ?? 0;
     if (now - lastSent < this.config.chatTextCooldownMs) {
       throw new HttpError(429, 'CHAT_RATE_LIMITED', '发送文字消息过于频繁，请稍后再试');
@@ -1128,6 +1176,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
 
     const now = Date.now();
+    this.maybePruneChatCooldowns(now);
     const lastSent = this.chatVoiceLastSent.get(userId) ?? 0;
     if (now - lastSent < this.config.chatVoiceCooldownMs) {
       throw new HttpError(429, 'CHAT_VOICE_RATE_LIMITED', '发送语音过于频繁，请稍后再试');
@@ -1195,6 +1244,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
 
     const now = Date.now();
+    this.maybePruneChatCooldowns(now);
     const lastSent = this.chatPropLastSent.get(userId) ?? 0;
     if (now - lastSent < this.config.chatPropCooldownMs) {
       throw new HttpError(429, 'CHAT_PROP_RATE_LIMITED', '发送互动道具过于频繁，请稍后再试');
@@ -1276,6 +1326,13 @@ export class RoomManager implements RoomApiHooks {
       const u = this.auth.getUserById(entry.userId);
       if (u && u.gold >= tierCfg.minGold && !this.userRoomCode.has(u.id)) {
         validUsers.push(u);
+      } else {
+        this.sendToUser(entry.userId, {
+          type: 'MATCH_STATUS',
+          status: 'CANCELLED',
+          tier,
+          queueCount: queue.length,
+        });
       }
     }
     if (validUsers.length === 0) return;
@@ -1340,6 +1397,7 @@ export class RoomManager implements RoomApiHooks {
       roundEndTimer: null,
       stepTimer: null,
       isStepping: false,
+      lastSubmittedDiscard: null,
       lastSummary: null,
     };
 
@@ -1501,6 +1559,7 @@ export class RoomManager implements RoomApiHooks {
     room.currentRoundDealerSeat = initialDealerSeat;
     room.currentRoundDealerStreak = 0;
     room.currentRoundSteps = [];
+    room.lastSubmittedDiscard = null;
 
     if (room.config.clubId) {
       this.clubs.updateClubTableStatus(room.roomCode, 'playing');
@@ -1520,6 +1579,7 @@ export class RoomManager implements RoomApiHooks {
     room.currentRoundDealerStreak = prevState.dealerStreak;
     room.currentRoundSteps = [];
     room.nextRoundReadySeats.clear();
+    room.lastSubmittedDiscard = null;
 
     room.gameState = startNextRound(prevState);
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
@@ -1538,6 +1598,15 @@ export class RoomManager implements RoomApiHooks {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Illegal action';
       throw new HttpError(400, 'ILLEGAL_ACTION', message);
+    }
+
+    if (action.type === 'DISCARD' && typeof action.tileId === 'number') {
+      room.lastSubmittedDiscard = {
+        roundIndex: prevState.roundIndex,
+        seat: action.seat,
+        tileId: action.tileId,
+        at: Date.now(),
+      };
     }
 
     room.currentRoundSteps.push({
@@ -1879,10 +1948,17 @@ export class RoomManager implements RoomApiHooks {
 
   private finalizeMatch(room: InternalRoom): void {
     this.clearRoomTimers(room);
+    if (room.dissolveVote) {
+      room.dissolveVote = null;
+      this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: null, dissolved: false });
+    }
     room.status = 'FINISHED';
     room.turnDeadlineAt = null;
     const state = room.gameState;
-    if (!state) return;
+    if (!state) {
+      this.roomsByCode.delete(room.roomCode);
+      return;
+    }
 
     const playerMeta: Partial<Record<SeatIndex, { userId?: string; nickname?: string }>> = {};
     for (const s of ALL_SEATS) {
@@ -1915,6 +1991,9 @@ export class RoomManager implements RoomApiHooks {
         this.userRoomCode.delete(p.userId);
       }
     }
+
+    // Remove finished room from memory map to prevent memory/roomCode leaks
+    this.roomsByCode.delete(room.roomCode);
   }
 
   private persistRoomMatch(room: InternalRoom, summary: MatchSummary): void {

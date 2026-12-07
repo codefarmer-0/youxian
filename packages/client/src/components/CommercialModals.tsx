@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LeaderboardEntryVM,
   ShopItemVM,
@@ -713,8 +713,12 @@ export const SignInModal: React.FC<{
             type="button"
             disabled={!canClaimToday || busy}
             onClick={handleClaim}
-            className="btn-gold"
-            style={{ padding: '9px 36px', fontSize: 14 }}
+            className={canClaimToday ? 'btn-gold' : 'btn-wood'}
+            style={{
+              padding: '9px 36px',
+              fontSize: 14,
+              color: canClaimToday ? undefined : '#cbb78e',
+            }}
           >
             {busy ? '领取中...' : canClaimToday ? '立即签到领奖' : '今日已完成签到'}
           </button>
@@ -859,21 +863,71 @@ export const TeahouseModal: React.FC<{
   const vp = useViewport();
   const isStacked = vp.width <= 540;
   const [selectedId, setSelectedId] = useState<string>(clubs[0]?.id || '');
+  const pendingSelectNewestRef = useRef(false);
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<null | { type: 'leave' | 'dissolve'; clubId: string; clubName: string }>(null);
 
+  useEffect(() => {
+    if (pendingSelectNewestRef.current && clubs.length > 0) {
+      setSelectedId(clubs[0].id);
+      pendingSelectNewestRef.current = false;
+    }
+  }, [clubs]);
+
   const activeClub = clubs.find((c) => c.id === selectedId) || clubs[0];
   const isClubOwner = Boolean(activeClub && currentUserId && activeClub.ownerUserId === currentUserId);
+
+  const handleCreateClub = async () => {
+    const trimmed = newName.trim();
+    if (busy || !trimmed) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      pendingSelectNewestRef.current = true;
+      await onCreateClub(trimmed);
+      setNewName('');
+      setMsg('茶楼创建成功！');
+    } catch (e) {
+      pendingSelectNewestRef.current = false;
+      setMsg(e instanceof Error ? e.message : '创建失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleJoinClub = async () => {
+    const trimmed = joinCode.trim();
+    if (busy || !trimmed) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      pendingSelectNewestRef.current = true;
+      await onJoinClub(trimmed);
+      setJoinCode('');
+      setMsg('已加入茶楼！');
+    } catch (e) {
+      pendingSelectNewestRef.current = false;
+      setMsg(e instanceof Error ? e.message : '加入失败');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <ModalShell title="亲友圈 · 湘韵茶楼" subtitle="熟人约局专属茶社，开桌战绩自动留存" onClose={onClose} width={660}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* Create / Join strip */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: 6, flex: 1, minWidth: 210 }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCreateClub();
+            }}
+            style={{ display: 'flex', gap: 6, flex: 1, minWidth: 210 }}
+          >
             <input
               type="text"
               placeholder="输入茶楼名称创建"
@@ -891,28 +945,21 @@ export const TeahouseModal: React.FC<{
               }}
             />
             <button
-              type="button"
+              type="submit"
               disabled={busy || !newName.trim()}
-              onClick={async () => {
-                setBusy(true);
-                setMsg(null);
-                try {
-                  await onCreateClub(newName.trim());
-                  setNewName('');
-                  setMsg('茶楼创建成功！');
-                } catch (e) {
-                  setMsg(e instanceof Error ? e.message : '创建失败');
-                } finally {
-                  setBusy(false);
-                }
-              }}
               className="btn-gold"
               style={{ padding: '0 14px', fontSize: 12 }}
             >
               建茶楼
             </button>
-          </div>
-          <div style={{ display: 'flex', gap: 6, flex: 1, minWidth: 200 }}>
+          </form>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleJoinClub();
+            }}
+            style={{ display: 'flex', gap: 6, flex: 1, minWidth: 200 }}
+          >
             <input
               type="text"
               placeholder="输入茶楼邀请码加入"
@@ -930,27 +977,14 @@ export const TeahouseModal: React.FC<{
               }}
             />
             <button
-              type="button"
+              type="submit"
               disabled={busy || !joinCode.trim()}
-              onClick={async () => {
-                setBusy(true);
-                setMsg(null);
-                try {
-                  await onJoinClub(joinCode.trim());
-                  setJoinCode('');
-                  setMsg('已加入茶楼！');
-                } catch (e) {
-                  setMsg(e instanceof Error ? e.message : '加入失败');
-                } finally {
-                  setBusy(false);
-                }
-              }}
               className="btn-jade"
               style={{ padding: '0 14px', fontSize: 12 }}
             >
               加入
             </button>
-          </div>
+          </form>
         </div>
 
         {msg && <div style={{ fontSize: 12, color: '#fde68a' }}>{msg}</div>}
@@ -1002,12 +1036,25 @@ export const TeahouseModal: React.FC<{
                     padding: isStacked ? '6px 11px' : '8px 10px',
                     borderRadius: 9,
                     flexShrink: 0,
-                    minWidth: isStacked ? 128 : undefined,
+                    minWidth: isStacked ? 128 : 0,
+                    overflow: 'hidden',
                     border: activeClub?.id === c.id ? '1.5px solid #f5cb5c' : '1px solid rgba(230,182,71,0.22)',
                     background: activeClub?.id === c.id ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.25)',
                   }}
                 >
-                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe594', whiteSpace: 'nowrap' }}>{c.name}</div>
+                  <div
+                    title={c.name}
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 800,
+                      color: '#ffe594',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {c.name}
+                  </div>
                   <div style={{ fontSize: 10, color: '#cbb78e', whiteSpace: 'nowrap' }}>
                     ID:{c.code} · {c.memberCount}人 · {c.activeTables}桌
                   </div>
@@ -1331,7 +1378,9 @@ export const LeaderboardModal: React.FC<{
   const vp = useViewport();
   const isPortrait = vp.isNarrowPortrait;
   const myEntry = entries.find(
-    (e) => (currentUserId && e.userId === currentUserId) || (currentNickname && e.nickname === currentNickname),
+    (e) =>
+      (currentUserId && e.userId === currentUserId) ||
+      (!currentUserId && currentNickname && e.nickname === currentNickname),
   );
 
   // Deduplicate default 'portrait-player' avatars across leaderboard rows so top 3+ never share faces,
@@ -1429,16 +1478,28 @@ export const LeaderboardModal: React.FC<{
                 : e.rank === 3
                   ? 'linear-gradient(95deg, rgba(180, 96, 36, 0.38) 0%, rgba(108, 52, 18, 0.42) 55%, rgba(40, 18, 8, 0.82) 100%)'
                   : 'rgba(18, 6, 4, 0.56)';
-          const rowBorder =
-            e.rank === 1
+          const isSelfRow = Boolean(
+            (currentUserId && e.userId === currentUserId) ||
+              (!currentUserId && currentNickname && e.nickname === currentNickname),
+          );
+          const rowBorder = isSelfRow
+            ? '1.5px solid rgba(46, 184, 126, 0.75)'
+            : e.rank === 1
               ? '1.5px solid rgba(253, 224, 71, 0.85)'
               : e.rank === 2
                 ? '1.5px solid rgba(232, 228, 218, 0.65)'
                 : e.rank === 3
                   ? '1.5px solid rgba(217, 119, 6, 0.62)'
                   : '1px solid rgba(230, 182, 71, 0.16)';
-          const leftBarColor =
-            e.rank === 1 ? '#fde047' : e.rank === 2 ? '#e8e4da' : e.rank === 3 ? '#d97706' : undefined;
+          const leftBarColor = isSelfRow
+            ? '#34d399'
+            : e.rank === 1
+              ? '#fde047'
+              : e.rank === 2
+                ? '#e8e4da'
+                : e.rank === 3
+                  ? '#d97706'
+                  : undefined;
           const rankTag = e.rank === 1 ? '状元' : e.rank === 2 ? '榜眼' : e.rank === 3 ? '探花' : null;
           return (
             <div
@@ -1449,11 +1510,14 @@ export const LeaderboardModal: React.FC<{
                 justifyContent: 'space-between',
                 padding: e.rank === 1 ? '10px 12px' : '7px 12px',
                 borderRadius: 10,
-                background: rowBg,
+                background: isSelfRow && e.rank > 3
+                  ? 'linear-gradient(95deg, rgba(16, 102, 70, 0.36) 0%, rgba(18, 42, 30, 0.74) 55%, rgba(18, 12, 8, 0.82) 100%)'
+                  : rowBg,
                 border: rowBorder,
                 borderLeft: leftBarColor ? `3.5px solid ${leftBarColor}` : rowBorder,
-                boxShadow:
-                  e.rank === 1
+                boxShadow: isSelfRow
+                  ? '0 0 14px rgba(46, 184, 126, 0.24), inset 0 1px 0 rgba(167, 243, 208, 0.22)'
+                  : e.rank === 1
                     ? '0 0 14px rgba(253, 224, 71, 0.22), inset 0 1px 0 rgba(255, 248, 210, 0.24)'
                     : 'inset 0 1px 0 rgba(255, 240, 196, 0.12)',
                 contentVisibility: 'auto',
@@ -1461,7 +1525,7 @@ export const LeaderboardModal: React.FC<{
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: e.rank === 1 ? 13 : 10, minWidth: 0 }}>
-                <span style={{ width: 34, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', flexShrink: 0 }}>
+                <span style={{ width: 34, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
                   {isTop3 && trophySrc ? (
                     <img
                       src={trophySrc}
@@ -1486,13 +1550,31 @@ export const LeaderboardModal: React.FC<{
                   name={e.nickname}
                   size={34}
                   isGrandWinner={e.rank === 1}
-                  frameTier={e.rank === 1 ? 'sovereign' : 'standard'}
+                  frameTier={e.rank === 1 ? 'sovereign' : isSelfRow ? 'jade' : 'standard'}
                 />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#fff8ea' }}>
                     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {e.nickname}
                     </span>
+                    {isSelfRow && (
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 900,
+                          background: 'linear-gradient(180deg, #10b981, #047857)',
+                          color: '#ecfdf5',
+                          border: '1px solid rgba(167, 243, 208, 0.78)',
+                          padding: '0 5px',
+                          borderRadius: 999,
+                          lineHeight: '15px',
+                          flexShrink: 0,
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                        }}
+                      >
+                        我
+                      </span>
+                    )}
                     {rankTag && (
                       <span
                         style={{

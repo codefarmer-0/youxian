@@ -25,14 +25,36 @@ export function attachWebSocketServer(params: {
   const wsLimiter = new SlidingWindowRateLimiter(config.wsRateLimitPerSec, 1000);
   const tracked = new Set<TrackedSocket>();
 
+  wss.on('error', (err) => {
+    console.error('[ws] WebSocketServer error:', err.message);
+  });
+
   function safeSend(ws: WebSocket, msg: ServerMessage): void {
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      try {
+        ws.send(JSON.stringify(msg));
+      } catch {
+        // Socket closed or errored concurrently; cleanup runs in error/close handlers
+      }
     }
   }
 
   function authenticateSocket(entry: TrackedSocket, token: string): void {
     const user = auth.verifyAccessToken(token);
+    // Same-socket repeat AUTH for the same user (e.g. token renewal or /ws?token=... + AUTH):
+    // reuse existing connection cleanly without unregisterConnection / presence flicker / auto-dissolve!
+    if (entry.userId === user.id && entry.conn) {
+      const { activeRoomCode } = rooms.registerConnection(user.id, entry.conn);
+      safeSend(entry.ws, {
+        type: 'AUTH_OK',
+        userId: user.id,
+        activeRoomCode,
+      });
+      if (activeRoomCode) {
+        rooms.sendReconnectSync(user.id);
+      }
+      return;
+    }
     if (entry.userId && entry.conn) {
       rooms.unregisterConnection(entry.userId, entry.conn);
     }
@@ -63,6 +85,23 @@ export function attachWebSocketServer(params: {
       lastPongAt: Date.now(),
     };
     tracked.add(entry);
+
+    const cleanupSocket = () => {
+      tracked.delete(entry);
+      if (entry.userId && entry.conn) {
+        const uid = entry.userId;
+        const conn = entry.conn;
+        entry.userId = null;
+        entry.conn = null;
+        rooms.unregisterConnection(uid, conn);
+      }
+    };
+
+    // Attach immediately so oversized frames (>maxPayload) or malformed WS frames never crash Node.js
+    ws.on('error', (err) => {
+      console.warn('[ws] client socket error:', err.message);
+      cleanupSocket();
+    });
 
     // Optional query token auth: /ws?token=...
     try {
@@ -115,11 +154,20 @@ export function attachWebSocketServer(params: {
 
       try {
         if (msg.type === 'PING') {
-          safeSend(ws, { type: 'PONG', ts: msg.ts, serverTime: Date.now() });
+          const ts = typeof msg.ts === 'number' && Number.isFinite(msg.ts) ? msg.ts : Date.now();
+          safeSend(ws, { type: 'PONG', ts, serverTime: Date.now() });
           return;
         }
 
         if (msg.type === 'AUTH') {
+          if (typeof msg.token !== 'string' || !msg.token.trim()) {
+            safeSend(ws, {
+              type: 'AUTH_ERROR',
+              code: 'UNAUTHORIZED',
+              message: 'Missing or invalid token',
+            });
+            return;
+          }
           try {
             authenticateSocket(entry, msg.token);
           } catch (err) {
@@ -143,9 +191,21 @@ export function attachWebSocketServer(params: {
 
         switch (msg.type) {
           case 'CREATE_ROOM':
+            if (
+              msg.config !== undefined &&
+              (!msg.config || typeof msg.config !== 'object' || Array.isArray(msg.config))
+            ) {
+              throw new HttpError(400, 'INVALID_CONFIG', 'Room config must be a JSON object');
+            }
+            if (msg.clubId !== undefined && typeof msg.clubId !== 'string') {
+              throw new HttpError(400, 'INVALID_CLUB_ID', 'clubId must be a string');
+            }
             rooms.createFriendRoom(user, { config: msg.config, clubId: msg.clubId });
             break;
           case 'JOIN_ROOM':
+            if (typeof msg.roomCode !== 'string') {
+              throw new HttpError(400, 'INVALID_ROOM_CODE', 'roomCode must be a string');
+            }
             rooms.joinRoom(user, msg.roomCode);
             break;
           case 'LEAVE_ROOM':
@@ -158,16 +218,36 @@ export function attachWebSocketServer(params: {
             rooms.startGame(user.id, Boolean(msg.fillAi));
             break;
           case 'ADD_AI':
+            if (
+              msg.seat !== undefined &&
+              (typeof msg.seat !== 'number' || !Number.isInteger(msg.seat))
+            ) {
+              throw new HttpError(400, 'INVALID_SEAT', 'seat must be an integer');
+            }
             rooms.addAiToRoom(user.id, msg.seat);
             break;
           case 'REMOVE_AI':
+            if (
+              msg.seat !== undefined &&
+              (typeof msg.seat !== 'number' || !Number.isInteger(msg.seat))
+            ) {
+              throw new HttpError(400, 'INVALID_SEAT', 'seat must be an integer');
+            }
             rooms.removeAiFromRoom(user.id, msg.seat);
             break;
           case 'SET_AI_SPEED':
+            if (typeof msg.aiActionDelayMs !== 'number' || !Number.isFinite(msg.aiActionDelayMs)) {
+              throw new HttpError(400, 'INVALID_AI_SPEED', 'aiActionDelayMs must be a finite number');
+            }
             rooms.setRoomAiSpeed(user.id, msg.aiActionDelayMs);
             break;
           case 'GAME_ACTION':
-            if (!msg.action || typeof msg.action !== 'object' || Array.isArray(msg.action)) {
+            if (
+              !msg.action ||
+              typeof msg.action !== 'object' ||
+              Array.isArray(msg.action) ||
+              typeof msg.action.type !== 'string'
+            ) {
               throw new HttpError(400, 'ILLEGAL_ACTION', 'Invalid action payload');
             }
             rooms.handleGameAction(user.id, msg.action);
@@ -185,21 +265,47 @@ export function attachWebSocketServer(params: {
             rooms.toggleAutoPlay(user.id, Boolean(msg.enabled));
             break;
           case 'CHAT_QUICK':
+            if (typeof msg.quickId !== 'string') {
+              throw new HttpError(400, 'INVALID_QUICK_CHAT', 'quickId must be a string');
+            }
             rooms.sendChatQuick(user.id, msg.quickId);
             break;
           case 'CHAT_EMOJI':
+            if (typeof msg.emojiId !== 'string') {
+              throw new HttpError(400, 'INVALID_EMOJI', 'emojiId must be a string');
+            }
             rooms.sendChatEmoji(user.id, msg.emojiId);
             break;
           case 'CHAT_TEXT':
+            if (typeof msg.text !== 'string') {
+              throw new HttpError(400, 'INVALID_CHAT_TEXT', 'text must be a string');
+            }
             rooms.sendChatText(user.id, msg.text);
             break;
           case 'CHAT_VOICE':
+            if (
+              typeof msg.audioBase64 !== 'string' ||
+              typeof msg.mimeType !== 'string' ||
+              typeof msg.durationMs !== 'number'
+            ) {
+              throw new HttpError(400, 'INVALID_VOICE_DATA', 'Invalid voice message payload');
+            }
             rooms.sendChatVoice(user.id, msg.audioBase64, msg.mimeType, msg.durationMs);
             break;
           case 'CHAT_PROP':
+            if (
+              typeof msg.propId !== 'string' ||
+              typeof msg.targetSeat !== 'number' ||
+              !Number.isInteger(msg.targetSeat)
+            ) {
+              throw new HttpError(400, 'INVALID_PROP', 'Invalid interactive prop payload');
+            }
             rooms.sendChatProp(user.id, msg.propId, msg.targetSeat);
             break;
           case 'QUICK_MATCH':
+            if (typeof msg.tier !== 'string') {
+              throw new HttpError(400, 'INVALID_TIER', 'tier must be a string');
+            }
             rooms.joinQuickMatch(user, msg.tier);
             break;
           case 'QUICK_MATCH_FILL_AI':
@@ -226,10 +332,7 @@ export function attachWebSocketServer(params: {
     });
 
     ws.on('close', () => {
-      tracked.delete(entry);
-      if (entry.userId && entry.conn) {
-        rooms.unregisterConnection(entry.userId, entry.conn);
-      }
+      cleanupSocket();
     });
   });
 
@@ -249,6 +352,7 @@ export function attachWebSocketServer(params: {
       }
     }
     wsLimiter.cleanup(now);
+    rooms.cleanupStaleCooldowns(now);
   }, config.wsHeartbeatIntervalMs);
 
   return {

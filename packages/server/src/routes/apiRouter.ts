@@ -16,6 +16,7 @@ import {
   getClientIp,
   HttpError,
   matchRoute,
+  parsePositiveIntLimit,
   readJsonBody,
   sendJson,
 } from '../utils/http.js';
@@ -399,7 +400,7 @@ export function createApiHandler(ctx: ApiContext) {
       if (method === 'GET' && pathname === '/api/leaderboard') {
         const typeParam = urlObj.searchParams.get('type');
         const type = typeParam === 'wins' || typeParam === 'score' ? typeParam : 'gold';
-        const limit = Number(urlObj.searchParams.get('limit') ?? 50);
+        const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 50, 100);
         sendJson(
           res,
           200,
@@ -507,7 +508,7 @@ export function createApiHandler(ctx: ApiContext) {
       // ---- Economy, Shop & Rewards ----
       if (method === 'GET' && pathname === '/api/ledger') {
         const user = requireAuth(req);
-        const limit = Number(urlObj.searchParams.get('limit') ?? 50);
+        const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 50, 100);
         sendJson(
           res,
           200,
@@ -722,12 +723,15 @@ export function createApiHandler(ctx: ApiContext) {
       const clubReviewMatch = matchRoute('/api/clubs/:clubId/members/:userId/review', pathname);
       if (method === 'POST' && clubReviewMatch) {
         const user = requireAuth(req);
-        const body = await readJsonBody<{ approve?: boolean }>(req);
+        const body = await readJsonBody<{ approve?: unknown }>(req);
+        if (typeof body.approve !== 'boolean') {
+          throw new HttpError(400, 'INVALID_APPROVE', 'approve must be a boolean');
+        }
         const result = ctx.clubs.reviewMember(
           clubReviewMatch.params.clubId,
           user.id,
           clubReviewMatch.params.userId,
-          Boolean(body.approve)
+          body.approve
         );
         sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
         return;
@@ -813,7 +817,7 @@ export function createApiHandler(ctx: ApiContext) {
       // ---- Match Records & Replays ----
       if (method === 'GET' && pathname === '/api/records') {
         const user = requireAuth(req);
-        const limit = Number(urlObj.searchParams.get('limit') ?? 30);
+        const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 30, 100);
         sendJson(
           res,
           200,
@@ -825,11 +829,17 @@ export function createApiHandler(ctx: ApiContext) {
 
       const recordDetailMatch = matchRoute('/api/records/:matchId', pathname);
       if (method === 'GET' && recordDetailMatch) {
-        requireAuth(req);
+        const user = requireAuth(req);
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.ops.getMatchDetail(recordDetailMatch.params.matchId) },
+          {
+            ok: true,
+            data: ctx.ops.getMatchDetail(recordDetailMatch.params.matchId, {
+              id: user.id,
+              role: user.role,
+            }),
+          },
           ctx.config.corsOrigin
         );
         return;
@@ -837,7 +847,7 @@ export function createApiHandler(ctx: ApiContext) {
 
       const replayByIndexMatch = matchRoute('/api/records/:matchId/replays/:roundIndex', pathname);
       if (method === 'GET' && replayByIndexMatch) {
-        requireAuth(req);
+        const user = requireAuth(req);
         const roundIndex = Number.parseInt(replayByIndexMatch.params.roundIndex, 10);
         if (!Number.isFinite(roundIndex) || roundIndex < 0) {
           throw new HttpError(400, 'INVALID_ROUND_INDEX', 'roundIndex must be a non-negative integer');
@@ -845,7 +855,13 @@ export function createApiHandler(ctx: ApiContext) {
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.ops.getRoundReplay(replayByIndexMatch.params.matchId, roundIndex) },
+          {
+            ok: true,
+            data: ctx.ops.getRoundReplay(replayByIndexMatch.params.matchId, roundIndex, {
+              id: user.id,
+              role: user.role,
+            }),
+          },
           ctx.config.corsOrigin
         );
         return;
@@ -853,11 +869,17 @@ export function createApiHandler(ctx: ApiContext) {
 
       const replayByIdMatch = matchRoute('/api/replays/:replayId', pathname);
       if (method === 'GET' && replayByIdMatch) {
-        requireAuth(req);
+        const user = requireAuth(req);
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.ops.getReplayById(replayByIdMatch.params.replayId) },
+          {
+            ok: true,
+            data: ctx.ops.getReplayById(replayByIdMatch.params.replayId, {
+              id: user.id,
+              role: user.role,
+            }),
+          },
           ctx.config.corsOrigin
         );
         return;
@@ -938,8 +960,8 @@ export function createApiHandler(ctx: ApiContext) {
         requireAdmin(req);
         const result = ctx.ops.listAdminUsers({
           q: urlObj.searchParams.get('q') ?? undefined,
-          page: Number(urlObj.searchParams.get('page') ?? 1),
-          pageSize: Number(urlObj.searchParams.get('pageSize') ?? 20),
+          page: parsePositiveIntLimit(urlObj.searchParams.get('page'), 1, 100_000),
+          pageSize: parsePositiveIntLimit(urlObj.searchParams.get('pageSize'), 20, 100),
           role: urlObj.searchParams.get('role') ?? undefined,
           status: urlObj.searchParams.get('status') ?? 'all',
         });
@@ -954,7 +976,7 @@ export function createApiHandler(ctx: ApiContext) {
         if (!target) {
           throw new HttpError(404, 'USER_NOT_FOUND', 'User not found');
         }
-        const limit = Number(urlObj.searchParams.get('limit') ?? 30);
+        const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 30, 100);
         sendJson(
           res,
           200,
@@ -1018,15 +1040,15 @@ export function createApiHandler(ctx: ApiContext) {
       if (method === 'POST' && pathname === '/api/admin/announcements') {
         const actor = requireAdmin(req);
         const body = await readJsonBody<{
-          title?: string;
-          content?: string;
-          level?: string;
-          priority?: number;
-          durationHours?: number;
+          title?: unknown;
+          content?: unknown;
+          level?: unknown;
+          priority?: unknown;
+          durationHours?: unknown;
         }>(req);
         const ann = ctx.ops.createAnnouncement(actor, {
-          title: String(body.title ?? ''),
-          content: String(body.content ?? ''),
+          title: body.title,
+          content: body.content,
           level: body.level,
           priority: body.priority,
           durationHours: body.durationHours,
@@ -1047,12 +1069,12 @@ export function createApiHandler(ctx: ApiContext) {
       const banUserMatch = matchRoute('/api/admin/users/:userId/ban', pathname);
       if (method === 'POST' && banUserMatch) {
         const actor = requireAdmin(req);
-        const body = await readJsonBody<{ durationMinutes?: number; reason?: string }>(req);
+        const body = await readJsonBody<{ durationMinutes?: unknown; reason?: unknown }>(req);
         const result = ctx.ops.banUser(
           actor,
           banUserMatch.params.userId,
-          Number(body.durationMinutes ?? 60),
-          String(body.reason ?? '违反平台公平竞技规则')
+          body.durationMinutes,
+          body.reason
         );
         ctx.rooms.kickUserIfConnected(banUserMatch.params.userId, 'Account suspended by admin');
         sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
@@ -1069,7 +1091,7 @@ export function createApiHandler(ctx: ApiContext) {
 
       if (method === 'GET' && pathname === '/api/admin/audit-logs') {
         requireAdmin(req);
-        const limit = Number(urlObj.searchParams.get('limit') ?? 50);
+        const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 50, 200);
         sendJson(
           res,
           200,

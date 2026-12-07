@@ -421,6 +421,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           >
             <button
               type="button"
+              className="tactile-pill"
               onClick={() => {
                 soundEngine.playClick();
                 setEntryMode('online');
@@ -463,6 +464,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <button
               type="button"
+              className="tactile-pill"
               onClick={() => {
                 soundEngine.playClick();
                 setEntryMode('offline');
@@ -551,7 +553,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setLocalError(null);
                     setAuthDialog('login');
                   }}
-                  className="game-hud-plaque"
+                  className="game-hud-plaque tactile-pill"
                   style={{
                     padding: '6px 13px',
                     fontSize: 11.5,
@@ -569,7 +571,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setLocalError(null);
                     setAuthDialog('register');
                   }}
-                  className="game-hud-plaque"
+                  className="game-hud-plaque tactile-pill"
                   style={{
                     padding: '6px 13px',
                     fontSize: 11.5,
@@ -586,7 +588,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     soundEngine.playClick();
                     setAuthDialog('server');
                   }}
-                  className="game-hud-plaque"
+                  className="game-hud-plaque tactile-pill"
                   style={{
                     padding: '6px 11px',
                     fontSize: 11.5,

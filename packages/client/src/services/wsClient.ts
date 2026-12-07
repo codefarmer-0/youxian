@@ -77,6 +77,10 @@ export class GameWsClient {
       ws.onclose = () => {
         this.ws = null;
         this.stopHeartbeat();
+        // Never carry stale in-match actions across a disconnect/reconnect boundary
+        this.pendingQueue = this.pendingQueue.filter(
+          (m) => m.type !== 'GAME_ACTION' && m.type !== 'NEXT_ROUND',
+        );
         if (!this.intentionalClose && this.token) {
           this.setStatus('reconnecting');
           this.scheduleReconnect();
@@ -112,7 +116,11 @@ export class GameWsClient {
   send(msg: ClientMessage) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentStatus === 'connected') {
       this.rawSend(msg);
-    } else if (msg.type !== 'PING') {
+    } else if (
+      msg.type !== 'PING' &&
+      msg.type !== 'GAME_ACTION' &&
+      msg.type !== 'NEXT_ROUND'
+    ) {
       this.pendingQueue.push(msg);
     }
   }

@@ -666,6 +666,7 @@ const SeatPlate: React.FC<{
   onAddAi?: (seatIndex: SeatIndex) => void;
   onRemoveAi?: (seatIndex: SeatIndex) => void;
   kanCount?: number;
+  inlineHosted?: boolean;
   bubbleOffsetY?: number;
   bubbleAlignLeft?: boolean;
 }> = React.memo(({
@@ -686,6 +687,7 @@ const SeatPlate: React.FC<{
   onAddAi,
   onRemoveAi,
   kanCount = 0,
+  inlineHosted = false,
   bubbleOffsetY = 0,
   bubbleAlignLeft = false,
 }) => {
@@ -1085,8 +1087,8 @@ const SeatPlate: React.FC<{
           {seat.wind}
         </span>
 
-        {/* Live Score / ActionScore Delta Float */}
-        {scoreDeltaFx && (
+        {/* Live Score / ActionScore Delta Float (suppress duplicate positive pill when active actionFx stamp already shows +scoreDelta!) */}
+        {scoreDeltaFx && !(scoreDeltaFx.delta > 0 && fx && fx.scoreDelta && fx.scoreDelta > 0) && (
           <span
             key={scoreDeltaFx.seq}
             className="score-delta-float"
@@ -1225,7 +1227,7 @@ const SeatPlate: React.FC<{
             <span
               key={scoreDeltaFx ? `score-${scoreDeltaFx.seq}` : 'score-idle'}
               className={scoreDeltaFx ? 'score-pop-bump' : undefined}
-              style={{ fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}
+              style={{ fontWeight: 800, whiteSpace: 'nowrap', textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}
             >
               {seat.score}
               {!portraitSide && seat.actionScore ? (
@@ -1292,13 +1294,31 @@ const SeatPlate: React.FC<{
                     坎×{kanCount}
                   </span>
                 )}
+                {inlineHosted && seat.hosted && (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      background: 'linear-gradient(180deg, rgba(168, 42, 18, 0.94), rgba(92, 22, 10, 0.96))',
+                      color: '#fef08a',
+                      border: '1px solid #fde047',
+                      borderRadius: 999,
+                      padding: '0 5px',
+                      lineHeight: '14px',
+                      fontWeight: 900,
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.52)',
+                    }}
+                  >
+                    托管中
+                  </span>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {(seat.hosted || seat.wufuAlarm || (isWaiting && seat.ready) || (isWaiting && seat.isAi && canManageAi && onRemoveAi)) && (
+      {((seat.hosted && !inlineHosted) || seat.wufuAlarm || (isWaiting && seat.ready) || (isWaiting && seat.isAi && canManageAi && onRemoveAi)) && (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
           {seat.wufuAlarm && (
             <span
@@ -1374,7 +1394,7 @@ const SeatPlate: React.FC<{
               移除AI
             </button>
           )}
-          {seat.hosted && (
+          {seat.hosted && !inlineHosted && (
             <span
               style={{
                 fontSize: 9,
@@ -2522,14 +2542,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return effectiveH > 0 ? effectiveH + 18 : 0;
   }, [isTrue3D, selfMeldStripHeight, selfMaxMeldTiles, selfSeat.discards.length, vp.isNarrowPortrait]);
 
-  const handleToggleRenderMode = () => {
+  const handleSetRenderMode = (mode: '3d' | '2d') => {
     const now = performance.now();
     if (now - lastRenderToggleAtRef.current < 400) {
       return;
     }
     lastRenderToggleAtRef.current = now;
     soundEngine.playClick();
-    if (themePrefs.renderMode === '3d') {
+    if (mode === '2d') {
       setThemePrefs({ renderMode: '2d' });
       flashArrangeToast('已切换为 2D 经典手绘牌桌');
     } else {
@@ -2542,6 +2562,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       setThemePrefs({ renderMode: '3d' });
       flashArrangeToast('已开启 Three.js 真 3D 牌桌');
     }
+  };
+
+  const handleToggleRenderMode = () => {
+    handleSetRenderMode(isTrue3D ? '2d' : '3d');
   };
 
   const handleToggleCameraPreset = () => {
@@ -2745,7 +2769,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 gap: 3,
               }}
             >
-              <FullscreenIcon size={11} /> 一键全屏横屏
+              <FullscreenIcon size={11} color="#2b1004" /> 一键全屏横屏
             </button>
           )}
           <button
@@ -2771,21 +2795,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         <div
           style={{
             position: 'absolute',
-            top: 36,
+            top: vp.isNarrowPortrait ? (!dismissPortraitTip ? 86 : 46) : 6,
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 70,
+            zIndex: 82,
             background: 'rgba(180, 83, 9, 0.94)',
             border: '1px solid #fde047',
             borderRadius: 999,
-            padding: '4px 16px',
-            fontSize: 12,
+            padding: vp.isNarrowPortrait ? '4px 12px' : '4px 16px',
+            fontSize: vp.isNarrowPortrait ? 11.5 : 12,
             fontWeight: 700,
             color: '#fffbeb',
+            whiteSpace: 'nowrap',
+            maxWidth: 'calc(100vw - 24px)',
             boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 5,
+            pointerEvents: 'none',
           }}
         >
           <SparkBoltIcon size={13} /> 网络波动，正在自动断线重连...
@@ -2795,7 +2822,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* ===== Floating Native Game Table HUD (Left Plaque + Right Orbs, NO full-width web bar!) ===== */}
       <div
         style={{
-          zIndex: 25,
+          zIndex: showMoreMenu ? 79 : 25,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -2816,7 +2843,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             fontSize: 10.5,
             color: '#f5e2ba',
             minWidth: 0,
-            maxWidth: vp.isNarrowPortrait ? '56vw' : vp.width <= 740 ? 235 : undefined,
+            maxWidth: vp.isNarrowPortrait
+              ? '56vw'
+              : vp.width <= 740
+                ? isTrue3D
+                  ? 'min(300px, calc(100vw - 220px))'
+                  : 250
+                : undefined,
             overflow: 'hidden',
             pointerEvents: 'auto',
           }}
@@ -2895,34 +2928,45 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               底{state.config.baseScore}
             </span>
           )}
-          {state.phase === 'playing' && !vp.isNarrowPortrait && vp.width > 740 && (
-            <span
-              className={state.deckRemaining <= 8 ? 'deck-low-pulse' : undefined}
-              style={{
-                whiteSpace: 'nowrap',
-                fontWeight: 900,
-                fontVariantNumeric: 'tabular-nums',
-                color: state.deckRemaining <= 8 ? '#fffbeb' : '#fde047',
-                background:
-                  state.deckRemaining <= 8
-                    ? 'linear-gradient(180deg, rgba(185, 28, 28, 0.88), rgba(127, 29, 29, 0.92))'
-                    : 'rgba(146, 64, 14, 0.45)',
-                border:
-                  state.deckRemaining <= 8
-                    ? '1px solid #fde047'
-                    : '1px solid rgba(253, 224, 71, 0.48)',
-                borderRadius: 999,
-                padding: '0.5px 7px',
-                fontSize: 9.5,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 3,
-              }}
-              title={state.deckRemaining <= 8 ? '余牌不足 8 张，临近终局/黄庄' : `剩余底牌 ${state.deckRemaining} 张`}
-            >
-              <MiniDeckStackIcon />余{state.deckRemaining}张
-            </span>
-          )}
+          {state.phase === 'playing' && (isTrue3D || (!vp.isNarrowPortrait && vp.width > 740)) && (() => {
+            const compactDeckBadge = vp.isNarrowPortrait || vp.width <= 740;
+            return (
+              <span
+                className={state.deckRemaining <= 8 ? 'deck-low-pulse' : undefined}
+                style={{
+                  whiteSpace: 'nowrap',
+                  fontWeight: 900,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: state.deckRemaining <= 8 ? '#fffbeb' : '#fde047',
+                  background:
+                    state.deckRemaining <= 8
+                      ? 'linear-gradient(180deg, rgba(185, 28, 28, 0.88), rgba(127, 29, 29, 0.92))'
+                      : 'rgba(146, 64, 14, 0.45)',
+                  border:
+                    state.deckRemaining <= 8
+                      ? '1px solid #fde047'
+                      : '1px solid rgba(253, 224, 71, 0.48)',
+                  borderRadius: 999,
+                  padding: compactDeckBadge ? '2px 6px' : '0.5px 7px',
+                  fontSize: compactDeckBadge ? 10.5 : 9.5,
+                  lineHeight: compactDeckBadge ? '12px' : undefined,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  flexShrink: 0,
+                }}
+                title={state.deckRemaining <= 8 ? '余牌不足 8 张，临近终局/黄庄' : `剩余底牌 ${state.deckRemaining} 张`}
+              >
+                {compactDeckBadge ? (
+                  <>余{state.deckRemaining}</>
+                ) : (
+                  <>
+                    <MiniDeckStackIcon />余{state.deckRemaining}张
+                  </>
+                )}
+              </span>
+            );
+          })()}
           {!vp.isNarrowPortrait && vp.width > 900 && (
             <span className="compact-hide-sm" style={{ color: '#a7f3d0', whiteSpace: 'nowrap', fontSize: 10 }}>
               {ruleSummary}
@@ -3246,101 +3290,138 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               boxShadow: '0 14px 32px rgba(0,0,0,0.72)',
             }}
           >
-            <div style={{ display: 'grid', gridTemplateColumns: isTrue3D ? '1fr 1fr' : '1fr', gap: 6 }}>
+            {/* Unified Dual-State Render Mode Segmented Pill (真 3D | 2D 手绘) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 3,
+                padding: 2,
+                borderRadius: 9,
+                background: 'rgba(12, 5, 3, 0.68)',
+                border: '1px solid rgba(236, 190, 82, 0.36)',
+              }}
+            >
+              {(
+                [
+                  ['3d', '真 3D'],
+                  ['2d', '2D 手绘'],
+                ] as const
+              ).map(([mode, label]) => {
+                const active = (mode === '3d') === isTrue3D;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="segmented-tab-btn"
+                    data-active={active ? 'true' : undefined}
+                    onClick={() => {
+                      if (!active) handleSetRenderMode(mode);
+                      else soundEngine.playClick();
+                      setShowMoreMenu(false);
+                    }}
+                    style={{ padding: '5px 4px', minHeight: 28, fontSize: 11, whiteSpace: 'nowrap' }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {isTrue3D && (
               <button
                 type="button"
                 onClick={() => {
-                  handleToggleRenderMode();
+                  handleToggleCameraPreset();
                   setShowMoreMenu(false);
                 }}
-                className={isTrue3D ? 'btn-gold' : 'btn-wood-tile'}
-                style={{ padding: '5px 8px', fontSize: 11, fontWeight: 800 }}
+                className="btn-wood-tile tactile-pill"
+                style={{ width: '100%', padding: '5px 8px', fontSize: 11, fontWeight: 800, color: '#a7f3d0' }}
               >
-                {isTrue3D ? '3D牌桌' : '2D牌桌'}
+                视角 · {themePrefs.cameraPreset === 'top3d' ? '高俯视角' : '经典视角'}
               </button>
-              {isTrue3D && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleToggleCameraPreset();
-                    setShowMoreMenu(false);
-                  }}
-                  className="btn-wood-tile"
-                  style={{ padding: '5px 8px', fontSize: 11, fontWeight: 800, color: '#a7f3d0' }}
-                >
-                  {themePrefs.cameraPreset === 'top3d' ? '高俯视角' : '经典视角'}
-                </button>
-              )}
-            </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
-                }}
-                className="btn-wood-tile"
-                style={{
-                  padding: '5px 4px',
-                  fontSize: 10,
-                  opacity: bgmActive ? 1 : 0.55,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 2,
-                }}
-              >
-                <MusicIcon size={13} muted={!bgmActive} />
-                <span>音乐</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
-                  if (!audio.sfxEnabled) soundEngine.playClick();
-                }}
-                className="btn-wood-tile"
-                style={{
-                  padding: '5px 4px',
-                  fontSize: 10,
-                  opacity: sfxActive ? 1 : 0.55,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 2,
-                }}
-              >
-                <SoundIcon size={13} muted={!sfxActive} />
-                <span>音效</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
-                }}
-                className="btn-wood-tile"
-                style={{
-                  padding: '5px 4px',
-                  fontSize: 10,
-                  opacity: voiceActive ? 1 : 0.55,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 2,
-                }}
-              >
-                <VoiceIcon size={13} muted={!voiceActive} />
-                <span>语音</span>
-              </button>
+              {(
+                [
+                  {
+                    key: 'bgm',
+                    label: '音乐',
+                    active: bgmActive,
+                    icon: <MusicIcon size={13} muted={!bgmActive} />,
+                    onClick: () => {
+                      soundEngine.playClick();
+                      onUpdateAudio({ bgmEnabled: !audio.bgmEnabled, muted: false });
+                    },
+                  },
+                  {
+                    key: 'sfx',
+                    label: '音效',
+                    active: sfxActive,
+                    icon: <SoundIcon size={13} muted={!sfxActive} />,
+                    onClick: () => {
+                      onUpdateAudio({ sfxEnabled: !audio.sfxEnabled, muted: false });
+                      if (!audio.sfxEnabled) soundEngine.playClick();
+                    },
+                  },
+                  {
+                    key: 'voice',
+                    label: '语音',
+                    active: voiceActive,
+                    icon: <VoiceIcon size={13} muted={!voiceActive} />,
+                    onClick: () => {
+                      soundEngine.playClick();
+                      onUpdateAudio({ voiceEnabled: !audio.voiceEnabled, muted: false });
+                    },
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onClick}
+                  className="btn-wood-tile tactile-pill"
+                  style={{
+                    padding: '5px 4px',
+                    fontSize: 10,
+                    fontWeight: 800,
+                    border: item.active
+                      ? '1px solid rgba(110, 231, 183, 0.72)'
+                      : '1px solid rgba(230, 182, 71, 0.22)',
+                    background: item.active
+                      ? 'linear-gradient(180deg, rgba(16, 84, 58, 0.62), rgba(8, 44, 30, 0.78))'
+                      : 'rgba(18, 8, 5, 0.68)',
+                    color: item.active ? '#ecfdf5' : '#9c8a6c',
+                    opacity: item.active ? 1 : 0.72,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 2,
+                  }}
+                >
+                  {item.icon}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: '50%',
+                        background: item.active ? '#4ade80' : '#78716c',
+                        boxShadow: item.active ? '0 0 5px #4ade80' : 'none',
+                      }}
+                    />
+                    {item.label}·{item.active ? '开' : '关'}
+                  </span>
+                </button>
+              ))}
             </div>
 
             {/* Quick AI Thinking Speed Cycle Row */}
             <button
               type="button"
               onClick={handleCycleAiSpeed}
-              className="btn-wood-tile"
+              className="btn-wood-tile tactile-pill"
               style={{
                 width: '100%',
                 padding: '5px 8px',
@@ -3373,7 +3454,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     fs.toggleFullscreen();
                     setShowMoreMenu(false);
                   }}
-                  className="btn-wood-tile"
+                  className="btn-wood-tile tactile-pill"
                   style={{
                     flex: 1,
                     padding: '5px 6px',
@@ -3396,7 +3477,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     setShowMoreMenu(false);
                     onRequestDismiss();
                   }}
-                  className="btn-wood-tile"
+                  className="btn-wood-tile tactile-pill"
                   style={{ flex: 1, padding: '5px 6px', fontSize: 10.5, color: '#fca5a5' }}
                 >
                   解散
@@ -3409,7 +3490,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   setShowMoreMenu(false);
                   onOpenSettings();
                 }}
-                className="btn-wood-tile"
+                className="btn-wood-tile tactile-pill"
                 style={{
                   flex: 1,
                   padding: '5px 6px',
@@ -3461,8 +3542,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   ? 10
                   : isTrue3D
                     ? vp.width >= 960
-                      ? -10
-                      : 2
+                      ? 2
+                      : 8
                     : 8,
           }}
         >
@@ -4070,6 +4151,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <button
                   key={opt.id}
                   type="button"
+                  className="tactile-pill"
                   onClick={() => {
                     soundEngine.playAction('chi');
                     setShowChiPicker(false);
@@ -4080,26 +4162,62 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: 4,
-                    padding: '6px 8px',
+                    padding: '6px 9px',
                     borderRadius: 10,
-                    background: 'rgba(15, 76, 51, 0.78)',
+                    background: 'linear-gradient(180deg, rgba(16, 86, 58, 0.86), rgba(8, 46, 32, 0.92))',
                     border: '1.5px solid #6ee7b7',
+                    boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.36), 0 4px 10px rgba(0, 0, 0, 0.44)',
                   }}
                 >
-                  <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-                    {opt.chiTiles.map((t, i) => (
-                      <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={26} />
-                    ))}
-                    {opt.biGroups.length > 0 && (
-                      <>
-                        <span style={{ fontSize: 10, color: '#fde047', fontWeight: 900, padding: '0 2px' }}>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        gap: 2,
+                        alignItems: 'center',
+                        padding: '2px 3px',
+                        borderRadius: 6,
+                        background: 'rgba(4, 24, 16, 0.42)',
+                        border: '1px solid rgba(110, 231, 183, 0.3)',
+                      }}
+                    >
+                      {opt.chiTiles.map((t, i) => (
+                        <TileSVG key={`${t.id}-${i}`} value={t.value} isBig={t.isBig} width={26} />
+                      ))}
+                    </div>
+                    {opt.biGroups.map((group, gIdx) => (
+                      <React.Fragment key={`bi-grp-${gIdx}`}>
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            color: '#2b1004',
+                            background: 'linear-gradient(180deg, #fef08a, #d97706)',
+                            borderRadius: 4,
+                            padding: '1px 4px',
+                            fontWeight: 900,
+                            lineHeight: 1.2,
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.45)',
+                          }}
+                        >
                           比
                         </span>
-                        {opt.biGroups.flat().map((t, i) => (
-                          <TileSVG key={`bi-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={24} />
-                        ))}
-                      </>
-                    )}
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            gap: 2,
+                            alignItems: 'center',
+                            padding: '2px 3px',
+                            borderRadius: 6,
+                            background: 'rgba(38, 18, 6, 0.56)',
+                            border: '1px solid rgba(253, 224, 71, 0.52)',
+                          }}
+                        >
+                          {group.map((t, i) => (
+                            <TileSVG key={`bi-${gIdx}-${t.id}-${i}`} value={t.value} isBig={t.isBig} width={24} />
+                          ))}
+                        </div>
+                      </React.Fragment>
+                    ))}
                   </div>
                   <span style={{ fontSize: 10, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
                 </button>
@@ -4423,6 +4541,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               countdownSec={state.turnCountdownSec}
               turnDeadlineAt={state.turnDeadlineAt}
               fx={fxForSeat(selfSeat.seatIndex)}
+              inlineHosted
               fxDirection="up"
               bubble={bubbleForSeat(selfSeat.seatIndex)}
               bubbleOffsetY={selfBubbleOffsetY}
@@ -4872,6 +4991,61 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           </div>
         );
       })()}
+
+      {/* Floating 1-Tap Cancel-Hosting Gilded Capsule Banner (aligned cleanly above 3-4 tile hand columns, 0px overlap!) */}
+      {selfSeat.hosted && state.phase === 'playing' && !state.roundResult && (
+        <div
+          style={{
+            position: 'fixed',
+            left: '50%',
+            ...(isHand3D
+              ? { bottom: (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost }
+              : { top: Math.max(36, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 38) }),
+            transform: 'translateX(-50%)',
+            zIndex: 35,
+            pointerEvents: 'none',
+          }}
+        >
+          <button
+            type="button"
+            className="tactile-pill"
+            onClick={() => {
+              soundEngine.playClick();
+              onToggleHosting();
+            }}
+            style={{
+              pointerEvents: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '6px 16px',
+              minHeight: 32,
+              borderRadius: 999,
+              background: 'linear-gradient(180deg, rgba(138, 30, 14, 0.94), rgba(62, 14, 7, 0.97))',
+              border: '1.5px solid #fde047',
+              color: '#fff8d6',
+              fontSize: 11.5,
+              fontWeight: 900,
+              letterSpacing: 0.4,
+              whiteSpace: 'nowrap',
+              boxShadow: '0 8px 22px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 248, 205, 0.36)',
+            }}
+          >
+            <span
+              className="pulse-beacon-dot"
+              aria-hidden="true"
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: '#fde047',
+                boxShadow: '0 0 6px #fde047',
+              }}
+            />
+            智能托管出牌中 · 点此恢复手动
+          </button>
+        </div>
+      )}
 
       {/* One-Handed Quick Manual Arrange Micro-Bar + Selected Tile Instant Status Echo */}
       {showManualArrangeBar && (

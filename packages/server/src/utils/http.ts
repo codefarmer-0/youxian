@@ -54,7 +54,12 @@ export async function readJsonBody<T = Record<string, unknown>>(
         return;
       }
       try {
-        resolve(JSON.parse(raw) as T);
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new HttpError(400, 'INVALID_JSON', 'Request body must be a JSON object'));
+          return;
+        }
+        resolve(parsed as T);
       } catch {
         reject(new HttpError(400, 'INVALID_JSON', 'Request body must be valid JSON'));
       }
@@ -76,6 +81,9 @@ export function sendJson(
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Admin-Key,X-Idempotency-Key,X-Signature',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   };
   if (statusCode === 413) {
     headers.Connection = 'close';
@@ -97,6 +105,19 @@ export function getBearerToken(req: http.IncomingMessage): string | null {
   if (!auth) return null;
   const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
   return match ? match[1] : null;
+}
+
+export function parsePositiveIntLimit(
+  raw: unknown,
+  defaultVal: number,
+  maxVal: number
+): number {
+  if (raw === undefined || raw === null || raw === '') return defaultVal;
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return defaultVal;
+  const floored = Math.floor(n);
+  if (floored <= 0) return defaultVal;
+  return Math.min(floored, maxVal);
 }
 
 export interface RouteMatch {

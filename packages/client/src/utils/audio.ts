@@ -67,11 +67,40 @@ const ACTION_FALLBACK_TEXT: Record<string, string> = {
   act_draw: '黄庄',
 };
 
+function clampUnit(raw: unknown, fallback: number): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback;
+}
+
+function setSafeVolume(el: HTMLAudioElement, vol: number): void {
+  try {
+    el.volume = clampUnit(vol, 0);
+  } catch {
+    // ignore restricted WebView / invalid media state errors
+  }
+}
+
+function sanitizeSettings(raw: unknown): AudioSettings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const p = raw as Partial<AudioSettings>;
+  return {
+    muted: typeof p.muted === 'boolean' ? p.muted : DEFAULT_SETTINGS.muted,
+    bgmEnabled: typeof p.bgmEnabled === 'boolean' ? p.bgmEnabled : DEFAULT_SETTINGS.bgmEnabled,
+    bgmVolume: clampUnit(p.bgmVolume, DEFAULT_SETTINGS.bgmVolume),
+    sfxEnabled: typeof p.sfxEnabled === 'boolean' ? p.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
+    sfxVolume: clampUnit(p.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
+    voiceEnabled: typeof p.voiceEnabled === 'boolean' ? p.voiceEnabled : DEFAULT_SETTINGS.voiceEnabled,
+    voicePack: p.voicePack === 'male' ? 'male' : 'female',
+  };
+}
+
 function loadSettings(): AudioSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      return sanitizeSettings(JSON.parse(raw));
     }
   } catch {
     // ignore storage errors
@@ -251,8 +280,8 @@ class SoundEngine {
 
   updateSettings(patch: Partial<AudioSettings>) {
     const prevPack = this.settings.voicePack;
-    this.settings = { ...this.settings, ...patch };
-    if (patch.voicePack && patch.voicePack !== prevPack) {
+    this.settings = sanitizeSettings({ ...this.settings, ...patch });
+    if (this.settings.voicePack !== prevPack) {
       this.clearVoiceAudioCache();
     }
     try {
@@ -314,7 +343,8 @@ class SoundEngine {
   }
 
   private effectiveBgmVolume(): number {
-    return this.bgmDucked ? this.settings.bgmVolume * 0.22 : this.settings.bgmVolume;
+    const base = clampUnit(this.settings.bgmVolume, DEFAULT_SETTINGS.bgmVolume);
+    return clampUnit(this.bgmDucked ? base * 0.22 : base, 0);
   }
 
   /** Duck BGM smoothly while playing incoming player voice chat */
@@ -323,11 +353,7 @@ class SoundEngine {
     if (this.activeScene !== 'none') {
       const el = this.bgmEls[this.activeScene];
       if (el && !el.paused) {
-        try {
-          el.volume = Math.max(0, Math.min(1, this.effectiveBgmVolume()));
-        } catch {
-          // ignore
-        }
+        setSafeVolume(el, this.effectiveBgmVolume());
       }
     }
   }
@@ -340,7 +366,7 @@ class SoundEngine {
     if (this.activeScene === this.desiredScene) {
       const el = this.bgmEls[this.activeScene];
       if (el && !el.paused) {
-        el.volume = this.effectiveBgmVolume();
+        setSafeVolume(el, this.effectiveBgmVolume());
         return;
       }
     }
@@ -351,6 +377,7 @@ class SoundEngine {
 
   private applyBgmScene(scene: 'lobby' | 'table') {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (!this.shouldPlayBgm() || this.desiredScene !== scene) return;
     if (typeof document !== 'undefined' && document.hidden) {
       this.bgmPausedByVisibility = true;
       return;
@@ -358,7 +385,7 @@ class SoundEngine {
     if (this.activeScene === scene) {
       const current = this.bgmEls[scene];
       if (current && !current.paused) {
-        current.volume = this.settings.bgmVolume;
+        setSafeVolume(current, this.effectiveBgmVolume());
         return;
       }
     }
@@ -376,13 +403,21 @@ class SoundEngine {
       this.bgmEls[scene] = nextEl;
     }
 
-    nextEl.volume = 0.01;
+    setSafeVolume(nextEl, 0.01);
     const playPromise = nextEl.play();
     this.activeScene = scene;
 
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
+          if (!this.shouldPlayBgm() || this.activeScene !== scene || this.desiredScene !== scene) {
+            try {
+              nextEl!.pause();
+            } catch {
+              // ignore
+            }
+            return;
+          }
           this.crossfadeAudio(prevEl, nextEl!, this.effectiveBgmVolume());
         })
         .catch(() => {
@@ -394,7 +429,7 @@ class SoundEngine {
               // ignore
             }
           }
-          if (this.unlocked && this.shouldPlayBgm()) {
+          if (this.unlocked && this.shouldPlayBgm() && this.activeScene === scene && this.desiredScene === scene) {
             this.startSynthBgm();
           }
         });
@@ -406,19 +441,28 @@ class SoundEngine {
       window.clearInterval(this.fadeTimer);
       this.fadeTimer = null;
     }
+    const safeTarget = clampUnit(targetVol, 0);
     const steps = 12;
     let step = 0;
-    const startOut = outEl ? outEl.volume : 0;
+    const startOut = outEl ? clampUnit(outEl.volume, 0) : 0;
     this.fadeTimer = window.setInterval(() => {
+      if (!this.shouldPlayBgm() || this.activeScene === 'none') {
+        if (this.fadeTimer !== null) {
+          window.clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+        try {
+          inEl.pause();
+        } catch {
+          // ignore
+        }
+        return;
+      }
       step++;
       const t = Math.min(1, step / steps);
-      try {
-        inEl.volume = Math.max(0, Math.min(1, targetVol * t));
-        if (outEl && outEl !== inEl) {
-          outEl.volume = Math.max(0, startOut * (1 - t));
-        }
-      } catch {
-        // ignore
+      setSafeVolume(inEl, safeTarget * t);
+      if (outEl && outEl !== inEl) {
+        setSafeVolume(outEl, startOut * (1 - t));
       }
       if (step >= steps) {
         if (this.fadeTimer !== null) {
@@ -525,8 +569,12 @@ class SoundEngine {
       this.voiceAudioCache.set(url, audioEl);
     }
 
-    audioEl.currentTime = 0;
-    audioEl.volume = Math.min(1, Math.max(0.15, this.settings.sfxVolume));
+    try {
+      audioEl.currentTime = 0;
+    } catch {
+      // ignore seek errors when media is not yet ready
+    }
+    setSafeVolume(audioEl, Math.max(0.15, clampUnit(this.settings.sfxVolume, DEFAULT_SETTINGS.sfxVolume)));
     this.currentVoiceEl = audioEl;
 
     const p = audioEl.play();
@@ -853,7 +901,7 @@ class SoundEngine {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'zh-CN';
       u.rate = 1.16;
-      u.volume = Math.min(1, this.settings.sfxVolume);
+      u.volume = clampUnit(this.settings.sfxVolume, DEFAULT_SETTINGS.sfxVolume);
       window.speechSynthesis.speak(u);
     } catch {
       // ignore in headless / unsupported WebViews

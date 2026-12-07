@@ -69,12 +69,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 
   const text = await res.text();
-  let json: ApiResponse<T> | Record<string, unknown>;
+  let parsed: unknown;
   try {
-    json = JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     throw new Error(`服务响应异常 (${res.status})`);
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`服务响应格式异常 (${res.status})`);
+  }
+  const json = parsed as ApiResponse<T> | Record<string, unknown>;
 
   if ('ok' in json) {
     if (!json.ok) {

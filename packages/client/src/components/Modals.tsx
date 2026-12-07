@@ -424,8 +424,13 @@ export const JoinRoomModal: React.FC<{
           type="button"
           disabled={joining || digits.length !== 6}
           onClick={() => onJoin(digits)}
-          className="btn-gold"
-          style={{ width: '100%', height: isCompactH ? 32 : 38, fontSize: isCompactH ? 13 : 14 }}
+          className={!joining && digits.length === 6 ? 'btn-gold' : 'btn-wood'}
+          style={{
+            width: '100%',
+            height: isCompactH ? 32 : 38,
+            fontSize: isCompactH ? 13 : 14,
+            color: !joining && digits.length === 6 ? undefined : '#cbb78e',
+          }}
         >
           {joining ? '正在加入...' : '确认加入'}
         </button>
@@ -2014,6 +2019,7 @@ const SCORING_HU_ITEMS = [
 export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const vp = useViewport();
   const isShort = vp.height <= 430;
+  const isSingleCol = vp.width <= 540;
   const renderRow = ([name, val, highlight]: readonly [string, string, boolean]) => (
     <div
       key={name}
@@ -2022,6 +2028,7 @@ export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 6,
+        minWidth: 0,
         padding: isShort ? '3.5px 7px' : '5px 8px',
         borderRadius: 8,
         background: highlight
@@ -2032,7 +2039,19 @@ export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }
           : '1px solid rgba(230,182,71,0.28)',
       }}
     >
-      <span style={{ fontWeight: 700, color: '#fff6df', whiteSpace: 'nowrap', fontSize: isShort ? 10.5 : 11 }}>{name}</span>
+      <span
+        style={{
+          fontWeight: 700,
+          color: '#fff6df',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+          fontSize: isShort ? 10.5 : 11,
+        }}
+      >
+        {name}
+      </span>
       <span
         style={{
           background: highlight ? 'rgba(185, 28, 28, 0.65)' : 'rgba(180, 115, 22, 0.28)',
@@ -2040,6 +2059,7 @@ export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }
           color: highlight ? '#fffbeb' : '#fde047',
           fontWeight: 800,
           fontSize: isShort ? 9.5 : 10,
+          fontVariantNumeric: 'tabular-nums',
           padding: '1px 6px',
           borderRadius: 999,
           whiteSpace: 'nowrap',
@@ -2074,7 +2094,7 @@ export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }
             <span>局中即时动作分</span>
             <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(245,203,92,0.5), transparent)' }} />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isSingleCol ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
             {SCORING_ACTION_ITEMS.map(renderRow)}
           </div>
         </div>
@@ -2086,7 +2106,7 @@ export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }
             <span>成胡大番倍率</span>
             <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(253,224,71,0.55), transparent)' }} />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isSingleCol ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
             {SCORING_HU_ITEMS.map(renderRow)}
           </div>
         </div>

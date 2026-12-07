@@ -1386,6 +1386,19 @@ export class Table3DEngine {
     this.renderer.setSize(w, h, false);
   }
 
+  private releaseDirLightShadowMap(): void {
+    const shadow = this.dirLight?.shadow;
+    if (!shadow) return;
+    if (shadow.map) {
+      shadow.map.dispose();
+      shadow.map = null;
+    }
+    if (shadow.mapPass) {
+      shadow.mapPass.dispose();
+      shadow.mapPass = null;
+    }
+  }
+
   private applyEffectiveQuality(next: EffectiveQualityTier): void {
     if (!this.renderer || this.disposed || this.effectiveQuality === next) return;
     this.effectiveQuality = next;
@@ -1409,17 +1422,17 @@ export class Table3DEngine {
     this.deckBodyInstanced.material = backMats;
     this.flatFaceInstanced.material = this.textures.getInstancedFlatFaceMaterials(this.tileBack);
 
-    // Update shadow map quality / toggle for Low tier
+    // Update shadow map quality / toggle for Low tier (immediately release ShadowMap RenderTarget VRAM on low!)
     if (next === 'low') {
       this.renderer.shadowMap.enabled = false;
       this.dirLight.castShadow = false;
+      this.releaseDirLightShadowMap();
     } else {
       this.renderer.shadowMap.enabled = true;
       this.dirLight.castShadow = true;
       const desiredSize = next === 'high' ? 1024 : 512;
       if (this.dirLight.shadow.mapSize.x !== desiredSize) {
-        this.dirLight.shadow.map?.dispose();
-        this.dirLight.shadow.map = null;
+        this.releaseDirLightShadowMap();
         this.dirLight.shadow.mapSize.set(desiredSize, desiredSize);
       }
       this.renderer.shadowMap.needsUpdate = true;
@@ -3289,9 +3302,7 @@ export class Table3DEngine {
     this.contactShadowInstanced?.dispose();
     this.goldCoinsInstanced?.dispose();
 
-    if (this.dirLight?.shadow?.map) {
-      this.dirLight.shadow.map.dispose();
-    }
+    this.releaseDirLightShadowMap();
 
     if (this.renderer) {
       const dom = this.renderer.domElement;

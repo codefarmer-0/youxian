@@ -93,7 +93,18 @@ const LOCAL_HISTORY_KEY = 'yxph_local_history_v1';
 export function loadLocalHistory(): MatchRecordVM[] {
   try {
     const raw = localStorage.getItem(LOCAL_HISTORY_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const arr: unknown = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        return arr.filter(
+          (item): item is MatchRecordVM =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            !Array.isArray(item) &&
+            typeof (item as MatchRecordVM).id === 'string',
+        );
+      }
+    }
   } catch {
     // ignore
   }

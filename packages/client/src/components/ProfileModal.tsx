@@ -127,6 +127,12 @@ export const ProfileModal: React.FC<{
                   maxLength={14}
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      handleSave();
+                    }
+                  }}
                   style={{
                     flex: 1,
                     minWidth: 90,
@@ -254,6 +260,12 @@ export const ProfileModal: React.FC<{
                     maxLength={14}
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleSave();
+                      }
+                    }}
                     style={{
                       flex: 1,
                       minWidth: 120,

@@ -496,7 +496,23 @@ export const App: React.FC = () => {
   onlineRoomRef.current = onlineRoom;
   const onlineUserRef = useRef<UserProfileVM | null>(null);
   onlineUserRef.current = onlineUser;
-  const lastSpokenOnlineSeqRef = useRef<number>(-1);
+  const lastSpokenOnlineSeqRef = useRef<string>('');
+  const inFlightActionRef = useRef<string | null>(null);
+  const lastOnlineGameSigRef = useRef<string>('');
+  const reconnectSyncPendingRef = useRef<boolean>(false);
+
+  const resetTableTransients = useCallback(() => {
+    setActionFx([]);
+    setTurnDeadlineAt(null);
+    setMatchingState(null);
+    setChatHistory([]);
+    setChatBubbles([]);
+    setFlyingProps([]);
+    lastSpokenOnlineSeqRef.current = '';
+    inFlightActionRef.current = null;
+    lastOnlineGameSigRef.current = '';
+    reconnectSyncPendingRef.current = false;
+  }, []);
   const [matchingState, setMatchingState] = useState<{
     tier: GoldTier;
     queueCount: number;
@@ -528,7 +544,9 @@ export const App: React.FC = () => {
     const offMsg = gameWs.onMessage((msg: ServerMessage) => {
       switch (msg.type) {
         case 'AUTH_OK':
+          inFlightActionRef.current = null;
           if (msg.activeRoomCode) {
+            reconnectSyncPendingRef.current = true;
             gameWs.send({ type: 'RECONNECT_SYNC' });
           }
           break;
@@ -542,15 +560,39 @@ export const App: React.FC = () => {
           setJoinError(null);
           break;
         case 'GAME_STATE': {
+          inFlightActionRef.current = null;
           setMatchingState(null);
-          setOnlineGame(msg.state);
+          const gs = msg.state;
+          const aa = gs.availableActions;
+          const stateSig = [
+            gs.roundIndex,
+            gs.seq,
+            gs.phase,
+            gs.currentTurnSeat,
+            gs.deckCount,
+            gs.lastAction?.seq ?? -1,
+            gs.activeTile?.tileId ?? -1,
+            gs.waitingSeats.join(','),
+            gs.players[gs.viewerSeat]?.hand?.length ?? -1,
+            msg.turnDeadlineAt ?? -1,
+            aa.map((a) => `${a.type}:${a.tileId ?? ''}:${a.chiOptions?.length ?? 0}`).join(';'),
+            gs.players.map((p) => `${p.melds.length}:${p.discards.length}:${p.handCount}:${p.actionScore}:${Number(p.wufuAlarm)}`).join(','),
+          ].join('|');
+          const forceSync = reconnectSyncPendingRef.current;
+          reconnectSyncPendingRef.current = false;
+          if (!forceSync && stateSig === lastOnlineGameSigRef.current) {
+            break;
+          }
+          lastOnlineGameSigRef.current = stateSig;
+          setOnlineGame(gs);
           setTurnDeadlineAt(msg.turnDeadlineAt);
-          if (msg.state.phase !== 'ROUND_END') {
+          if (gs.phase !== 'ROUND_END') {
             setOnlineRoundRes(null);
           }
-          const la = msg.state.lastAction;
-          if (la && la.seq !== lastSpokenOnlineSeqRef.current) {
-            lastSpokenOnlineSeqRef.current = la.seq;
+          const la = gs.lastAction;
+          const spokenKey = la ? `${gs.roundIndex}:${la.seq}` : '';
+          if (la && spokenKey !== lastSpokenOnlineSeqRef.current) {
+            lastSpokenOnlineSeqRef.current = spokenKey;
             if ((la.type === 'DISCARD' || la.type === 'DRAW') && la.tileId !== undefined && la.tileId >= 0) {
               const vm = tileIdToVM(la.tileId);
               if (la.type === 'DISCARD') soundEngine.playTileClack();
@@ -601,6 +643,7 @@ export const App: React.FC = () => {
           break;
         }
         case 'ROUND_SETTLEMENT': {
+          inFlightActionRef.current = null;
           const r: RoundResult = msg.result;
           const totalR = onlineRoomRef.current?.config.totalRounds ?? 8;
           setOnlineRoundRes(roundResultToVM(r, onlineRoomRef.current, totalR));
@@ -608,6 +651,7 @@ export const App: React.FC = () => {
           break;
         }
         case 'MATCH_SETTLEMENT': {
+          inFlightActionRef.current = null;
           const s: MatchSummary = msg.summary;
           setOnlineFinalRes(matchSummaryToVM(s, onlineRoomRef.current));
           setOnlineRoundRes(null);
@@ -615,9 +659,11 @@ export const App: React.FC = () => {
           break;
         }
         case 'DISSOLVE_UPDATE':
+          inFlightActionRef.current = null;
           setOnlineRoom((prev) => (prev ? { ...prev, dissolveVote: msg.vote } : prev));
           if (msg.dissolved) {
             showToast('房间已解散，返回大厅');
+            resetTableTransients();
             setOnlineRoom(null);
             setOnlineGame(null);
             setOnlineRoundRes(null);
@@ -750,6 +796,7 @@ export const App: React.FC = () => {
           }
           break;
         case 'ERROR':
+          inFlightActionRef.current = null;
           setJoinError(msg.message);
           showToast(msg.message);
           break;
@@ -759,7 +806,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, showToast]);
+  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -919,6 +966,7 @@ export const App: React.FC = () => {
     setModal(null);
     if (target === 'offline') {
       // Preserve online credentials so user can switch back instantly anytime!
+      resetTableTransients();
       setOnlineRoom(null);
       setOnlineGame(null);
       setOnlineRoundRes(null);
@@ -930,6 +978,7 @@ export const App: React.FC = () => {
     }
 
     // Switching Offline -> Online
+    resetTableTransients();
     const savedToken = getSavedToken();
     if (savedToken) {
       try {
@@ -953,6 +1002,7 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = () => {
+    resetTableTransients();
     if (appMode === 'online') {
       api.logout();
       clearTokens();
@@ -1221,11 +1271,23 @@ export const App: React.FC = () => {
     }
   };
 
-  // ---- Table action dispatchers ----
+  // ---- Table action dispatchers (with online in-flight double-click dedup guard!) ----
+  const tryAcquireOnlineActionLock = (actionType: string, extra?: string | number): boolean => {
+    if (wsStatus !== 'connected') {
+      showToast('网络重连中，请稍候再操作');
+      return false;
+    }
+    const key = `${onlineGame?.roundIndex ?? -1}:${onlineGame?.seq ?? -1}:${actionType}:${extra ?? ''}`;
+    if (inFlightActionRef.current === key) return false;
+    inFlightActionRef.current = key;
+    return true;
+  };
+
   const handleDiscard = (tileId: number) => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.discard(tileId);
     } else {
+      if (!tryAcquireOnlineActionLock('DISCARD', tileId)) return;
       gameWs.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId } });
     }
   };
@@ -1234,6 +1296,7 @@ export const App: React.FC = () => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.actionHu();
     } else {
+      if (!tryAcquireOnlineActionLock('HU', onlineGame?.activeTile?.tileId)) return;
       gameWs.send({
         type: 'GAME_ACTION',
         action: { type: 'HU', tileId: onlineGame?.activeTile?.tileId },
@@ -1245,6 +1308,7 @@ export const App: React.FC = () => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.actionPeng();
     } else {
+      if (!tryAcquireOnlineActionLock('PENG', onlineGame?.activeTile?.tileId)) return;
       gameWs.send({
         type: 'GAME_ACTION',
         action: { type: 'PENG', tileId: onlineGame?.activeTile?.tileId },
@@ -1261,6 +1325,9 @@ export const App: React.FC = () => {
           tiles: [opt.chiTiles[0]?.id ?? 0, opt.chiTiles[1]?.id ?? 0],
           biGroups: opt.biGroups.map((g) => g.map((t) => t.id)),
         };
+      if (!tryAcquireOnlineActionLock('CHI', `${onlineGame?.activeTile?.tileId ?? ''}:${chiOption.tiles.join('-')}`)) {
+        return;
+      }
       gameWs.send({
         type: 'GAME_ACTION',
         action: {
@@ -1276,30 +1343,47 @@ export const App: React.FC = () => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.actionPass();
     } else {
+      if (!tryAcquireOnlineActionLock('PASS')) return;
       gameWs.send({ type: 'GAME_ACTION', action: { type: 'PASS' } });
     }
   };
 
   const handleLeaveTable = () => {
-    setChatHistory([]);
-    setChatBubbles([]);
-    setFlyingProps([]);
     if (appMode === 'offline' && offlineRef.current) {
       const finished = offlineTable?.phase === 'match_end';
       offlineRef.current.dispose(!finished);
       offlineRef.current = null;
       setOfflineTable(null);
+      resetTableTransients();
       refreshSavedSummary();
       if (!finished) {
         showToast('单机进度已自动保存，可随时在大厅继续对局');
       }
-    } else {
-      gameWs.send({ type: 'LEAVE_ROOM' });
-      setOnlineRoom(null);
-      setOnlineGame(null);
-      setOnlineRoundRes(null);
-      setOnlineFinalRes(null);
+      return;
     }
+
+    // Online active multi-human match: NEVER prematurely clear onlineRoom/onlineGame (prevents 409 CANNOT_LEAVE_PLAYING -> ALREADY_IN_ROOM soft-lock!)
+    const room = onlineRoomRef.current;
+    const myUserId = onlineUserRef.current?.id;
+    const hasOtherHumans = Boolean(
+      room?.players.some((p) => p !== null && !p.isAi && p.userId !== myUserId),
+    );
+    if (room && room.status === 'PLAYING' && !onlineFinalRes && hasOtherHumans) {
+      if (room.dissolveVote) {
+        showToast('多人对局中，请完成当前解散房间表决');
+      } else {
+        gameWs.send({ type: 'REQUEST_DISSOLVE' });
+        showToast('多人对局中不可强退，已为您发起解散房间表决');
+      }
+      return;
+    }
+
+    gameWs.send({ type: 'LEAVE_ROOM' });
+    resetTableTransients();
+    setOnlineRoom(null);
+    setOnlineGame(null);
+    setOnlineRoundRes(null);
+    setOnlineFinalRes(null);
   };
 
   const nowTimeStr = () =>

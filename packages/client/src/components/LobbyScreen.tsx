@@ -298,6 +298,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
   const voiceActive = audio.voiceEnabled && !audio.muted;
   const compact = vp.isUltraShort || vp.isShortLandscape;
   const narrowLandscape = !vp.isNarrowPortrait && vp.width <= 720;
+  const isCompactLandscape = !vp.isNarrowPortrait && vp.width <= 740;
 
   // Enable Phase 3 True 3D Teahouse Lobby when in 3D mode, lobby3DEnabled, non-reducedMotion, and WebGL supported
   const isLobby3D =
@@ -377,7 +378,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           display: 'flex',
           alignItems: 'flex-start',
           justifyContent: 'space-between',
-          gap: 8,
+          gap: isCompactLandscape ? 5 : 8,
           flexShrink: 0,
           flexWrap: vp.isNarrowPortrait ? 'wrap' : 'nowrap',
         }}
@@ -388,10 +389,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
-            padding: compact ? '3px 10px 3px 4px' : '4px 12px 4px 5px',
+            gap: isCompactLandscape ? 4 : 6,
+            padding: isCompactLandscape ? '3px 8px 3px 4px' : compact ? '3px 10px 3px 4px' : '4px 12px 4px 5px',
             borderRadius: 999,
             minWidth: 0,
+            overflow: 'hidden',
           }}
         >
           <button
@@ -405,13 +407,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 8,
+              gap: isCompactLandscape ? 5 : 8,
               padding: '0 2px 0 0',
               borderRadius: 999,
               background: 'transparent',
               border: 'none',
               textAlign: 'left',
+              flex: '0 1 auto',
               minWidth: 0,
+              overflow: 'hidden',
               cursor: 'pointer',
             }}
           >
@@ -426,14 +430,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                maxWidth: vp.isNarrowPortrait ? 90 : 122,
+                minWidth: 0,
+                maxWidth: vp.isNarrowPortrait ? 90 : isCompactLandscape ? 74 : 122,
               }}
             >
               {user.nickname}
             </span>
           </button>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <div style={{ flexShrink: 0, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: isCompactLandscape ? 4 : 5 }}>
               {!isOffline &&
                 (user.realNameVerified ? (
                   <span
@@ -469,7 +474,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                   </button>
                 ))}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, marginTop: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: isCompactLandscape ? 4 : 5, fontSize: 10, marginTop: 1 }}>
               <span
                 style={{
                   color: isOffline ? '#6ee7b7' : onlineConnected ? '#4ade80' : '#fbbf24',
@@ -488,7 +493,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 style={{
                   fontSize: 10,
                   fontWeight: 800,
-                  padding: '2.5px 8px',
+                  padding: isCompactLandscape ? '2px 6px' : '2.5px 8px',
                   minHeight: 22,
                   borderRadius: 999,
                   border: isOffline ? '1px solid #fde047' : '1px solid #6ee7b7',
@@ -508,7 +513,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: vp.isNarrowPortrait ? 4 : 6,
+            gap: vp.isNarrowPortrait || isCompactLandscape ? 4 : 6,
             flexShrink: 0,
             maxWidth: '100%',
             flexWrap: vp.isNarrowPortrait ? 'wrap' : undefined,
@@ -652,29 +657,29 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           position: 'relative',
           zIndex: 5,
           alignSelf: 'center',
-          width: 'min(540px, 88vw)',
+          width: vp.width >= 1024 ? 'min(620px, 84vw)' : 'min(540px, 88vw)',
           marginTop: 2,
-          height: 20,
+          height: vp.width >= 1024 ? 26 : 20,
           background: 'linear-gradient(180deg, rgba(42, 18, 9, 0.88) 0%, rgba(16, 6, 3, 0.92) 100%)',
           border: '1px solid rgba(242, 196, 86, 0.36)',
           boxShadow: 'inset 0 1px 0 rgba(255, 236, 188, 0.2)',
           borderRadius: 999,
           display: 'flex',
           alignItems: 'center',
-          padding: '0 10px',
-          gap: 6,
+          padding: vp.width >= 1024 ? '0 14px' : '0 10px',
+          gap: vp.width >= 1024 ? 8 : 6,
           overflow: 'hidden',
           flexShrink: 0,
         }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
-          <HornIcon size={13} />
+          <HornIcon size={vp.width >= 1024 ? 14 : 13} />
         </span>
         <div
           style={{
             flex: 1,
             overflow: 'hidden',
-            fontSize: 10.5,
+            fontSize: vp.width >= 1024 ? 12 : 10.5,
             color: '#f8e6be',
             maskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
             WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',

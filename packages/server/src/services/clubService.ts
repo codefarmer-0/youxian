@@ -9,7 +9,7 @@ import {
 } from '@youxian/shared';
 import type { AppDatabase } from '../db/database.js';
 import { randomDigits, randomId } from '../utils/crypto.js';
-import { HttpError } from '../utils/http.js';
+import { HttpError, parsePositiveIntLimit } from '../utils/http.js';
 import type { EconomyService } from './economyService.js';
 
 export interface ClubInfoWithMembership extends ClubInfo {
@@ -29,9 +29,30 @@ export class ClubService {
     notice = '',
     defaultConfig?: Partial<RoomConfig>
   ): ClubInfoWithMembership {
-    const cleanName = name.trim();
-    if (cleanName.length < 2 || cleanName.length > 24) {
+    const cleanName = String(name ?? '')
+      .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (/[<>]/.test(cleanName)) {
+      throw new HttpError(400, 'INVALID_CLUB_NAME', 'Club name must not contain < or > characters');
+    }
+    const nameLen = Array.from(cleanName).length;
+    if (nameLen < 2 || nameLen > 24) {
       throw new HttpError(400, 'INVALID_CLUB_NAME', 'Club name must be 2-24 characters');
+    }
+
+    const cleanNotice = String(notice ?? '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+    if (/[<>]/.test(cleanNotice)) {
+      throw new HttpError(
+        400,
+        'INVALID_CLUB_NOTICE',
+        'Club notice must not contain < or > characters'
+      );
+    }
+    if (Array.from(cleanNotice).length > 200) {
+      throw new HttpError(400, 'INVALID_CLUB_NOTICE', 'Club notice must be at most 200 characters');
     }
 
     const id = randomId('clb');
@@ -63,7 +84,7 @@ export class ClubService {
           clubCode,
           cleanName,
           ownerId,
-          notice.trim().slice(0, 200),
+          cleanNotice,
           JSON.stringify(mergedConfig),
           now
         );
@@ -434,9 +455,10 @@ export class ClubService {
   }
 
   public listClubRecords(clubId: string, viewerId: string, limit = 30): MatchHistoryItem[] {
+    const safeLimit = parsePositiveIntLimit(limit, 30, 100);
     const rows = this.db.db
       .prepare('SELECT * FROM match_records WHERE club_id = ? ORDER BY finished_at DESC LIMIT ?')
-      .all(clubId, Math.min(Math.max(1, limit), 100)) as Array<{
+      .all(clubId, safeLimit) as Array<{
       id: string;
       room_code: string;
       mode: string;

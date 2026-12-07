@@ -47,10 +47,19 @@ function yesterdayKey(): string {
   return `${y}-${m}-${day}`;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function finiteNonNegInt(v: unknown, fallback: number): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
 // ---- Offline Player Profile ----
 
 export function loadOfflineProfile(overrideNickname?: string): UserProfileVM {
-  let base: UserProfileVM = {
+  const base: UserProfileVM = {
     id: 'offline-local',
     nickname: '攸县单机客',
     avatar: 'portrait-player',
@@ -65,8 +74,31 @@ export function loadOfflineProfile(overrideNickname?: string): UserProfileVM {
   try {
     const raw = localStorage.getItem(OFFLINE_PROFILE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<UserProfileVM>;
-      base = { ...base, ...parsed, id: 'offline-local' };
+      const parsed: unknown = JSON.parse(raw);
+      if (isPlainObject(parsed)) {
+        if (typeof parsed.nickname === 'string' && parsed.nickname.trim()) {
+          base.nickname = parsed.nickname.trim().slice(0, 14);
+        }
+        if (typeof parsed.avatar === 'string' && parsed.avatar.trim()) {
+          base.avatar = parsed.avatar.trim().slice(0, 64);
+        }
+        if (typeof parsed.username === 'string' && parsed.username.trim()) {
+          base.username = parsed.username.trim().slice(0, 32);
+        }
+        base.coins = finiteNonNegInt(parsed.coins, base.coins);
+        base.roomCards = finiteNonNegInt(
+          parsed.roomCards !== undefined ? parsed.roomCards : parsed.diamonds,
+          base.roomCards,
+        );
+        if (typeof parsed.realNameVerified === 'boolean') {
+          base.realNameVerified = parsed.realNameVerified;
+        }
+        if (typeof parsed.isGuest === 'boolean') {
+          base.isGuest = parsed.isGuest;
+        }
+        base.wins = finiteNonNegInt(parsed.wins, 0);
+        base.gamesPlayed = finiteNonNegInt(parsed.gamesPlayed, 0);
+      }
     }
     // One-time test-edition migration: boost legacy offline test profiles to max gold & yuanbao
     if (!localStorage.getItem(OFFLINE_MAX_MIGRATION_KEY)) {
@@ -125,7 +157,17 @@ interface OfflineCheckInStore {
 function readCheckInStore(): OfflineCheckInStore {
   try {
     const raw = localStorage.getItem(OFFLINE_CHECKIN_KEY);
-    if (raw) return JSON.parse(raw) as OfflineCheckInStore;
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (isPlainObject(parsed)) {
+        const lastDate =
+          typeof parsed.lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastDate)
+            ? parsed.lastDate
+            : null;
+        const streakDays = finiteNonNegInt(parsed.streakDays, 0);
+        return { lastDate, streakDays };
+      }
+    }
   } catch {
     // ignore
   }
@@ -211,8 +253,10 @@ export function getOfflineSubsidyState(): {
   try {
     const raw = localStorage.getItem(OFFLINE_SUBSIDY_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as OfflineSubsidyStore;
-      if (parsed.date === today) claimed = parsed.claimedCount;
+      const parsed: unknown = JSON.parse(raw);
+      if (isPlainObject(parsed) && parsed.date === today) {
+        claimed = finiteNonNegInt(parsed.claimedCount, 0);
+      }
     }
   } catch {
     // ignore
@@ -263,8 +307,13 @@ export function loadOfflineHistory(): MatchRecordVM[] {
   try {
     const raw = localStorage.getItem(OFFLINE_HISTORY_KEY);
     if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return arr as MatchRecordVM[];
+      const arr: unknown = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        return arr.filter(
+          (item): item is MatchRecordVM =>
+            isPlainObject(item) && typeof item.id === 'string' && Array.isArray(item.players),
+        );
+      }
     }
   } catch {
     // ignore
@@ -330,11 +379,34 @@ export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
   try {
     const raw = localStorage.getItem(OFFLINE_SAVED_MATCH_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as PersistedOfflineMatch;
-    if (!parsed || parsed.version !== 1 || typeof parsed.serializedState !== 'string') {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isPlainObject(parsed) ||
+      parsed.version !== 1 ||
+      typeof parsed.serializedState !== 'string' ||
+      typeof parsed.roomCode !== 'string' ||
+      !isPlainObject(parsed.config)
+    ) {
       return null;
     }
-    return parsed;
+    const difficulty: AiDifficultyVM =
+      parsed.difficulty === 'EASY' || parsed.difficulty === 'HARD' ? parsed.difficulty : 'NORMAL';
+    const subMode: 'gold' | 'custom' = parsed.subMode === 'custom' ? 'custom' : 'gold';
+    const roundNumber = finiteNonNegInt(parsed.roundNumber, 1) || 1;
+    const totalRounds = finiteNonNegInt(parsed.totalRounds, 8) || 8;
+    const myScore =
+      typeof parsed.myScore === 'number' && Number.isFinite(parsed.myScore) ? parsed.myScore : 0;
+    return {
+      ...(parsed as unknown as PersistedOfflineMatch),
+      difficulty,
+      subMode,
+      roundNumber,
+      totalRounds,
+      myScore,
+      replayFrames: Array.isArray(parsed.replayFrames)
+        ? (parsed.replayFrames as ReplayFrameVM[])
+        : [],
+    };
   } catch {
     return null;
   }

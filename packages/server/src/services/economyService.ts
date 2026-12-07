@@ -10,7 +10,7 @@ import type {
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, type ServerConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
 import { hmacSha256Hex, randomDigits, randomId, timingSafeEqualStr } from '../utils/crypto.js';
-import { HttpError } from '../utils/http.js';
+import { HttpError, parsePositiveIntLimit } from '../utils/http.js';
 
 export type PaymentProvider = 'wechat' | 'alipay' | 'sandbox';
 type DbCurrency = 'gold' | 'diamonds';
@@ -304,7 +304,7 @@ export class EconomyService {
   }
 
   public getUserLedger(userId: string, limit = 50): LedgerEntry[] {
-    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const safeLimit = parsePositiveIntLimit(limit, 50, 100);
     const rows = this.db.db
       .prepare('SELECT * FROM ledger_entries WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
       .all(userId, safeLimit) as Array<{
@@ -402,6 +402,13 @@ export class EconomyService {
         | undefined;
       if (!existing) return null;
       const existingProvider = this.normalizeProvider(existing.provider);
+      if (existing.product_id !== productId || existingProvider !== provider) {
+        throw new HttpError(
+          409,
+          'IDEMPOTENCY_KEY_CONFLICT',
+          'Idempotency key already used for a different product or payment channel'
+        );
+      }
       const existingItem: ShopItem = {
         id: existing.product_id,
         name: existing.product_name,
@@ -698,6 +705,7 @@ export class EconomyService {
   }
 
   public listUserOrders(userId: string, limit = 30): OrderRecord[] {
+    const safeLimit = parsePositiveIntLimit(limit, 30, 100);
     const rows = this.db.db
       .prepare(
         `SELECT o.*, p.name AS item_name
@@ -706,7 +714,7 @@ export class EconomyService {
          WHERE o.user_id = ?
          ORDER BY o.created_at DESC LIMIT ?`
       )
-      .all(userId, Math.min(Math.max(1, limit), 100)) as Array<{
+      .all(userId, safeLimit) as Array<{
       order_no: string;
       user_id: string;
       product_id: string;

@@ -117,7 +117,10 @@ export const RoundResultModal: React.FC<{
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
-            filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))',
+            filter:
+              !result.isDraw && !isMeWin
+                ? 'drop-shadow(0 4px 12px rgba(0,0,0,0.8)) drop-shadow(0 0 8px rgba(226,232,240,0.34))'
+                : 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))',
           }}
         />
         <div
@@ -545,7 +548,15 @@ export const RoundResultModal: React.FC<{
                 type="button"
                 onClick={handleCopyReport}
                 className="btn-wood"
-                style={{ padding: isCompactH ? '5px 11px' : '7px 14px', fontSize: 12, flexShrink: 0 }}
+                style={{
+                  padding: isCompactH ? '5px 12px' : '7px 14px',
+                  minHeight: 33,
+                  fontSize: 12,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
               >
                 {copiedToast ? '✓ 战报已复制' : '复制战报'}
               </button>
@@ -585,7 +596,14 @@ export const RoundResultModal: React.FC<{
                   onLeave();
                 }}
                 className="btn-wood"
-                style={{ padding: isCompactH ? '6px 14px' : '8px 18px', fontSize: isCompactH ? 12.5 : 13 }}
+                style={{
+                  padding: isCompactH ? '5px 14px' : '7px 18px',
+                  minHeight: 33,
+                  fontSize: isCompactH ? 12.5 : 13,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
                 返回大厅
               </button>
@@ -596,7 +614,14 @@ export const RoundResultModal: React.FC<{
                   onNextRound();
                 }}
                 className="btn-gold"
-                style={{ padding: isCompactH ? '6px 20px' : '8px 28px', fontSize: isCompactH ? 13 : 14 }}
+                style={{
+                  padding: isCompactH ? '5px 20px' : '7px 26px',
+                  minHeight: 33,
+                  fontSize: isCompactH ? 12.5 : 13.5,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
                 {result.roundNumber >= result.totalRounds ? '查看总结算' : '准备下一局'}
               </button>
