@@ -90,6 +90,7 @@ interface GameTableScreenProps {
   onActionChi: (option: ChiOptionVM) => void;
   onActionAlarm?: () => void;
   onActionPass: () => void;
+  waitingAction?: 'READY' | 'START_GAME' | 'ADD_AI' | 'REMOVE_AI' | null;
   onToggleReady: () => void;
   onFillAiAndStart: () => void;
   onAddAiSeat?: (seat?: SeatIndex) => void;
@@ -700,6 +701,8 @@ const SeatPlate: React.FC<{
   portraitSide?: boolean;
   onClickAvatar?: (seatIndex: SeatIndex) => void;
   onCopyRoomCode?: () => void;
+  waitingAction?: GameTableScreenProps['waitingAction'];
+  waitingLocked?: boolean;
   canManageAi?: boolean;
   onAddAi?: (seatIndex: SeatIndex) => void;
   onRemoveAi?: (seatIndex: SeatIndex) => void;
@@ -721,6 +724,8 @@ const SeatPlate: React.FC<{
   portraitSide = false,
   onClickAvatar,
   onCopyRoomCode,
+  waitingAction,
+  waitingLocked,
   canManageAi = false,
   onAddAi,
   onRemoveAi,
@@ -753,6 +758,7 @@ const SeatPlate: React.FC<{
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
         <button
           type="button"
+          disabled={waitingLocked}
           className={canAddHere ? 'shop-card-hover' : undefined}
           onClick={() => {
             soundEngine.playClick();
@@ -778,6 +784,7 @@ const SeatPlate: React.FC<{
               ? '1.5px dashed rgba(253, 224, 71, 0.76)'
               : '1.5px dashed rgba(245, 203, 92, 0.56)',
             boxShadow: '0 4px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,235,175,0.12)',
+            minHeight: 44,
             minWidth: portraitSide ? 0 : compact ? 104 : 118,
             width: portraitSide ? 80 : undefined,
             maxWidth: portraitSide ? 82 : undefined,
@@ -829,13 +836,13 @@ const SeatPlate: React.FC<{
             </div>
             <div
               style={{
-                fontSize: 9.5,
+                fontSize: 12,
                 color: canAddHere ? '#fef08a' : '#a7f3d0',
                 fontWeight: 800,
                 whiteSpace: 'nowrap',
               }}
             >
-              {canAddHere ? '+ AI凑人' : portraitSide ? '点此邀请' : '+ 邀请好友'}
+              {canAddHere ? (waitingAction === 'ADD_AI' ? '处理中…' : '+ 添加AI') : portraitSide ? '点此邀请' : '+ 邀请好友'}
             </div>
           </div>
         </button>
@@ -852,7 +859,7 @@ const SeatPlate: React.FC<{
           ? { right: 'calc(100% + 8px)', top: '50%', transform: 'translateY(-50%)' }
           : { bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)' };
   return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pointerEvents: 'auto' }}>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: isWaiting && !portraitSide ? 'row' : 'column', alignItems: 'center', gap: isWaiting ? 5 : 2, pointerEvents: 'auto' }}>
       {/* Calligraphic Sumi-Ink Splash + 45ms Hitstop Stamp + Dual Expanding Ink-Gold Rings */}
       {fx && fxPalette && (
         <div
@@ -1095,7 +1102,7 @@ const SeatPlate: React.FC<{
             : '0 4px 12px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,235,175,0.12)',
           minWidth: portraitSide ? 0 : compact ? 104 : 118,
           width: portraitSide ? 80 : undefined,
-          maxWidth: portraitSide ? 82 : undefined,
+          maxWidth: portraitSide ? 82 : isWaiting && seat.isAi && canManageAi ? 104 : undefined,
           textAlign: portraitSide ? 'center' : 'left',
         }}
       >
@@ -1270,8 +1277,12 @@ const SeatPlate: React.FC<{
               className={scoreDeltaFx ? 'score-pop-bump' : undefined}
               style={{ fontWeight: 800, whiteSpace: 'nowrap', textShadow: '0 1px 2px rgba(0,0,0,0.65)' }}
             >
-              {seat.score}
-              {!portraitSide && seat.actionScore ? (
+              {isWaiting ? (
+                <span style={{ fontSize: 12, color: seat.isAi || (seat.online && seat.ready) ? '#86efac' : '#fed7aa' }}>
+                  {seat.isAi ? 'AI 已就位' : !seat.online ? '已离线' : seat.ready ? '已准备' : '未准备'}
+                </span>
+              ) : seat.score}
+              {!isWaiting && !portraitSide && seat.actionScore ? (
                 <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3, fontWeight: 800 }}>
                   ({seat.actionScore > 0 ? `+${seat.actionScore}` : seat.actionScore})
                 </span>
@@ -1414,7 +1425,7 @@ const SeatPlate: React.FC<{
         </div>
       </div>
 
-      {((seat.hosted && !inlineHosted) || seat.wufuAlarm || (isWaiting && seat.ready) || (isWaiting && seat.isAi && canManageAi && onRemoveAi)) && (
+      {((seat.hosted && !inlineHosted) || seat.wufuAlarm || (isWaiting && seat.isAi && canManageAi && onRemoveAi)) && (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
           {seat.wufuAlarm && (
             <span
@@ -1445,24 +1456,10 @@ const SeatPlate: React.FC<{
               <FlameIcon size={10} /> 五福报警
             </span>
           )}
-          {isWaiting && seat.ready && (
-            <span
-              style={{
-                fontSize: 9,
-                background: 'rgba(21, 128, 61, 0.85)',
-                color: '#dcfce7',
-                border: '1px solid #4ade80',
-                borderRadius: 4,
-                padding: '0 5px',
-                fontWeight: 700,
-              }}
-            >
-              ✓ 已准备
-            </span>
-          )}
           {isWaiting && seat.isAi && canManageAi && onRemoveAi && (
             <button
               type="button"
+              disabled={waitingLocked}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1471,14 +1468,16 @@ const SeatPlate: React.FC<{
               }}
               title="移除该座位 AI 腾出空位给好友"
               style={{
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: 800,
                 background: 'linear-gradient(180deg, rgba(168, 32, 24, 0.92), rgba(92, 14, 12, 0.96))',
                 color: '#fff6df',
                 border: '1px solid rgba(254, 202, 202, 0.78)',
                 borderRadius: 999,
-                padding: '4px 10px',
-                minHeight: 28,
+                padding: '4px 6px',
+                whiteSpace: 'nowrap',
+                minWidth: 58,
+                minHeight: 44,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1487,7 +1486,7 @@ const SeatPlate: React.FC<{
                 cursor: 'pointer',
               }}
             >
-              移除AI
+              {waitingAction === 'REMOVE_AI' ? '处理中…' : '移除AI'}
             </button>
           )}
           {seat.hosted && !inlineHosted && (
@@ -1603,6 +1602,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onActionChi,
   onActionAlarm,
   onActionPass,
+  waitingAction,
   onToggleReady,
   onFillAiAndStart,
   onAddAiSeat,
@@ -3008,6 +3008,114 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       }}><ChatIcon size={14} /></button>
   );
 
+  const renderWaitingRoom = () => {
+    const narrow = vp.width < 560;
+    const owner = state.isOwner !== false;
+    const locked = connectionLost || !!waitingAction;
+    const seated = state.seats.filter(seat => !seat.vacant);
+    const humans = seated.filter(seat => !seat.isAi);
+    const emptyCount = 4 - seated.length;
+    const offlineCount = humans.filter(seat => !seat.online).length;
+    // Starting readies the owner automatically. Only other humans must be ready first.
+    const unreadyCount = humans.filter(seat => seat.online && !seat.ready && (!owner || seat.seatIndex !== state.mySeat)).length;
+    const startDisabled = locked || offlineCount > 0 || unreadyCount > 0;
+    const canManageAi = state.mode === 'online' && owner;
+    const canAdd = canManageAi && emptyCount > 0 && onAddAiSeat;
+    const aa = state.config.payMode === 'aa';
+    const fee = aa ? perHumanAaCardCost(state.totalRounds, humans.length) : roomCardCostForRounds(state.totalRounds);
+    const feeText = aa ? `AA 每位真人 ${fee} 元宝` : `房主付 ${fee} 元宝`;
+    const buttonStyle: React.CSSProperties = {
+      minHeight: 44, padding: '5px 4px', fontSize: 13, touchAction: 'manipulation',
+    };
+    const blockers = [
+      offlineCount > 0 && `${offlineCount} 人离线，满 2 分钟释放座位`,
+      unreadyCount > 0 && `${unreadyCount} 人未准备`,
+    ].filter(Boolean).join(' · ');
+    return (
+      <div style={{
+        zIndex: 18, flex: 1, minHeight: 0, overflowY: 'auto',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center',
+        gap: vp.height <= 360 ? 8 : 16,
+        paddingTop: vp.isNarrowPortrait && !dismissPortraitTip ? 48 : 10, paddingBottom: 5,
+      }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', width: 'min(100%, 680px)', alignItems: 'start' }}>
+          {[leftSeat, topSeat, rightSeat].map(seat => (
+            <div key={seat.seatIndex} style={{ display: 'flex', justifyContent: 'center' }}>
+              <SeatPlate
+                seat={seat}
+                isActive={false}
+                isWaiting
+                compact
+                portraitSide={narrow}
+                countdownSec={0}
+                bubble={bubbleForSeat(seat.seatIndex)}
+                fx={fxForSeat(seat.seatIndex)}
+                fxDirection="down"
+                onClickAvatar={handleClickOpponentAvatar}
+                onCopyRoomCode={handleCopyRoomCode}
+                canManageAi={canManageAi}
+                waitingLocked={locked}
+                waitingAction={waitingAction}
+                onAddAi={onAddAiSeat}
+                onRemoveAi={onRemoveAiSeat}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="wood-panel animate-pop" style={{
+          position: 'relative', width: 'min(100%, 580px)', flexShrink: 0,
+          padding: narrow ? '14px 10px' : '10px 14px', textAlign: 'center',
+          color: '#fae8be', fontSize: 13, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums',
+        }}>
+          <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12 }}>
+            <strong style={{ color: '#ffe594', fontSize: 18, letterSpacing: 1 }}>房号 {state.roomCode}</strong>
+            <span>{state.totalRounds} 局 · 底分 {state.config.baseScore || 1}</span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 14 }}>
+            <span>真人 {humans.length} · AI {seated.length - humans.length} · 空位 {emptyCount}</span>
+            <strong style={{ color: '#fde68a' }}>{state.mode === 'offline' ? '单机练习' : `开局${feeText}`}</strong>
+          </div>
+          <div role="status" style={{ color: blockers ? '#ffbc99' : '#a7f3d0', fontSize: 12 }}>
+            {waitingAction ? '正在同步房间状态…' : blockers || (owner ? (selfSeat.ready ? '可开局' : '开局时房主自动准备') : '等待房主开局')}
+          </div>
+          <div style={{
+            display: 'grid', gap: 8, marginTop: 8,
+            gridTemplateColumns: `repeat(${narrow || !owner ? 2 : canAdd ? 4 : 3}, minmax(0, 1fr))`,
+          }}>
+            <button type="button" onClick={handleCopyRoomCode} className={copiedCode ? 'btn-jade' : 'btn-wood'} style={buttonStyle}>
+              {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
+            </button>
+            <button
+              type="button" disabled={locked} className={selfSeat.ready ? 'btn-wood' : 'btn-jade'} style={buttonStyle}
+              onClick={() => { soundEngine.playClick(); onToggleReady(); }}
+            >
+              {waitingAction === 'READY' ? '处理中…' : selfSeat.ready ? '取消准备' : aa ? '同意房费并准备' : '点击准备'}
+            </button>
+            {canAdd && (
+              <button
+                type="button" disabled={locked} className="btn-wood" style={buttonStyle}
+                onClick={() => { soundEngine.playClick(); onAddAiSeat(); }}
+              >
+                {waitingAction === 'ADD_AI' ? '处理中…' : '+ 加1个AI'}
+              </button>
+            )}
+            {owner && (
+              <button
+                type="button" disabled={startDisabled} className="btn-gold"
+                style={{ ...buttonStyle, opacity: startDisabled ? 0.6 : 1, gridColumn: narrow && !canAdd ? '1 / -1' : undefined }}
+                onClick={() => { soundEngine.playClick(); onFillAiAndStart(); }}
+              >
+                {waitingAction === 'START_GAME' ? '处理中…' : emptyCount ? `补${emptyCount}个AI并开局` : '立即开局'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+  const waitingRoom = state.phase === 'waiting' ? renderWaitingRoom() : null;
+
   const table = (
     <div
       inert={connectionLost || recordsOpen}
@@ -3995,7 +4103,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </>
       )}
 
-      {/* ===== Main 4-Seat Table Arena ===== */}
+      {waitingRoom ?? (
       <div
         style={{
           zIndex: 18,
@@ -4023,20 +4131,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             marginTop:
               vp.isNarrowPortrait && !dismissPortraitTip
                 ? 44
-                : state.phase === 'waiting'
-                  ? 10
-                  : isTrue3D
-                    ? vp.width >= 960
-                      ? 2
-                      : 8
-                    : 8,
+                : isTrue3D && vp.width >= 960 ? 2 : 8,
           }}
         >
           {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
           <SeatPlate
             seat={topSeat}
             isActive={isSeatActive(topSeat)}
-            isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
             turnMaxSec={state.rawSanitized?.config.turnTimeoutSec}
@@ -4045,10 +4146,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             bubble={bubbleForSeat(topSeat.seatIndex)}
             compact
             onClickAvatar={handleClickOpponentAvatar}
-            onCopyRoomCode={handleCopyRoomCode}
-            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat}
-            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <MeldCluster
@@ -4082,7 +4179,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <SeatPlate
             seat={leftSeat}
             isActive={isSeatActive(leftSeat)}
-            isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
             turnMaxSec={state.rawSanitized?.config.turnTimeoutSec}
@@ -4092,10 +4188,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={handleClickOpponentAvatar}
-            onCopyRoomCode={handleCopyRoomCode}
-            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat}
-            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <div
@@ -4123,7 +4215,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
         </div>
 
-        {/* Center Felt Zone: Waiting Controls, 2D Deck/Spotlight (when 2D) OR Clean Open 3D Stage (when True 3D) */}
+        {/* Center Felt Zone: 2D Deck/Spotlight (when 2D) OR Clean Open 3D Stage (when True 3D) */}
         <div
           style={{
             display: 'flex',
@@ -4140,7 +4232,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             marginTop: isTrue3D ? 0 : vp.height <= 420 ? 2 : -2,
             paddingTop: !isTrue3D && state.phase === 'playing' && vp.height <= 420 ? 6 : 0,
             paddingBottom: isTrue3D && state.phase === 'playing' ? 2 : 0,
-            pointerEvents: state.phase === 'waiting' ? 'auto' : 'none',
+            pointerEvents: 'none',
           }}
         >
           {/* Pure Embossed Gold Calligraphy Watermark (only in 2D mode; 3D table renders watermark directly on felt!) */}
@@ -4171,131 +4263,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           )}
 
-          {state.phase === 'waiting' ? (() => {
-            const seated = state.seats.filter(s => !s.vacant);
-            const humans = seated.filter(s => !s.isAi);
-            const seatedCount = seated.length;
-            const emptyCount = 4 - seatedCount;
-            const offline = humans.some(s => !s.online);
-            const unready = humans.some(s => s.userId !== selfSeat.userId && !s.ready);
-            const aa = state.config.payMode === 'aa';
-            const fee = aa ? perHumanAaCardCost(state.totalRounds, humans.length) : roomCardCostForRounds(state.totalRounds);
-            const feeText = aa ? `AA 每人 ${fee} 元宝` : `房主付 ${fee} 元宝`;
-            const canManageOnlineAi = state.mode === 'online' && state.isOwner !== false;
-            return (
-            <div
-              className="wood-panel animate-pop"
-              style={{
-                position: 'relative',
-                padding: vp.height <= 400 ? '9px 14px' : '12px 18px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: vp.height <= 400 ? 6 : 8,
-                zIndex: 8,
-                maxWidth: 'min(420px, 86vw)',
-                textAlign: 'center',
-              }}
-            >
-              <BronzeCornerClasps color="#f5cb5c" size={16} inset={5} opacity={0.78} />
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <span>
-                    房间号 <span style={{ fontSize: 18, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>{state.roomCode}</span>
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      color: '#fef08a',
-                      background: 'rgba(146, 64, 14, 0.45)',
-                      border: '1px solid rgba(253, 224, 71, 0.48)',
-                      borderRadius: 999,
-                      padding: '1px 8px',
-                    }}
-                  >
-                    底分{state.config.baseScore || 1} · {state.totalRounds}局
-                  </span>
-                </div>
-                <div style={{ fontSize: 11, color: '#d1fae5', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                  {seatedCount}/4 人 · 开局{feeText}
-                  {offline ? ' · 离线满 2 分钟后释放座位' : unready ? ' · 等待准备' : ''}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  onClick={handleCopyRoomCode}
-                  className={copiedCode ? 'btn-jade animate-pop' : 'btn-wood'}
-                  style={{ minHeight: 44, padding: '5px 10px', fontSize: 12 }}
-                >
-                  {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onToggleReady();
-                  }}
-                  className={selfSeat.ready ? 'btn-wood' : 'btn-jade'}
-                  style={{ minHeight: 44, padding: '5px 10px', fontSize: 12 }}
-                >
-                  {selfSeat.ready ? '取消准备' : aa ? '同意房费并准备' : '点击准备'}
-                </button>
-                {state.isOwner !== false ? (
-                  <>
-                    {emptyCount > 0 && canManageOnlineAi && onAddAiSeat && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playClick();
-                          onAddAiSeat();
-                        }}
-                        className="btn-wood"
-                        style={{
-                          minHeight: 44,
-                          padding: '5px 10px',
-                          fontSize: 12,
-                          border: '1px solid rgba(253, 224, 71, 0.72)',
-                          color: '#fef08a',
-                        }}
-                      >
-                        + 加1个AI
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        onFillAiAndStart();
-                      }}
-                      disabled={offline || unready}
-                      className="btn-gold claimable-sheen-card"
-                      style={{ minHeight: 44, padding: '5px 10px', fontSize: 12, opacity: offline || unready ? 0.55 : 1 }}
-                    >
-                      {emptyCount > 0 ? 'AI凑齐立即开局' : '立即开局'}
-                    </button>
-                  </>
-                ) : (
-                  <span
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 999,
-                      background: 'rgba(120, 53, 15, 0.55)',
-                      border: '1px solid rgba(253, 224, 71, 0.55)',
-                      color: '#fef08a',
-                      fontSize: 11.5,
-                      fontWeight: 800,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {selfSeat.ready ? '等待开局' : '准备后即可开局'}
-                  </span>
-                )}
-              </div>
-            </div>
-            );
-          })() : isTrue3D || compactHint ? null : (
+          {isTrue3D || compactHint ? null : (
             <div
               style={{
                 display: 'flex',
@@ -4499,7 +4467,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <SeatPlate
             seat={rightSeat}
             isActive={isSeatActive(rightSeat)}
-            isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
             turnMaxSec={state.rawSanitized?.config.turnTimeoutSec}
@@ -4509,10 +4476,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             compact
             portraitSide={vp.isNarrowPortrait}
             onClickAvatar={handleClickOpponentAvatar}
-            onCopyRoomCode={handleCopyRoomCode}
-            canManageAi={state.mode === 'online' && state.phase === 'waiting' && state.isOwner !== false}
-            onAddAi={onAddAiSeat}
-            onRemoveAi={onRemoveAiSeat}
           />
           {!isTrue3D && (
             <div
@@ -4540,6 +4503,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* ===== Floating Ting Preview Bar (when selecting a Ting-capable tile OR expanded Current Ting) ===== */}
       {!showChiPicker && (selectedTingHints.length > 0 || (showCurrentTingPopover && currentTingHints.length > 0)) && !state.roundResult && (
@@ -5103,7 +5067,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         ref={selfAreaRef}
         style={{
           zIndex: 15,
-          display: 'grid',
+          display: waitingRoom ? 'flex' : 'grid',
+          justifyContent: waitingRoom ? 'space-between' : undefined,
           gridTemplateColumns: vp.isNarrowPortrait ? 'minmax(0, 1fr)' : 'auto minmax(0, 1fr) auto',
           alignItems: 'flex-end',
           gap: vp.isNarrowPortrait ? 4 : 8,
@@ -5133,12 +5098,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   gap: 4,
                   alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
                   justifyContent: 'space-between',
-                  marginBottom: state.phase === 'waiting' && vp.height <= 420 && !vp.isNarrowPortrait ? 12 : 0,
                   pointerEvents: 'auto',
                 }
           }
         >
-          {!isTrue3D && (
+          {!waitingRoom && !isTrue3D && (
             <div
               ref={selfMeldStripRef}
               style={{
@@ -5211,7 +5175,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           style={{
             position: 'relative',
             perspective: isHand3D ? undefined : '950px',
-            display: 'flex',
+            display: waitingRoom ? 'none' : 'flex',
             alignItems: 'flex-end',
             justifyContent: 'safe center',
             gap: handGap,

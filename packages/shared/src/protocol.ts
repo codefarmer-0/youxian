@@ -23,10 +23,10 @@ export type ClientMessage =
   | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string }
   | { type: 'JOIN_ROOM'; roomCode: string; requestId?: string }
   | { type: 'LEAVE_ROOM' }
-  | { type: 'READY'; ready: boolean }
-  | { type: 'START_GAME'; fillAi?: boolean }
-  | { type: 'ADD_AI'; seat?: SeatIndex }
-  | { type: 'REMOVE_AI'; seat: SeatIndex }
+  | { type: 'READY'; roomId?: string; ready: boolean }
+  | { type: 'START_GAME'; roomId?: string; fillAi?: boolean; expectedFee?: number }
+  | { type: 'ADD_AI'; roomId?: string; seat?: SeatIndex }
+  | { type: 'REMOVE_AI'; roomId?: string; seat: SeatIndex }
   | { type: 'SET_AI_SPEED'; aiActionDelayMs: number }
   | {
       type: 'GAME_ACTION';

@@ -213,10 +213,16 @@ export function attachWebSocketServer(params: {
             rooms.leaveRoom(user.id);
             break;
           case 'READY':
-            rooms.setReady(user.id, Boolean(msg.ready));
+            if (typeof msg.ready !== 'boolean') {
+              throw new HttpError(400, 'INVALID_READY', '准备状态无效');
+            }
+            rooms.setReady(user.id, msg.ready, msg.roomId);
             break;
           case 'START_GAME':
-            rooms.startGame(user.id, Boolean(msg.fillAi));
+            if (msg.fillAi !== undefined && typeof msg.fillAi !== 'boolean') {
+              throw new HttpError(400, 'INVALID_FILL_AI', '补充 AI 选项无效');
+            }
+            rooms.startGame(user.id, msg.fillAi, msg.roomId, msg.expectedFee);
             break;
           case 'ADD_AI':
             if (
@@ -225,7 +231,7 @@ export function attachWebSocketServer(params: {
             ) {
               throw new HttpError(400, 'INVALID_SEAT', 'seat must be an integer');
             }
-            rooms.addAiToRoom(user.id, msg.seat);
+            rooms.addAiToRoom(user.id, msg.seat, msg.roomId);
             break;
           case 'REMOVE_AI':
             if (
@@ -234,7 +240,7 @@ export function attachWebSocketServer(params: {
             ) {
               throw new HttpError(400, 'INVALID_SEAT', 'seat must be an integer');
             }
-            rooms.removeAiFromRoom(user.id, msg.seat);
+            rooms.removeAiFromRoom(user.id, msg.seat, msg.roomId);
             break;
           case 'SET_AI_SPEED':
             if (typeof msg.aiActionDelayMs !== 'number' || !Number.isFinite(msg.aiActionDelayMs)) {

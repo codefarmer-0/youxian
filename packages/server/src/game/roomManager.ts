@@ -178,6 +178,12 @@ function getWaitingSeats(state: GameState): SeatIndex[] {
   return [];
 }
 
+class RoomFeeError extends HttpError {
+  constructor(readonly payerId: string, payer: string, cost: number) {
+    super(400, 'INSUFFICIENT_ROOM_CARDS', `开局失败，${payer}元宝不足，需 ${cost} 枚`);
+  }
+}
+
 export class RoomManager implements RoomApiHooks {
   private readonly roomsByCode = new Map<string, InternalRoom>();
   private readonly userRoomCode = new Map<string, string>();
@@ -593,9 +599,7 @@ export class RoomManager implements RoomApiHooks {
 
     // Auto-start only when all 4 seats are occupied by online & ready human players
     // (rooms with manually added AI or an offline owner/player remain in WAITING)
-    if (room.players.every((p) => p !== null && !p.isAi && p.isReady && p.isOnline)) {
-      this.beginMatch(room);
-    }
+    this.tryAutoStart(room);
     return this.toRoomSnapshot(room);
   }
 
@@ -650,21 +654,33 @@ export class RoomManager implements RoomApiHooks {
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
   }
 
-  public setReady(userId: string, ready: boolean): void {
-    const room = this.requireUserRoom(userId);
+  private tryAutoStart(room: InternalRoom): void {
+    if (!room.players.every(p => p && !p.isAi && p.isReady && p.isOnline)) return;
+    try {
+      this.beginMatch(room);
+    } catch (err) {
+      if (!(err instanceof RoomFeeError)) throw err;
+      // Joining and readying have already been acknowledged to the whole table.
+      const payer = room.players.find(p => p?.userId === err.payerId);
+      if (payer) payer.isReady = false;
+      this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+      this.broadcastToRoom(room, { type: 'ERROR', code: err.code, message: err.message });
+    }
+  }
+
+  public setReady(userId: string, ready: boolean, roomId?: string): void {
+    const room = this.requireUserRoom(userId, roomId);
     if (room.status !== 'WAITING') return;
     const seat = this.findUserSeat(room, userId);
     if (seat === null || !room.players[seat]) return;
     room.players[seat]!.isReady = ready;
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
 
-    if (room.players.every((p) => p !== null && !p.isAi && p.isReady && p.isOnline)) {
-      this.beginMatch(room);
-    }
+    this.tryAutoStart(room);
   }
 
-  public addAiToRoom(userId: string, seat?: SeatIndex): void {
-    const room = this.requireUserRoom(userId);
+  public addAiToRoom(userId: string, seat?: SeatIndex, roomId?: string): void {
+    const room = this.requireUserRoom(userId, roomId);
     if (room.status !== 'WAITING') {
       throw new HttpError(409, 'ALREADY_PLAYING', '游戏已开始，无法调整 AI 座位');
     }
@@ -693,8 +709,8 @@ export class RoomManager implements RoomApiHooks {
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
   }
 
-  public removeAiFromRoom(userId: string, seat: SeatIndex): void {
-    const room = this.requireUserRoom(userId);
+  public removeAiFromRoom(userId: string, seat: SeatIndex, roomId?: string): void {
+    const room = this.requireUserRoom(userId, roomId);
     if (room.status !== 'WAITING') {
       throw new HttpError(409, 'ALREADY_PLAYING', '游戏已开始，无法移除 AI 座位');
     }
@@ -736,13 +752,13 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
-  public startGame(userId: string, fillAi = false): void {
-    const room = this.requireUserRoom(userId);
+  public startGame(userId: string, fillAi = false, roomId?: string, expectedFee?: number): void {
+    const room = this.requireUserRoom(userId, roomId);
     if (room.status !== 'WAITING') {
-      throw new HttpError(409, 'ALREADY_PLAYING', 'Game has already started');
+      throw new HttpError(409, 'ALREADY_PLAYING', '牌局已经开始');
     }
     if (room.ownerUserId !== userId) {
-      throw new HttpError(403, 'NOT_ROOM_OWNER', 'Only the room owner can start the game');
+      throw new HttpError(403, 'NOT_ROOM_OWNER', '仅房主可开局');
     }
 
     const prevPlayersSnapshot = room.players.map((p) =>
@@ -760,7 +776,7 @@ export class RoomManager implements RoomApiHooks {
 
       const hasEmptySeat = room.players.some((p) => p === null);
       if (hasEmptySeat && !fillAi && !room.config.allowAiFill) {
-        throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
+        throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', '需要 4 名玩家才能开局');
       }
 
       if (room.players.some(player => player && !player.isAi && !player.isOnline)) {
@@ -771,6 +787,12 @@ export class RoomManager implements RoomApiHooks {
         throw new HttpError(400, 'PLAYERS_NOT_READY', '请等待所有玩家准备后再开局');
       }
 
+      if (expectedFee !== undefined && room.config.payMode === 'aa') {
+        const humans = room.players.filter(p => p && !p.isAi).length;
+        if (expectedFee !== perHumanAaCardCost(room.config.totalRounds, humans)) {
+          throw new HttpError(409, 'ROOM_FEE_CHANGED', '人数变化，确认当前 AA 房费后请重新开局');
+        }
+      }
       // Pre-validate room card balances BEFORE filling AI seats to avoid zombie AI on failure
       this.validateStartRoomCards(room);
 
@@ -782,6 +804,14 @@ export class RoomManager implements RoomApiHooks {
     } catch (err) {
       // Roll back any newly added AI seats or auto-readied owner state if match start fails
       room.players = prevPlayersSnapshot;
+      if (err instanceof RoomFeeError) {
+        // The requesting owner receives the thrown error through the WebSocket handler.
+        for (const player of room.players) {
+          if (player && !player.isAi && player.userId !== userId) {
+            this.sendToUser(player.userId, { type: 'ERROR', code: err.code, message: err.message });
+          }
+        }
+      }
       throw err;
     }
   }
@@ -1547,11 +1577,7 @@ export class RoomManager implements RoomApiHooks {
         const fresh = this.auth.getUserById(h.userId);
         const bal = fresh?.diamonds ?? 0;
         if (bal < perHuman) {
-          throw new HttpError(
-            400,
-            'INSUFFICIENT_ROOM_CARDS',
-            `AA支付开局失败：玩家「${h.nickname}」元宝不足（需 ${perHuman} 枚，当前 ${bal} 枚）`
-          );
+          throw new RoomFeeError(h.userId, `玩家「${h.nickname}」`, perHuman);
         }
       }
       return;
@@ -1561,11 +1587,7 @@ export class RoomManager implements RoomApiHooks {
     const owner = this.auth.getUserById(room.ownerUserId);
     const ownerBal = owner?.diamonds ?? 0;
     if (ownerBal < cardCost) {
-      throw new HttpError(
-        400,
-        'INSUFFICIENT_ROOM_CARDS',
-        `开局失败：房主元宝不足（需 ${cardCost} 枚，当前 ${ownerBal} 枚）`
-      );
+      throw new RoomFeeError(room.ownerUserId, '房主', cardCost);
     }
   }
 
@@ -2237,7 +2259,7 @@ export class RoomManager implements RoomApiHooks {
     return null;
   }
 
-  private requireUserRoom(userId: string): InternalRoom {
+  private requireUserRoom(userId: string, roomId?: string): InternalRoom {
     const code = this.userRoomCode.get(userId);
     if (!code) {
       throw new HttpError(404, 'NOT_IN_ROOM', 'You are not currently in any room');
@@ -2246,6 +2268,9 @@ export class RoomManager implements RoomApiHooks {
     if (!room) {
       this.userRoomCode.delete(userId);
       throw new HttpError(404, 'ROOM_NOT_FOUND', 'Room no longer exists');
+    }
+    if (roomId !== undefined && room.roomId !== roomId) {
+      throw new HttpError(409, 'STALE_ROOM', '房间已变更，请在当前房间重新操作');
     }
     return room;
   }

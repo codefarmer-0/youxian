@@ -403,7 +403,98 @@ async function checkJoinErrors(app, clients, created, config) {
   assert.ok(!app.rooms.roomsByCode.has(second.roomCode));
 }
 
-async function openFriendRoom(log, app, clients, api) {
+// Keep deliberate lobby errors separate from gameplay and join errors in the audit trail.
+async function waitingProbe(name, run) {
+  const timeline = events;
+  const probe = { name, events: [] };
+  timeline.push({ waitingProbe: probe });
+  events = probe.events;
+  try {
+    await run(probe);
+  } finally {
+    events = timeline;
+  }
+}
+
+function sendWaiting(client, type, fields) {
+  events.push({ seat: client.seat, waiting: { type, ...fields } });
+  client.send(type, fields);
+}
+
+async function checkWaitingCommands(app, owner, created, previousRoomId) {
+  const { roomCode, roomId } = created;
+  assert.ok(previousRoomId && previousRoomId !== roomId);
+  const current = () => app.rooms.getRoomInfo(roomCode);
+  async function reject(type, fields, code) {
+    const before = current();
+    sendWaiting(owner, type, fields);
+    assert.equal((await owner.receive('ERROR')).code, code);
+    assert.equal(current().status, 'WAITING');
+    assert.deepEqual(current().players, before.players);
+    assert.deepEqual(owner.snapshot.players, JSON.parse(JSON.stringify(before.players)));
+    count('waitingRejected');
+  }
+  const stale = { roomId: previousRoomId };
+  await reject('READY', { ...stale, ready: false }, 'STALE_ROOM');
+  await reject('START_GAME', { ...stale, fillAi: true }, 'STALE_ROOM');
+  await reject('ADD_AI', { ...stale, seat: 3 }, 'STALE_ROOM');
+  sendWaiting(owner, 'ADD_AI', { roomId, seat: 3 });
+  assert.ok((await owner.receive('ROOM_STATE')).room.players[3].isAi);
+  await reject('REMOVE_AI', { ...stale, seat: 3 }, 'STALE_ROOM');
+  sendWaiting(owner, 'REMOVE_AI', { roomId, seat: 3 });
+  assert.deepEqual((await owner.receive('ROOM_STATE')).room.players, created.players);
+  await reject('READY', { roomId, ready: 0 }, 'INVALID_READY');
+  await reject('START_GAME', { roomId, fillAi: 'false' }, 'INVALID_FILL_AI');
+  // A four-round room costs one card even with only the owner seated.
+  await reject('START_GAME', { roomId, fillAi: true, expectedFee: 2 }, 'ROOM_FEE_CHANGED');
+}
+
+function aaLedger(app, roomId) {
+  return app.db.db.prepare(`SELECT user_id, delta, balance_after, reason FROM ledger_entries
+    WHERE currency = 'diamonds' AND ref_id = ? ORDER BY user_id`).all(roomId);
+}
+
+async function checkFailedAutoStart(probe, app, clients, created) {
+  const { roomId, roomCode } = created;
+  const payer = clients[1];
+  const balances = cardBalances(app, clients);
+  const setBalance = app.db.db.prepare('UPDATE users SET diamonds = ? WHERE id = ?');
+  function checkSeats(room, ready) {
+    assert.equal(room.roomId, roomId);
+    assert.equal(room.status, 'WAITING');
+    assert.deepEqual(room.players.map(p => p.userId), clients.map(c => c.userId));
+    assert.deepEqual(room.players.map(p => p.isReady), ready);
+  }
+  probe.before = app.rooms.getRoomInfo(roomCode);
+  checkSeats(probe.before, [true, true, true, false]);
+  assert.ok(balances[payer.seat] > 0);
+  setBalance.run(0, payer.userId);
+  try {
+    probe.beforeBalances = cardBalances(app, clients);
+    assert.equal(probe.beforeBalances[payer.seat], 0);
+    sendWaiting(clients[3], 'READY', { roomId, ready: true });
+    const errors = await Promise.all(clients.map(c => c.receive('ERROR')));
+    const nickname = probe.before.players[payer.seat].nickname;
+    for (const error of errors) {
+      assert.equal(error.code, 'INSUFFICIENT_ROOM_CARDS');
+      assert.deepEqual(Object.keys(error).sort(), ['code', 'message', 'type']);
+      const publicText = error.message.replace(`「${nickname}」`, '');
+      assert.doesNotMatch(publicText, /余额|当前|剩余|balance|diamonds|(?<!\d)0(?!\d)|零/i);
+      count('aaFeeErrors');
+    }
+    for (const client of clients) checkSeats(client.snapshot, [true, false, true, true]);
+    checkSeats(app.rooms.getRoomInfo(roomCode), [true, false, true, true]);
+    probe.afterBalances = cardBalances(app, clients);
+    probe.ledger = aaLedger(app, roomId);
+    assert.deepEqual(probe.afterBalances, probe.beforeBalances);
+    assert.deepEqual(probe.ledger, []);
+  } finally {
+    setBalance.run(balances[payer.seat], payer.userId);
+  }
+  assert.deepEqual(cardBalances(app, clients), balances);
+}
+
+async function openFriendRoom(log, app, clients, api, previousRoomId) {
   const n = stats.matches;
   const aa = n % 3 === 0;
   const config = {
@@ -434,6 +525,9 @@ async function openFriendRoom(log, app, clients, api) {
   if (n === 1) {
     inviteCode = checkInvites(log, roomCode);
     await checkJoinErrors(app, clients, created, config);
+  }
+  if (n === 3) {
+    await waitingProbe('commands', () => checkWaitingCommands(app, clients[0], created, previousRoomId));
   }
   const tables = () => clubApi(0, `/${clubId}/tables`);
   if (clubId) {
@@ -480,7 +574,17 @@ async function openFriendRoom(log, app, clients, api) {
     if (clubId) count('clubApprovedSeated');
     if (aa) {
       assert.equal(waiting.players[client.seat].isReady, false);
-      client.send('READY', { ready: true });
+      if (n === 3 && client.seat === 3) {
+        await waitingProbe('aaFailure', probe => checkFailedAutoStart(probe, app, clients, created));
+        sendWaiting(clients[1], 'READY', { roomId: created.roomId, ready: true });
+      } else {
+        client.send('READY', { ready: true });
+        if (n === 3) {
+          // Finish each earlier READY before the last player's fee probe.
+          client.send('PING', { ts: 47 });
+          await client.receive('PONG');
+        }
+      }
       count('aaReady');
     }
   }
@@ -559,7 +663,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
     return clients[seat];
   }
   const room = goldCase ? await matchGold(log, app, clients, api, goldCase)
-    : await openFriendRoom(log, app, clients, api);
+    : await openFriendRoom(log, app, clients, api, previousRoomId);
   const { roomCode } = room;
   const clubId = log.club?.clubId;
   const tables = () => api(0, `/clubs/${clubId}/tables`);
@@ -579,6 +683,17 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       const aa = log.fees.payMode === 'aa';
       log.fees.started = cardBalances(app, clients);
       assert.deepEqual(log.fees.started, log.fees.before.map((value, seat) => value - (aa || seat === 0 ? 1 : 0)));
+      if (n === 3) {
+        log.aaRetryLedger = aaLedger(app, room.roomId);
+        assert.equal(log.aaRetryLedger.length, 4);
+        for (const client of clients) {
+          const row = log.aaRetryLedger.find(entry => entry.user_id === client.userId);
+          assert.equal(row.reason, 'room_aa_fee');
+          assert.equal(row.delta, -1);
+          assert.equal(row.balance_after, log.fees.started[client.seat]);
+        }
+        count('aaRetryStarted');
+      }
       if (clubId) {
         for (const view of views) assert.deepEqual(view.config, log.club.waiting[0].config);
         log.club.playing = await tables();
@@ -780,6 +895,9 @@ if (gold) {
   assert.equal(stats.goldSettlements, 48);
   assert.equal(stats.replaysChecked, 12);
 } else {
+  assert.equal(stats.waitingRejected, 7);
+  assert.equal(stats.aaFeeErrors, 4);
+  assert.equal(stats.aaRetryStarted, 1);
   assert.equal(stats.inviteCases, 20);
   assert.equal(stats.joinErrorsWithId, 5);
   assert.equal(stats.legacyJoinErrors, 1);

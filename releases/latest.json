@@ -1,17 +1,17 @@
 {
-  "version": "2.11.16",
-  "versionCode": 36,
+  "version": "2.11.17",
+  "versionCode": 37,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "好友房支持粘贴六位房号或邀请文案，核对后确认加入。优化小屏横竖排键盘。",
-    "好友房和茶楼防止重复入座，断线或超时后保留房号，支持重试。"
+    "优化好友房和茶楼等待界面，清晰显示真人、AI、空位、房费与准备状态。",
+    "防止重复开局与跨房间误操作。房费不足时全桌收到提示，自动开局失败后缺费玩家可重新准备。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=2523281d7c4d",
-  "sizeBytes": 6720804,
-  "sha256": "2523281d7c4d78de390dc98e4f6e01b3b0164c0413a665b65f324fdaf56bb0c5",
-  "builtAt": "2026-12-13T10:40:46Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=f731d714f527",
+  "sizeBytes": 6721663,
+  "sha256": "f731d714f52725abdeb73cffc3b5ec75b1254572310e8b82ff5ffdff0da3bc94",
+  "builtAt": "2026-12-13T10:51:42Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

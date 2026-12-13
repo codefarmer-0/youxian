@@ -3,6 +3,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   GOLD_TIER_CONFIGS,
   INTERACTIVE_PROPS,
+  perHumanAaCardCost,
+  type ClientMessage,
   type ChiOption,
   type GoldTier,
   type LeaderboardType,
@@ -357,6 +359,8 @@ const LacquerSuspenseFallback: React.FC<{ variant: 'table' | 'modal' }> = ({ var
   </div>
 );
 
+type WaitingCommand = Extract<ClientMessage, { type: 'READY' | 'START_GAME' | 'ADD_AI' | 'REMOVE_AI' }>;
+
 export const App: React.FC = () => {
   const appVp = useViewport();
   // ---- Top-level Dual Mode State (null = Launch/Login Screen) ----
@@ -613,7 +617,18 @@ export const App: React.FC = () => {
   const lastOnlineGameSigRef = useRef<string>('');
   const reconnectSyncPendingRef = useRef<boolean>(false);
 
+  const [waitingAction, setWaitingAction] = useState<WaitingCommand['type'] | null>(null);
+  const pendingWaiting = useRef<{ timer: number; matches: (room: RoomSnapshot) => boolean } | null>(null);
+  const finishWaitingAction = useCallback(() => {
+    if (!pendingWaiting.current) return;
+    window.clearTimeout(pendingWaiting.current.timer);
+    pendingWaiting.current = null;
+    setWaitingAction(null);
+  }, []);
+  useEffect(() => () => window.clearTimeout(pendingWaiting.current?.timer), []);
+
   const resetTableTransients = useCallback(() => {
+    finishWaitingAction();
     setActionFx([]);
     setTurnDeadlineAt(null);
     setMatchingState(null);
@@ -624,7 +639,7 @@ export const App: React.FC = () => {
     inFlightActionRef.current = null;
     lastOnlineGameSigRef.current = '';
     reconnectSyncPendingRef.current = false;
-  }, []);
+  }, [finishWaitingAction]);
   const resetOnlineUser = useCallback(() => {
     lobbyRequest.current++;
     rewardRequest.current?.abort();
@@ -686,7 +701,10 @@ export const App: React.FC = () => {
     setWsStatus(gameWs.status);
     const offStatus = gameWs.onStatus(status => {
       setWsStatus(status);
-      if (status !== 'connected') finishJoin('连接中断，请在重连后重试');
+      if (status !== 'connected') {
+        finishWaitingAction();
+        finishJoin('连接中断，请在重连后重试');
+      }
     });
     const offMsg = gameWs.onMessage((msg: ServerMessage) => {
       switch (msg.type) {
@@ -720,6 +738,7 @@ export const App: React.FC = () => {
         case 'ROOM_STATE':
           if (msg.room.roomId === leftRoomId.current && msg.room.status === 'FINISHED') break;
           setMatchingState(null);
+          if (pendingWaiting.current?.matches(msg.room)) finishWaitingAction();
           onlineRoomRef.current = msg.room;
           setOnlineRoom(msg.room);
           if (msg.room.config.roomMode === 'GOLD') {
@@ -1013,6 +1032,11 @@ export const App: React.FC = () => {
             finishJoin(msg.code === 'RATE_LIMITED' ? '操作太快，请稍后重试' : msg.message);
             break;
           }
+          if (pendingWaiting.current && [
+            'ROOM_FEE_CHANGED', 'STALE_ROOM', 'INSUFFICIENT_ROOM_CARDS', 'NOT_ROOM_OWNER', 'PLAYER_OFFLINE',
+            'PLAYERS_NOT_READY', 'NOT_AI_SEAT', 'ROOM_FULL', 'SEAT_OCCUPIED', 'ALREADY_PLAYING',
+            'NOT_IN_ROOM', 'ROOM_NOT_FOUND', 'RATE_LIMITED', 'INTERNAL_ERROR', 'INVALID_SEAT',
+          ].includes(msg.code)) finishWaitingAction();
           setMatchingState(prev => {
             if (!prev || prev.queueCount === 0 || msg.code === 'NOT_IN_MATCH_QUEUE') return null;
             return { ...prev, pending: undefined };
@@ -1026,7 +1050,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [finishJoin, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
+  }, [finishJoin, finishWaitingAction, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -2018,30 +2042,53 @@ export const App: React.FC = () => {
     setMuteOthersChat((m) => !m);
   }, []);
 
+  const sendWaitingAction = useCallback((command: WaitingCommand) => {
+    const table = activeTableRef.current;
+    const room = onlineRoomRef.current;
+    if (pendingWaiting.current || table?.mode !== 'online' || room?.status !== 'WAITING' || table.roomId !== room.roomId) return;
+    if (!gameWs.send({ ...command, roomId: table.roomId })) {
+      showToast('连接中断，请在重连后重试');
+      return;
+    }
+    // A different player's ready or presence update is not an acknowledgement.
+    const matches = (next: RoomSnapshot) => {
+      if (next.roomId !== room.roomId || next.status !== 'WAITING') return true;
+      switch (command.type) {
+        case 'READY': return next.players[table.mySeat]?.isReady === command.ready;
+        case 'ADD_AI': return command.seat !== undefined && !!next.players[command.seat]?.isAi;
+        case 'REMOVE_AI': return !next.players[command.seat]?.isAi;
+        case 'START_GAME': return false;
+      }
+    };
+    const timer = window.setTimeout(() => {
+      finishWaitingAction();
+      showToast('操作超时，请核对房间状态后重试');
+    }, 8000);
+    pendingWaiting.current = { timer, matches };
+    setWaitingAction(command.type);
+  }, [finishWaitingAction, showToast]);
+
   const handleToggleReady = useCallback(() => {
-    const tbl = activeTableRef.current;
-    if (!tbl) return;
-    const myP = onlineRoomRef.current?.players[tbl.mySeat];
-    gameWs.send({ type: 'READY', ready: !(myP?.isReady ?? false) });
-  }, []);
+    const table = activeTableRef.current;
+    if (table) sendWaitingAction({ type: 'READY', ready: !table.seats[table.mySeat].ready });
+  }, [sendWaitingAction]);
 
   const handleFillAiAndStart = useCallback(() => {
-    if (activeTableRef.current?.mode === 'online') {
-      gameWs.send({ type: 'START_GAME', fillAi: true });
-    }
-  }, []);
+    const table = activeTableRef.current;
+    if (!table) return;
+    const humans = table.seats.filter(seat => !seat.vacant && !seat.isAi).length;
+    const expectedFee = table.config.payMode === 'aa' ? perHumanAaCardCost(table.totalRounds, humans) : undefined;
+    sendWaitingAction({ type: 'START_GAME', fillAi: true, expectedFee });
+  }, [sendWaitingAction]);
 
   const handleAddAiSeat = useCallback((seat?: SeatIndex) => {
-    if (activeTableRef.current?.mode === 'online') {
-      gameWs.send(seat !== undefined ? { type: 'ADD_AI', seat } : { type: 'ADD_AI' });
-    }
-  }, []);
+    const target = seat ?? onlineRoomRef.current?.players.findIndex(player => !player);
+    if (target !== undefined && target >= 0) sendWaitingAction({ type: 'ADD_AI', seat: target as SeatIndex });
+  }, [sendWaitingAction]);
 
   const handleRemoveAiSeat = useCallback((seat: SeatIndex) => {
-    if (activeTableRef.current?.mode === 'online') {
-      gameWs.send({ type: 'REMOVE_AI', seat });
-    }
-  }, []);
+    sendWaitingAction({ type: 'REMOVE_AI', seat });
+  }, [sendWaitingAction]);
 
   const handleToggleHosting = useCallback((enabled: boolean) => {
     if (appModeRef.current === 'offline' && offlineRef.current) {
@@ -2191,6 +2238,7 @@ export const App: React.FC = () => {
             onActionChi={handleActionChi}
             onActionAlarm={handleActionAlarm}
             onActionPass={handleActionPass}
+            waitingAction={waitingAction}
             onToggleReady={handleToggleReady}
             onFillAiAndStart={handleFillAiAndStart}
             onAddAiSeat={handleAddAiSeat}
