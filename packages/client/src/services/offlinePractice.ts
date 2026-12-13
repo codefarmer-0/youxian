@@ -47,6 +47,7 @@ import {
   saveOfflineHistoryRecord,
   saveOfflineMatchSnapshot,
   type PersistedOfflineMatch,
+  type OfflineSaveResult,
 } from './offlineStorage';
 import { soundEngine } from '../utils/audio';
 import { computeStepDelayMs, getThemePrefs, subscribeThemePrefs } from '../utils/themePrefs';
@@ -55,8 +56,8 @@ export interface OfflineCallbacks {
   onState: (state: TableStateVM) => void;
   onFx: (fx: ActionFxVM) => void;
   onRecordSaved: (rec: MatchRecordVM) => void;
-  onRoundGoldDelta?: (delta: number, isWin: boolean) => void;
-  onSaveChanged?: () => void;
+  onRoundGoldDelta?: (delta: number, isWin: boolean, roundId: string) => void;
+  onSaveChanged?: (result: OfflineSaveResult | 'finished') => void;
 }
 
 export interface OfflineSessionOptions {
@@ -96,6 +97,8 @@ export class OfflinePracticeSession {
   private isStepping = false;
   private remainingFrames: GameState[] = [];
   private disposed = false;
+  private savePaused = false;
+  private ownsSave = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
   private roundRecorded = false;
@@ -178,10 +181,7 @@ export class OfflinePracticeSession {
     if (!saved) return null;
 
     const restored = tryDeserializeGameState(saved.serializedState);
-    if (!restored.ok) {
-      clearOfflineMatchSnapshot();
-      return null;
-    }
+    if (!restored.ok) return null;
 
     const session = new OfflinePracticeSession({
       cb,
@@ -195,9 +195,9 @@ export class OfflinePracticeSession {
       configVM: saved.config,
       state: restored.data.state,
       replayFrames: Array.isArray(saved.replayFrames) ? saved.replayFrames : [],
-      roundRecorded: Boolean(saved.roundRecorded),
+      roundRecorded: isRoundOver(restored.data.state) && saved.roundRecorded === true,
     });
-
+    session.ownsSave = true;
     session.finalizeExecutedState();
     return session;
   }
@@ -213,13 +213,8 @@ export class OfflinePracticeSession {
     }
   }
 
-  dispose(preserveSave = true) {
-    this.disposed = true;
+  private finishAnimation() {
     this.clearTimers();
-    if (this.unsubPrefs) {
-      this.unsubPrefs();
-      this.unsubPrefs = null;
-    }
     this.isStepping = false;
     // 中途退出动画也要保存已裁决的整段牌谱。
     for (const frame of this.remainingFrames) {
@@ -228,12 +223,35 @@ export class OfflinePracticeSession {
     }
     this.remainingFrames = [];
     this.recordRoundSettlementIfNeeded();
-    if (preserveSave && !isMatchOver(this.state)) {
-      this.persistSnapshot();
-    } else if (isMatchOver(this.state)) {
-      clearOfflineMatchSnapshot();
-      this.cb.onSaveChanged?.();
-    }
+  }
+
+  private close() {
+    this.disposed = true;
+    this.unsubPrefs?.();
+    this.unsubPrefs = null;
+  }
+
+  saveAndExit(): OfflineSaveResult | 'finished' {
+    if (this.disposed) return 'failed';
+    this.savePaused = true;
+    this.finishAnimation();
+    const result = this.persistSnapshot();
+    if (result === 'failed') this.emit();
+    else this.close();
+    return result;
+  }
+
+  continueAfterSaveFailure() {
+    if (!this.savePaused || this.disposed) return;
+    this.savePaused = false;
+    this.scheduleLoop();
+  }
+
+  dispose(preserveSave = true) {
+    if (this.disposed) return;
+    this.finishAnimation();
+    if (preserveSave) this.persistSnapshot();
+    this.close();
   }
 
   getLastRoundWinnerSeat(): SeatIndex | null {
@@ -257,12 +275,14 @@ export class OfflinePracticeSession {
     };
   }
 
-  private persistSnapshot() {
-    if (isMatchOver(this.state) || this.state.phase === 'MATCH_END') {
-      clearOfflineMatchSnapshot();
-      this.cb.onSaveChanged?.();
-      return;
+  private persistSnapshot(): OfflineSaveResult | 'finished' {
+    if (isMatchOver(this.state)) {
+      if (this.ownsSave) this.ownsSave = !clearOfflineMatchSnapshot();
+      const result = this.ownsSave ? 'failed' : 'finished';
+      this.cb.onSaveChanged?.(result);
+      return result;
     }
+    let result: OfflineSaveResult;
     try {
       const serializedState = serializeGameState(this.state, {
         difficulty: this.difficulty,
@@ -287,11 +307,13 @@ export class OfflinePracticeSession {
         totalRounds: this.state.totalRounds,
         myScore: this.state.players[0].totalScore,
       };
-      saveOfflineMatchSnapshot(snap);
-      this.cb.onSaveChanged?.();
+      result = saveOfflineMatchSnapshot(snap);
     } catch {
-      // ignore invariant/storage failures
+      result = 'failed';
     }
+    if (result !== 'failed') this.ownsSave = true;
+    this.cb.onSaveChanged?.(result);
+    return result;
   }
 
   private seatName(seat: SeatIndex): string {
@@ -417,7 +439,7 @@ export class OfflinePracticeSession {
           ? `单机金币·${this.tierLabel || '初级场'}`
           : '单机自由约局';
       const rec: MatchRecordVM = {
-        id: `offline-${this.roomCode}-${res.roundIndex}-${Date.now()}`,
+        id: `offline-${this.roomCode}-${res.roundIndex}-${this.state.seed}`,
         roomCode: this.roomCode,
         playedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
         rounds: Math.max(1, res.roundIndex),
@@ -436,9 +458,9 @@ export class OfflinePracticeSession {
       saveOfflineHistoryRecord(rec);
       this.cb.onRecordSaved(rec);
       if (this.subMode === 'gold') {
-        this.cb.onRoundGoldDelta?.(res.roundDeltas[0], res.winnerSeat === 0);
+        this.cb.onRoundGoldDelta?.(res.roundDeltas[0], res.winnerSeat === 0, rec.id);
       } else {
-        this.cb.onRoundGoldDelta?.(0, res.winnerSeat === 0);
+        this.cb.onRoundGoldDelta?.(0, res.winnerSeat === 0, rec.id);
       }
     }
   }
@@ -451,7 +473,7 @@ export class OfflinePracticeSession {
   }
 
   private execute(action: PlayerActionInput, automated = false) {
-    if (this.disposed || this.isStepping) return;
+    if (this.disposed || this.savePaused || this.isStepping) return;
     const prevSeq = this.state.lastAction?.seq ?? -1;
     let trace: ReturnType<typeof applyActionWithTrace>;
     try {
@@ -505,7 +527,7 @@ export class OfflinePracticeSession {
   }
 
   private scheduleLoop() {
-    if (this.disposed || this.isStepping || isRoundOver(this.state) || isMatchOver(this.state)) return;
+    if (this.disposed || this.savePaused || this.isStepping || isRoundOver(this.state) || isMatchOver(this.state)) return;
     if (this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
       this.aiTimer = null;
@@ -531,7 +553,7 @@ export class OfflinePracticeSession {
         scheduledAction.type === 'PASS' && humanNeedsAction ? Math.min(350, aiDelayMs) : aiDelayMs;
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null;
-        if (this.disposed || this.isStepping) return;
+        if (this.disposed || this.savePaused || this.isStepping) return;
         if (scheduledAction.seat === 0 && !this.hosted) return;
         this.execute(scheduledAction, true);
       }, delayMs);
@@ -539,6 +561,7 @@ export class OfflinePracticeSession {
   }
 
   toggleHosting() {
+    if (this.disposed || this.savePaused) return;
     this.hosted = !this.hosted;
     if (!this.hosted && this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
@@ -593,12 +616,11 @@ export class OfflinePracticeSession {
   }
 
   nextRound() {
-    if (this.disposed || this.isStepping || !isRoundOver(this.state)) return;
+    if (this.disposed || this.savePaused || this.isStepping || !isRoundOver(this.state)) return;
     this.clearTimers();
     if (this.state.roundHistory.length >= this.state.totalRounds || isMatchOver(this.state)) {
       this.state = { ...this.state, phase: 'MATCH_END' };
-      clearOfflineMatchSnapshot();
-      this.cb.onSaveChanged?.();
+      this.persistSnapshot();
       this.emit();
       return;
     }

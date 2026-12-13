@@ -1,3 +1,4 @@
+import { isMatchOver, tryDeserializeGameState } from '@youxian/shared';
 import type {
   AiDifficultyVM,
   MatchRecordVM,
@@ -137,6 +138,7 @@ export function maxOutOfflineAssets(profile: UserProfileVM): UserProfileVM {
 interface OfflineReceipts {
   checkIn?: OfflineCheckInStore;
   subsidy?: OfflineSubsidyStore;
+  settledRounds?: string[];
 }
 
 function readReceipts(): OfflineReceipts {
@@ -168,6 +170,26 @@ function saveReward(profile: UserProfileVM, receipt: OfflineReceipts) {
   } catch {
     throw new Error('单机奖励保存失败，请检查设备存储空间后重试');
   }
+}
+
+// A full disk may leave a pre-settlement snapshot behind. Store the round ID
+// together with the balance so resuming that turn cannot credit it twice.
+export function settleOfflineRound(profile: UserProfileVM, roundId: string, delta: number, won: boolean) {
+  const next = {
+    ...profile,
+    coins: Math.max(0, profile.coins + delta),
+    gamesPlayed: (profile.gamesPlayed || 0) + 1,
+    wins: (profile.wins || 0) + Number(won),
+  };
+  try {
+    const receipts = readReceipts();
+    const rounds = Array.isArray(receipts.settledRounds) ? receipts.settledRounds : [];
+    if (rounds.includes(roundId)) return loadOfflineProfile();
+    writeProfile(next, { ...receipts, settledRounds: [roundId, ...rounds].slice(0, 32) });
+  } catch {
+    // Keep the session playable in memory when local storage is unavailable.
+  }
+  return next;
 }
 
 export function saveOfflineProfile(profile: UserProfileVM) {
@@ -428,79 +450,89 @@ export interface PersistedOfflineMatch {
   myScore: number;
 }
 
-export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch) {
+export type OfflineSaveResult = 'full' | 'partial' | 'stateOnly' | 'failed';
+
+export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch): OfflineSaveResult {
   const { replayFrames, ...state } = snap;
-  const frames = packFrames(replayFrames);
-  for (const packedFrames of [frames, frames.slice(-25), []]) {
+  let frames: PackedFrames = [];
+  try {
+    frames = packFrames(replayFrames);
+  } catch {
+    // A damaged legacy replay must not prevent saving the game itself.
+  }
+  const attempts: [OfflineSaveResult, PackedFrames][] = [];
+  if (frames.length || !replayFrames.length) attempts.push(['full', frames]);
+  if (frames.length > 25) attempts.push(['partial', frames.slice(-25)]);
+  attempts.push(['stateOnly', []]);
+  for (const [result, packedFrames] of attempts) {
     try {
       localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify({ ...state, packedFrames }));
-      return;
+      return result;
     } catch {
-      // Retry with a smaller replay, keeping the full game state.
+      // setItem preserves the last successful save if the new value exceeds quota.
     }
   }
-  clearOfflineMatchSnapshot();
+  return 'failed';
 }
 
-function readSnapshot(includeReplay: boolean): PersistedOfflineMatch | null {
+type SaveIssue = 'invalid' | 'unavailable';
+
+function readSnapshot(includeReplay: boolean): PersistedOfflineMatch | SaveIssue | null {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(OFFLINE_SAVED_MATCH_KEY);
-    if (!raw) return null;
+    raw = localStorage.getItem(OFFLINE_SAVED_MATCH_KEY);
+  } catch {
+    return 'unavailable';
+  }
+  if (raw === null) return null;
+  try {
     const parsed: unknown = JSON.parse(raw);
-    if (
-      !isPlainObject(parsed) ||
-      parsed.version !== 1 ||
-      typeof parsed.serializedState !== 'string' ||
-      typeof parsed.roomCode !== 'string' ||
-      !isPlainObject(parsed.config)
-    ) {
-      return null;
-    }
-    const difficulty: AiDifficultyVM =
-      parsed.difficulty === 'EASY' || parsed.difficulty === 'HARD' ? parsed.difficulty : 'NORMAL';
-    const subMode: 'gold' | 'custom' = parsed.subMode === 'custom' ? 'custom' : 'gold';
-    const roundNumber = finiteNonNegInt(parsed.roundNumber, 1) || 1;
-    const totalRounds = finiteNonNegInt(parsed.totalRounds, 8) || 8;
+    if (!isPlainObject(parsed) || parsed.version !== 1 || typeof parsed.serializedState !== 'string' ||
+        typeof parsed.roomCode !== 'string' || !isPlainObject(parsed.config)) return 'invalid';
+    const restored = tryDeserializeGameState(parsed.serializedState);
+    if (!restored.ok || isMatchOver(restored.data.state)) return 'invalid';
+    const game = restored.data.state;
     const { packedFrames, replayFrames, ...state } = parsed as unknown as PersistedOfflineMatch & StoredFrames;
-    const myScore =
-      typeof parsed.myScore === 'number' && Number.isFinite(parsed.myScore) ? parsed.myScore : 0;
     return {
       ...state,
-      difficulty,
-      subMode,
-      roundNumber,
-      totalRounds,
-      myScore,
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+      roomId: typeof parsed.roomId === 'string' ? parsed.roomId : `offline-${parsed.roomCode}`,
+      playerName: typeof parsed.playerName === 'string' ? parsed.playerName : '攸县单机客',
+      playerAvatar: typeof parsed.playerAvatar === 'string' ? parsed.playerAvatar : 'portrait-player',
+      tierLabel: typeof parsed.tierLabel === 'string' ? parsed.tierLabel : undefined,
+      difficulty: parsed.difficulty === 'EASY' || parsed.difficulty === 'HARD' ? parsed.difficulty : 'NORMAL',
+      subMode: parsed.subMode === 'custom' ? 'custom' : 'gold',
+      roundNumber: Math.max(1, game.roundIndex),
+      totalRounds: game.totalRounds,
+      myScore: game.players[0].totalScore,
       replayFrames: includeReplay ? readFrames({ packedFrames, replayFrames }) ?? [] : [],
     };
   } catch {
-    return null;
+    return 'invalid';
   }
 }
 
 export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
-  return readSnapshot(true);
+  const snapshot = readSnapshot(true);
+  return typeof snapshot === 'string' ? null : snapshot;
 }
 
-export function clearOfflineMatchSnapshot() {
+export function clearOfflineMatchSnapshot(): boolean {
   try {
     localStorage.removeItem(OFFLINE_SAVED_MATCH_KEY);
+    return localStorage.getItem(OFFLINE_SAVED_MATCH_KEY) === null;
   } catch {
-    // ignore
+    return false;
   }
 }
 
-export function getOfflineSavedSummary(): OfflineSavedSummaryVM | null {
+export function inspectOfflineSave(): { summary: OfflineSavedSummaryVM | null; issue: SaveIssue | null } {
   const snap = readSnapshot(false);
-  if (!snap) return null;
-  return {
-    roomCode: snap.roomCode,
-    savedAt: snap.savedAt,
-    difficulty: snap.difficulty,
-    subMode: snap.subMode,
-    tierLabel: snap.tierLabel,
-    roundNumber: snap.roundNumber,
-    totalRounds: snap.totalRounds,
-    myScore: snap.myScore,
-  };
+  if (!snap || typeof snap === 'string') return { summary: null, issue: snap };
+  const { roomCode, savedAt, difficulty, subMode, tierLabel, roundNumber, totalRounds, myScore } = snap;
+  return { summary: { roomCode, savedAt, difficulty, subMode, tierLabel, roundNumber, totalRounds, myScore }, issue: null };
+}
+
+export function getOfflineSavedSummary(): OfflineSavedSummaryVM | null {
+  return inspectOfflineSave().summary;
 }

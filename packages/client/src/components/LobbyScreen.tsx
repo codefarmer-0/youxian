@@ -38,6 +38,7 @@ interface LobbyScreenProps {
   onlineConnected: boolean;
   announcementText?: string;
   savedOfflineMatch: OfflineSavedSummaryVM | null;
+  offlineSaveIssue?: 'invalid' | 'unavailable' | null;
   onSwitchMode: (target: AppMode) => void;
   onUpdateAudio: (patch: Partial<AudioSettings>) => void;
   onMaxTestAssets?: () => void;
@@ -244,6 +245,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
   onlineConnected,
   announcementText,
   savedOfflineMatch,
+  offlineSaveIssue,
   onSwitchMode,
   onUpdateAudio,
   onMaxTestAssets,
@@ -292,7 +294,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
   const lowHeight = compact && vp.height < 300;
   const smallHeader = !vp.isNarrowPortrait && vp.width < 580;
   const stackLobby = vp.isNarrowPortrait || vp.width < 466;
-  const resumeBelow = stackLobby || vp.width < 760;
+  const saveInSideColumn = !stackLobby && vp.width < 820;
+  const save = offlineSaveIssue ? null : savedOfflineMatch;
   const activeTier = GOLD_TIERS[tierIdx];
   // The development asset grant exceeds even the highest regular room limit.
   const testBalance = Boolean(onMaxTestAssets) && user.coins > GOLD_TIER_CONFIGS.ADVANCED.maxGold;
@@ -341,6 +344,57 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
       }, 450);
     }, 280);
   };
+
+  const hasSaveCard = isOffline && Boolean(save || offlineSaveIssue);
+  const shortStack = hasSaveCard && stackLobby && vp.height < 680;
+  const saveCard = hasSaveCard && (
+    <section aria-label="单机存档" className="game-hud-plaque" style={{
+      width: '100%', minWidth: 0, flexShrink: 0, padding: tight || shortStack ? '6px 8px' : '10px 12px',
+      borderRadius: 14, borderColor: offlineSaveIssue ? '#e99973' : '#e6b647',
+      color: '#f5e2ba', fontSize: 13, lineHeight: 1.45, fontVariantNumeric: 'tabular-nums',
+      display: 'grid', gap: tight || shortStack ? 3 : 5, overflowWrap: 'anywhere',
+    }}>
+      {save ? (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '2px 6px' }}>
+            <strong style={{ color: '#ffe594' }}>单机存档 · 第 {save.roundNumber}/{save.totalRounds} 局</strong>
+            <strong style={{ color: save.myScore < 0 ? '#ffb4a8' : '#a7f3d0' }}>
+              累计 {save.myScore > 0 ? '+' : ''}{save.myScore.toLocaleString('zh-CN')} 分
+            </strong>
+          </div>
+          <div>
+            {save.subMode === 'custom' ? '自定义约局' : save.tierLabel || '金币场'} · {AI_DIFFICULTY_META[save.difficulty].label}
+          </div>
+          <div style={{ fontSize: 12, color: '#e4c899' }}>
+            {save.savedAt ? `保存于 ${save.savedAt}` : '保存时间未知'}
+          </div>
+        </>
+      ) : (
+        <div role="status">
+          <strong style={{ color: '#ffc3a5' }}>{offlineSaveIssue === 'invalid' ? '单机存档已损坏' : '本机存储不可用'}</strong>
+          <div>{offlineSaveIssue === 'invalid' ? '无法继续该对局，可清除损坏的存档。' : '暂时无法读取存档，新对局可能无法保存。'}</div>
+        </div>
+      )}
+      {offlineSaveIssue !== 'unavailable' && (
+        <div style={{ display: 'grid', gridTemplateColumns: save ? 'minmax(0, 1fr) minmax(72px, 38%)' : '1fr', gap: 10, marginTop: 3 }}>
+          {save && (
+            <button type="button" disabled={enteringTable} className="btn-gold"
+              style={{ minHeight: 44, fontSize: 14, padding: '4px 0' }}
+              onClick={() => {
+                soundEngine.playClick();
+                launchWithDive(onResumeOfflineMatch);
+              }}>继续对局</button>
+          )}
+          <button type="button" disabled={enteringTable} className="btn-wood"
+            style={{ minHeight: 44, fontSize: 13, padding: '4px 0', color: '#ffc3b5' }}
+            onClick={() => {
+              soundEngine.playClick();
+              onDiscardSavedOfflineMatch();
+            }}>清除存档</button>
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div
@@ -697,7 +751,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
         >
           <div className="marquee-track">
             {isOffline
-              ? '【单机茶楼】100% 离线畅玩标准闲逸碰胡 · 起手坎落桌 · 三大四清 · 五福主动报警 · 双龙即止 · 自动存档续玩！'
+              ? `【单机茶楼】100% 离线畅玩标准闲逸碰胡 · 起手坎落桌 · 三大四清 · 五福主动报警 · 双龙即止${offlineSaveIssue === 'unavailable' ? '' : ' · 自动存档续玩！'}`
               : announcementText ||
                 '欢迎来到《湘韵·闲逸碰胡》！标准四人碰胡子规则，三大四清、五福报警、双龙、碰后跑包付，文明娱乐，严禁赌博！'}
           </div>
@@ -713,7 +767,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           minHeight: 0,
           display: 'flex',
           flexDirection: stackLobby ? 'column' : 'row',
-          flexWrap: !stackLobby && resumeBelow && isOffline && savedOfflineMatch ? 'wrap' : 'nowrap',
           alignItems: 'safe center',
           justifyContent: stackLobby ? 'flex-start' : 'space-between',
           gap: tight ? 6 : 10,
@@ -722,12 +775,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           overscrollBehavior: 'contain',
         }}
       >
+        {stackLobby && saveCard}
         {/* LEFT: Floating Sculpted 3D Quick-Start Main Plaque (Frosted Translucent Lacquer over 3D Teahouse) */}
         <div
           className="game-plaque-btn lobby-3d-glass"
           style={{
             width: stackLobby ? '100%' : narrowLandscape ? 'clamp(220px, 46vw, 272px)' : 'clamp(262px, 32vw, 318px)',
-            padding: tight ? '3px 6px 6px' : compact ? '8px 10px' : '12px 14px',
+            padding: tight || shortStack ? '3px 6px 6px' : compact ? '8px 10px' : '12px 14px',
             background: isOffline
               ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.86) 0%, rgba(8, 52, 35, 0.91) 62%, rgba(4, 28, 19, 0.94) 100%)'
               : 'linear-gradient(155deg, rgba(154, 24, 28, 0.86) 0%, rgba(88, 13, 16, 0.91) 62%, rgba(46, 6, 8, 0.94) 100%)',
@@ -739,13 +793,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               : '0 5px 0 #2d0506, 0 14px 30px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,240,185,0.45)',
             display: 'flex',
             flexDirection: 'column',
-            gap: tight ? 2 : compact ? 5 : 8,
+            gap: tight || shortStack ? 2 : compact ? 5 : 8,
             flexShrink: 0,
           }}
         >
           <LobbyCardWatermark kind="ingot" />
           <div style={{ position: 'relative', zIndex: 1 }}>
-            <div style={{ display: compact ? 'none' : 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: compact || shortStack ? 'none' : 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span
                 style={{
                   background: isOffline
@@ -760,7 +814,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                   boxShadow: 'inset 0 1px 0 rgba(255, 248, 214, 0.25)',
                 }}
               >
-                {isOffline ? '零流量离线 · 自动存档' : '标准闲逸规则 · 每场 4 局'}
+                {isOffline ? (offlineSaveIssue === 'unavailable' ? '零流量离线' : '零流量离线 · 自动存档') : '标准闲逸规则 · 每场 4 局'}
               </span>
               <img
                 src={EMBLEM_ART_MAP.ingot}
@@ -791,7 +845,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               {isOffline ? '单机金币场' : compact ? '金币场 · 每场4局' : '金币场快速开局'}
               {tight && !isOffline && <span style={{ marginLeft: 6, fontSize: 11 }}>匹配超时自动补AI</span>}
             </h2>
-            <div style={{ display: tight ? 'none' : 'block', fontSize: 12, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
+            <div style={{ display: tight || shortStack ? 'none' : 'block', fontSize: 12, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
               {isOffline ? '标准闲逸规则 · 三档AI随心开打' : '优先匹配真人，匹配超时自动补 AI'}
             </div>
           </div>
@@ -939,112 +993,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           </button>
         </div>
 
-        {/* CENTER: Deliberately Open Scenic Moon-Gate View (optional floating resume scroll at bottom!) */}
-        {!resumeBelow && (
-          <div
-            style={{
-              flex: 1,
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              paddingBottom: 4,
-              pointerEvents: 'none',
-            }}
-          >
-            {isOffline && savedOfflineMatch && (
-              <div
-                className="game-hud-plaque animate-pop"
-                style={{
-                  pointerEvents: 'auto',
-                  padding: '6px 12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  borderRadius: 999,
-                  borderColor: '#fde047',
-                }}
-              >
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fef08a', whiteSpace: 'nowrap' }}>
-                  存档第{savedOfflineMatch.roundNumber}/{savedOfflineMatch.totalRounds}局
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    launchWithDive(onResumeOfflineMatch);
-                  }}
-                  className="btn-gold"
-                  style={{ padding: '3px 11px', fontSize: 11 }}
-                >
-                  继续对局
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onDiscardSavedOfflineMatch();
-                  }}
-                  style={{
-                    padding: '3px 9px',
-                    borderRadius: 999,
-                    background: 'rgba(127, 29, 29, 0.48)',
-                    border: '1px solid rgba(252, 165, 165, 0.48)',
-                    fontSize: 10.5,
-                    color: '#fecaca',
-                    fontWeight: 700,
-                  }}
-                >
-                  放弃
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Narrow Portrait Resume Strip */}
-        {resumeBelow && isOffline && savedOfflineMatch && (
-          <div
-            className="game-hud-plaque"
-            style={{
-              width: '100%',
-              order: stackLobby ? 0 : 1,
-              flexShrink: 0,
-              padding: '7px 11px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <div style={{ fontSize: 11, color: '#fef08a', fontWeight: 800 }}>
-              单机存档 · 第{savedOfflineMatch.roundNumber}/{savedOfflineMatch.totalRounds}局
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  launchWithDive(onResumeOfflineMatch);
-                }}
-                className="btn-gold"
-                style={{ padding: '4px 12px', fontSize: 11 }}
-              >
-                继续对局
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onDiscardSavedOfflineMatch();
-                }}
-                className="btn-wood"
-                style={{ padding: '4px 8px', fontSize: 10.5, color: '#fca5a5' }}
-              >
-                放弃
-              </button>
-            </div>
+        {!stackLobby && !saveInSideColumn && saveCard && (
+          <div style={{ flex: '0 1 310px', minWidth: 0, alignSelf: 'safe flex-end', paddingBottom: 4 }}>
+            {saveCard}
           </div>
         )}
 
@@ -1061,9 +1012,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
             display: 'flex',
             flexDirection: 'column',
             gap: tight ? 4 : compact ? 8 : 11,
-            flexShrink: 0,
+            flex: saveInSideColumn && hasSaveCard ? '0 1 260px' : '0 0 auto',
+            minWidth: 0,
           }}
         >
+          {saveInSideColumn && saveCard}
           {isOffline ? (
             <>
               <GamePlaqueEntry

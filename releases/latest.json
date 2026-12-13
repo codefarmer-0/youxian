@@ -1,17 +1,18 @@
 {
-  "version": "2.11.11",
-  "versionCode": 31,
+  "version": "2.11.12",
+  "versionCode": 32,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "牌桌新增四家牌河记录，逐张区分明摸和打出，战绩回放同步展示来源。",
-    "吃牌提示说明摸牌优先和手打顺位，修复过碰与过吃重复计数。"
+    "单机存退失败可重试或继续，存储不足时保留上次存档，优先保存对局进度。",
+    "大厅展示存档分数、难度和保存时间，清除和覆盖前二次确认，改善小屏触控。",
+    "修复损坏存档误显示、重复结算和保存失败仍提示成功的问题。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=5d07d58ecde0",
-  "sizeBytes": 6714624,
-  "sha256": "5d07d58ecde06eb8393f2faac1ceb7bfaaa9e0775e7f46f226548c62eceb5bb4",
-  "builtAt": "2026-12-13T08:58:47Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=d4a8923afc28",
+  "sizeBytes": 6717277,
+  "sha256": "d4a8923afc287784c1f4970873e3ca6ddcfa9fbcd76e2fdcae1151914c2a6578",
+  "builtAt": "2026-12-13T09:11:23Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

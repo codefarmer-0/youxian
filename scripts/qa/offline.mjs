@@ -3,7 +3,8 @@ import { applyAction, chooseAiActionFromSanitized, deserializeGameState, sanitiz
 import {
   OfflinePracticeSession as Session, getDefaultOfflineGoldConfig, loadOfflineHistory, loadOfflineMatchSnapshot,
   claimOfflineCheckIn, claimOfflineSubsidy, getOfflineCheckInState, getOfflineSubsidyState,
-  loadOfflineProfile, saveOfflineProfile,
+  loadOfflineProfile, saveOfflineProfile, settleOfflineRound, saveOfflineMatchSnapshot, getOfflineSavedSummary,
+  clearOfflineMatchSnapshot, inspectOfflineSave,
 } from './client.mjs';
 import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
@@ -20,6 +21,129 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   setItem: (key, value) => storage.set(key, String(value)),
   removeItem: key => storage.delete(key),
 } });
+
+const snapshotKey = 'yxph_offline_saved_match_v1';
+
+// Restrict only the snapshot so settlement and history still use their real storage paths.
+function withQuota(limit, save) {
+  const write = localStorage.setItem;
+  localStorage.setItem = (key, value) => {
+    if (key === snapshotKey && value.length > limit) throw new DOMException('Storage full', 'QuotaExceededError');
+    write(key, value);
+  };
+  try {
+    return save();
+  } finally {
+    localStorage.setItem = write;
+  }
+}
+
+function failExit(session) {
+  const previous = storage.get(snapshotKey);
+  assert.ok(previous);
+  const expected = session.remainingFrames.at(-1) ?? session.state;
+  assert.equal(withQuota(0, () => session.saveAndExit()), 'failed');
+  assert.equal(storage.get(snapshotKey), previous);
+  assert.equal(session.disposed, false);
+  const hosted = session.hosted;
+  session.toggleHosting();
+  session.nextRound();
+  assert.equal(session.hosted, hosted);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(session.state, expected);
+  count('saveFailedPaused');
+}
+
+// Reopen a settled gold round under several storage limits. Every resumption must
+// preserve the settlement marker, even when all replay frames have been dropped.
+function checkSnapshotFallbacks(log, state) {
+  const original = storage.get(snapshotKey);
+  const snap = loadOfflineMatchSnapshot();
+  const history = loadOfflineHistory();
+  const callbacks = {
+    onState(vm) { assert.equal(vm.roundNumber, state.roundIndex); },
+    onRecordSaved() { assert.fail('Duplicate history on restore'); },
+    onRoundGoldDelta() { assert.fail('Duplicate payout on restore'); },
+  };
+  assert.ok(snap.roundRecorded);
+  assert.equal(saveOfflineMatchSnapshot(snap), 'full');
+  const full = storage.get(snapshotKey);
+  const empty = JSON.stringify({ ...JSON.parse(full), packedFrames: [] });
+  // Leave room for timestamp changes but less than a single additional frame.
+  const limits = { partial: full.length - 100, stateOnly: empty.length + 100 };
+  const attempts = [];
+  log.events.push({ snapshotRound: state.roundIndex, attempts });
+  try {
+    const changed = { ...snap, savedAt: 'new snapshot' };
+    assert.equal(withQuota(0, () => saveOfflineMatchSnapshot(changed)), 'failed');
+    assert.equal(storage.get(snapshotKey), full);
+    for (const [status, quota] of Object.entries(limits)) {
+      storage.set(snapshotKey, full);
+      const session = Session.resumeFromStorage(callbacks);
+      assert.ok(session);
+      const actual = withQuota(quota, () => session.saveAndExit());
+      assert.equal(actual, status);
+      const saved = loadOfflineMatchSnapshot();
+      const length = saved.replayFrames.length;
+      attempts.push({ status: actual, quota, frames: length, original: snap.replayFrames.length });
+      assert.ok(session.disposed);
+      assert.equal(saved.roundRecorded, true);
+      assert.equal(getOfflineSavedSummary().myScore, state.players[0].totalScore);
+      if (status === 'partial') {
+        assert.equal(length, 25);
+        assert.deepEqual(saved.replayFrames, snap.replayFrames.slice(-length));
+      } else assert.equal(length, 0);
+      const resumed = Session.resumeFromStorage(callbacks);
+      assert.ok(resumed);
+      assert.equal(JSON.stringify(resumed.state), JSON.stringify(state));
+      assert.deepEqual(resumed.replayFrames, saved.replayFrames);
+      failExit(resumed);
+      const previous = storage.get(snapshotKey);
+      resumed.dispose(false);
+      assert.ok(resumed.disposed);
+      assert.equal(storage.get(snapshotKey), previous);
+      count(status === 'partial' ? 'savePartial' : 'saveStateOnly');
+    }
+    storage.set(snapshotKey, full);
+    const read = localStorage.getItem;
+    localStorage.getItem = () => { throw new Error('Storage unavailable'); };
+    try {
+      assert.deepEqual(inspectOfflineSave(), { summary: null, issue: 'unavailable' });
+      assert.equal(Session.resumeFromStorage(callbacks), null);
+      assert.equal(storage.get(snapshotKey), full);
+      count('saveUnavailable');
+    } finally {
+      localStorage.getItem = read;
+    }
+    const remove = localStorage.removeItem;
+    localStorage.removeItem = () => { throw new Error('Storage unavailable'); };
+    try {
+      assert.equal(clearOfflineMatchSnapshot(), false);
+      assert.equal(storage.get(snapshotKey), full);
+    } finally {
+      localStorage.removeItem = remove;
+    }
+    assert.equal(clearOfflineMatchSnapshot(), true);
+    assert.equal(storage.has(snapshotKey), false);
+    assert.deepEqual(inspectOfflineSave(), { summary: null, issue: null });
+    for (const raw of ['{', JSON.stringify({ ...snap, serializedState: '{' }),
+      JSON.stringify({ ...snap, serializedState: JSON.stringify({ version: 1, state: {} }) })]) {
+      storage.set(snapshotKey, raw);
+      assert.deepEqual(inspectOfflineSave(), { summary: null, issue: 'invalid' });
+      assert.equal(getOfflineSavedSummary(), null);
+      assert.equal(Session.resumeFromStorage(callbacks), null);
+      assert.equal(storage.get(snapshotKey), raw);
+      count('saveCorrupt');
+    }
+    assert.equal(saveOfflineMatchSnapshot({ ...snap, replayFrames: [null] }), 'stateOnly');
+    assert.equal(loadOfflineMatchSnapshot().serializedState, snap.serializedState);
+    assert.deepEqual(loadOfflineMatchSnapshot().replayFrames, []);
+    assert.deepEqual(loadOfflineHistory(), history);
+    count('saveNoDuplicate');
+  } finally {
+    storage.set(snapshotKey, original);
+  }
+}
 
 // The receipt and balance must either both persist or both remain claimable.
 function checkDailyRewards() {
@@ -53,6 +177,27 @@ function checkDailyRewards() {
   storage.clear();
 }
 checkDailyRewards();
+
+function checkRoundSettlementOnce() {
+  const profile = { ...loadOfflineProfile(), coins: 1000, gamesPlayed: 7, wins: 3 };
+  saveOfflineProfile(profile);
+  const settleWin = current => settleOfflineRound(current, 'qa-round-1', 125, true);
+  function checkTotals(current) {
+    assert.equal(current.coins, 1125);
+    assert.equal(current.gamesPlayed, 8);
+    assert.equal(current.wins, 4);
+  }
+  const first = settleWin(profile);
+  checkTotals(first);
+  checkTotals(settleWin(first));
+  const reloaded = loadOfflineProfile();
+  checkTotals(reloaded);
+  checkTotals(settleWin(reloaded));
+  checkTotals(loadOfflineProfile());
+  count('settlementOnce');
+  storage.clear();
+}
+checkRoundSettlementOnce();
 
 function manual(session, vm) {
   const action = chooseAiActionFromSanitized(vm.rawSanitized, 'NORMAL');
@@ -111,6 +256,7 @@ function play(log, options, initialSeed) {
   log.options = options;
   log.seed = initialSeed;
   log.history = [];
+  log.payouts = [];
   let session, vm, record, gold;
   const actions = [];
   const callbacks = {
@@ -123,7 +269,11 @@ function play(log, options, initialSeed) {
       count('riverTableFrames');
     },
     onRecordSaved(value) { assert.ok(!record); record = value; },
-    onRoundGoldDelta(delta, won) { assert.ok(!gold); gold = { delta, won }; },
+    onRoundGoldDelta(delta, won) {
+      assert.ok(!gold);
+      gold = { delta, won };
+      log.payouts.push(gold);
+    },
     onFx(fx) {
       const state = session.state;
       log.events.push({ fx, seq: state.seq });
@@ -140,7 +290,15 @@ function play(log, options, initialSeed) {
   function resume(kind) {
     const expected = session.remainingFrames.at(-1) ?? session.state;
     const size = session.replayFrames.length + session.remainingFrames.length;
-    session.dispose(true);
+    if (kind === 'turnResume') {
+      session.dispose(true);
+    } else {
+      failExit(session);
+      assert.equal(session.saveAndExit(), 'full');
+      assert.ok(session.disposed);
+      assert.equal(timers.size, 0);
+      count('saveRetry');
+    }
     session = Session.resumeFromStorage(callbacks);
     assert.ok(session);
     checkRiverView(vm.rawSanitized, session.state);
@@ -203,6 +361,14 @@ function play(log, options, initialSeed) {
           }
           if (session.hosted && id % 8 === 0 && actions.length >= 6) session.toggleHosting();
         }
+        if (!session.isStepping && session.aiTimer !== null && !stats.saveContinued) {
+          failExit(session);
+          session.continueAfterSaveFailure();
+          assert.ok(timers.has(session.aiTimer));
+          assert.equal(timers.size, 1);
+          log.events.push({ saveContinued: true, round, seq: session.state.seq });
+          count('saveContinued');
+        }
         const timer = session.stepTimer ?? session.aiTimer;
         if (timer === null) manual(session, vm);
         else {
@@ -213,6 +379,9 @@ function play(log, options, initialSeed) {
       }
     } finally { Session.prototype.execute = execute; }
     if (round < options.config.rounds && id % 2 === 1) resume('roundResume');
+    if (!stats.saveNoDuplicate && options.subMode === 'gold' && round < options.config.rounds && session.replayFrames.length > 25) {
+      checkSnapshotFallbacks(log, session.state);
+    }
     const result = session.state.roundResult;
     assert.equal(record.rounds, round);
     assert.equal(record.myDelta, result.roundDeltas[0]);
@@ -242,9 +411,14 @@ function play(log, options, initialSeed) {
     } else assert.deepEqual(vm.roundResult.playerDeltas.map(p => p.delta), result.roundDeltas);
     settle(session.state, seed, actions);
     count(options.difficulty);
+    assert.equal(log.payouts.length, round);
     if (session.hosted) session.toggleHosting();
   }
-  session.dispose();
+  assert.equal(session.saveAndExit(), 'finished');
+  assert.ok(session.disposed);
+  assert.equal(getOfflineSavedSummary(), null);
+  assert.equal(timers.size, 0);
+  count('saveFinished');
 }
 
 // 25 x 4 + 13 x 8 + 6 x 16 = 300 rounds per difficulty. Seed 1768 opens with seven pairs.
@@ -264,5 +438,14 @@ for (const [lane, difficulty] of ['EASY', 'NORMAL', 'HARD'].entries()) {
     }, seed));
   }
 }
+assert.equal(stats.saveFinished, stats.matches);
+assert.equal(stats.saveRetry, stats.animationResume + stats.roundResume);
+assert.equal(stats.saveContinued, 1);
+assert.equal(stats.saveUnavailable, 1);
+assert.equal(stats.saveFailedPaused, stats.saveRetry + stats.saveContinued + stats.savePartial + stats.saveStateOnly);
+assert.equal(stats.savePartial, 1);
+assert.equal(stats.saveStateOnly, 1);
+assert.equal(stats.saveCorrupt, 3);
+assert.equal(stats.saveNoDuplicate, 1);
 assert.equal(stats.legacyRiver, 1);
 assert.equal(stats.historyChecked, 900);

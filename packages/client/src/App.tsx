@@ -1,3 +1,4 @@
+import { ModalShell } from './components/ModalShell';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GOLD_TIER_CONFIGS,
@@ -26,7 +27,6 @@ import {
   type FlyingPropVM,
   type LeaderboardEntryVM,
   type MatchRecordVM,
-  type OfflineSavedSummaryVM,
   type RoomConfigVM,
   type RoundSettlementVM,
   type ShopItemVM,
@@ -75,7 +75,9 @@ import {
   claimOfflineSubsidy,
   clearOfflineMatchSnapshot,
   getOfflineCheckInState,
-  getOfflineSavedSummary,
+  inspectOfflineSave,
+  settleOfflineRound,
+  type OfflineSaveResult,
   getOfflineSubsidyState,
   loadOfflineHistory,
   loadOfflineProfile,
@@ -382,9 +384,8 @@ export const App: React.FC = () => {
   // Offline Match & Save State
   const [offlineTable, setOfflineTable] = useState<TableStateVM | null>(null);
   const offlineRef = useRef<OfflinePracticeSession | null>(null);
-  const [savedOfflineMatch, setSavedOfflineMatch] = useState<OfflineSavedSummaryVM | null>(() =>
-    getOfflineSavedSummary(),
-  );
+  const [{ summary: savedOfflineMatch, issue: offlineSaveIssue }, setOfflineSave] = useState(inspectOfflineSave);
+  const [saveDialog, setSaveDialog] = useState<'clear' | 'failed' | OfflineLaunchOptions | null>(null);
   const [offlineSetupSubMode, setOfflineSetupSubMode] = useState<'gold' | 'custom'>('custom');
 
   // Visual FX & Chat bubbles & History & Flying Props & Toasts & Modals
@@ -468,7 +469,7 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshSavedSummary = useCallback(() => {
-    setSavedOfflineMatch(getOfflineSavedSummary());
+    setOfflineSave(inspectOfflineSave());
   }, []);
 
   const lobbyRequest = useRef(0);
@@ -564,7 +565,7 @@ export const App: React.FC = () => {
       setOfflineUser(loadOfflineProfile());
       setOfflineSignIn(getOfflineCheckInState());
       setOfflineRelief(getOfflineSubsidyState());
-      setSavedOfflineMatch(getOfflineSavedSummary());
+      setOfflineSave(inspectOfflineSave());
       setAppMode('offline');
       return;
     }
@@ -984,30 +985,40 @@ export const App: React.FC = () => {
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
-    () => ({
-      onState: setOfflineTable,
-      onFx: pushFx,
-      onRecordSaved: (rec: MatchRecordVM) => {
-        setOfflineHistory((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)].slice(0, 25));
-      },
-      onRoundGoldDelta: (delta: number, isWin: boolean) => {
-        setOfflineUser((prev) => {
-          const next: UserProfileVM = {
-            ...prev,
-            coins: Math.max(0, prev.coins + delta),
-            gamesPlayed: (prev.gamesPlayed || 0) + 1,
-            wins: (prev.wins || 0) + (isWin ? 1 : 0),
-          };
-          saveOfflineProfile(next);
-          return next;
-        });
-      },
-      onSaveChanged: refreshSavedSummary,
-    }),
-    [pushFx, refreshSavedSummary],
+    () => {
+      let lastResult: OfflineSaveResult | 'finished' | undefined;
+      return {
+        onState: setOfflineTable,
+        onFx: pushFx,
+        onRecordSaved: (rec: MatchRecordVM) => {
+          setOfflineHistory((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)].slice(0, 25));
+        },
+        onRoundGoldDelta: (delta: number, won: boolean, roundId: string) => {
+          setOfflineUser(prev => settleOfflineRound(prev, roundId, delta, won));
+        },
+        onSaveChanged: (result: OfflineSaveResult | 'finished') => {
+          if (result === lastResult) return;
+          if (result === 'failed') showToast('自动保存失败，请检查设备存储空间或权限');
+          else if (result === 'partial') showToast('进度已保存，回放仅保留最近 25 步');
+          else if (result === 'stateOnly') showToast('进度已保存，未能保存本局回放');
+          else if (lastResult === 'failed' && result === 'full') showToast('自动保存已恢复');
+          lastResult = result;
+        },
+      };
+    },
+    [pushFx, showToast],
   );
 
-  const launchOfflineMatch = (opts: OfflineLaunchOptions) => {
+  const launchOfflineMatch = (opts: OfflineLaunchOptions, confirmed = false) => {
+    if (!confirmed) {
+      const save = inspectOfflineSave();
+      setOfflineSave(save);
+      if (save.summary || save.issue) {
+        setSaveDialog(opts);
+        return;
+      }
+    }
+    setSaveDialog(null);
     offlineRef.current?.dispose(false);
     const tierLabel = opts.subMode === 'gold' && opts.tier ? GOLD_TIER_CONFIGS[opts.tier].name : undefined;
     const session = OfflinePracticeSession.startNew(
@@ -1029,27 +1040,12 @@ export const App: React.FC = () => {
   };
 
   const handleStartOfflineQuickGold = (tier: GoldTier, difficulty: AiDifficultyVM) => {
-    const { config, tierLabel } = getDefaultOfflineGoldConfig(tier);
-    offlineRef.current?.dispose(false);
-    const session = OfflinePracticeSession.startNew(
-      {
-        playerName: offlineUser.nickname,
-        playerAvatar: offlineUser.avatar,
-        config,
-        difficulty,
-        subMode: 'gold',
-        tierLabel,
-      },
-      createOfflineCallbacks(),
-    );
-    offlineRef.current = session;
-    setAppMode('offline');
-    writeLastMode('offline');
-    setModal(null);
+    const { config } = getDefaultOfflineGoldConfig(tier);
+    launchOfflineMatch({ config, difficulty, subMode: 'gold', tier });
   };
 
   const handleResumeOfflineMatch = () => {
-    offlineRef.current?.dispose(true);
+    if (offlineRef.current) return;
     const resumed = OfflinePracticeSession.resumeFromStorage(createOfflineCallbacks());
     if (!resumed) {
       showToast('单机存档已失效或不存在，请重新开局');
@@ -1063,9 +1059,10 @@ export const App: React.FC = () => {
   };
 
   const handleDiscardSavedOfflineMatch = () => {
-    clearOfflineMatchSnapshot();
+    const cleared = clearOfflineMatchSnapshot();
+    setSaveDialog(null);
     refreshSavedSummary();
-    showToast('已清除上次单机存档');
+    showToast(cleared ? '已清除上次单机存档' : '清除失败，请检查设备存储权限');
   };
 
   // ---- Auth & Dual-Mode Switching Handlers ----
@@ -1128,7 +1125,7 @@ export const App: React.FC = () => {
     setOfflineUser(profile);
     setOfflineSignIn(getOfflineCheckInState());
     setOfflineRelief(getOfflineSubsidyState());
-    setSavedOfflineMatch(getOfflineSavedSummary());
+    setOfflineSave(inspectOfflineSave());
     setAppMode('offline');
     writeLastMode('offline');
     setModal(null);
@@ -1175,17 +1172,17 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = () => {
-    resetTableTransients();
+    if (offlineRef.current) {
+      setModal(null);
+      if (!exitOffline()) return;
+    } else {
+      resetTableTransients();
+    }
     if (appMode === 'online') {
       api.logout();
       clearTokens();
       gameWs.disconnect();
       resetOnlineUser();
-    }
-    if (offlineRef.current) {
-      offlineRef.current.dispose(true);
-      offlineRef.current = null;
-      setOfflineTable(null);
     }
     setLoginInitialMode(appMode === 'offline' ? 'offline' : 'online');
     setAppMode(null);
@@ -1528,17 +1525,37 @@ export const App: React.FC = () => {
   const hasOtherHumans = appMode === 'online' && onlineRoom?.players.some(
     player => player && !player.isAi && player.userId !== onlineUser?.id,
   );
+  const exitOffline = (discard = false) => {
+    const session = offlineRef.current;
+    if (!session) return;
+    if (discard) session.dispose(false);
+    else {
+      const result = session.saveAndExit();
+      if (result === 'failed') {
+        setSaveDialog('failed');
+        showToast('保存失败，请检查存储空间或权限');
+        return;
+      }
+      if (result === 'full') showToast('单机进度已保存，可在大厅继续对局');
+      if (result === 'partial') showToast('进度已保存，回放仅保留最近 25 步');
+      if (result === 'stateOnly') showToast('进度已保存，未能保存本局回放');
+    }
+    offlineRef.current = null;
+    setSaveDialog(null);
+    setOfflineTable(null);
+    resetTableTransients();
+    refreshSavedSummary();
+    return true;
+  };
+
+  const cancelSaveDialog = () => {
+    if (saveDialog === 'failed') offlineRef.current?.continueAfterSaveFailure();
+    setSaveDialog(null);
+  };
+
   const handleLeaveTable = () => {
     if (appMode === 'offline' && offlineRef.current) {
-      const finished = offlineTable?.phase === 'match_end';
-      offlineRef.current.dispose(!finished);
-      offlineRef.current = null;
-      setOfflineTable(null);
-      resetTableTransients();
-      refreshSavedSummary();
-      if (!finished) {
-        showToast('单机进度已自动保存，可随时在大厅继续对局');
-      }
+      exitOffline();
       return;
     }
 
@@ -2035,7 +2052,7 @@ export const App: React.FC = () => {
   };
 
   const isAnyModalOpen = Boolean(
-    modal ||
+    modal || saveDialog ||
       showUpdateModal ||
       (matchingState && appMode === 'online') ||
       activeTable?.roundResult ||
@@ -2222,6 +2239,7 @@ export const App: React.FC = () => {
             onlineConnected={wsStatus === 'connected'}
           announcementText={announcementText}
           savedOfflineMatch={savedOfflineMatch}
+          offlineSaveIssue={offlineSaveIssue}
           onSwitchMode={handleSwitchMode}
           onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
           onMaxTestAssets={import.meta.env.DEV ? () => {
@@ -2242,7 +2260,7 @@ export const App: React.FC = () => {
             setModal('offlineSetup');
           }}
           onResumeOfflineMatch={handleResumeOfflineMatch}
-          onDiscardSavedOfflineMatch={handleDiscardSavedOfflineMatch}
+          onDiscardSavedOfflineMatch={() => setSaveDialog('clear')}
           onRequireOnline={handleRequireOnline}
           onOpenShop={() => setModal('shop')}
           onOpenSignIn={() => void openReward('signIn')}
@@ -2273,7 +2291,7 @@ export const App: React.FC = () => {
         <OfflineSetupModal
           initialSubMode={offlineSetupSubMode}
           localCoins={offlineUser.coins}
-          onClose={() => setModal(null)}
+          onClose={() => { if (!saveDialog) setModal(null); }}
           onStart={launchOfflineMatch}
         />
       )}
@@ -2436,6 +2454,33 @@ export const App: React.FC = () => {
         <UpdateModal info={updateInfo} onClose={() => setShowUpdateModal(false)} />
       )}
       </Suspense>
+
+      {saveDialog && (
+        <ModalShell width={390} onClose={cancelSaveDialog}
+          title={saveDialog === 'failed' ? '保存失败' : saveDialog === 'clear' ? '清除单机存档？' : '开始新对局？'}>
+          <p style={{ fontSize: 15, lineHeight: 1.6, margin: '4px 0 16px', color: '#ffe5b0' }}>
+            {saveDialog === 'failed' ? '请检查设备存储空间或权限后重试。直接退出会丢失上次保存后的进度。'
+              : saveDialog === 'clear' ? '清除后无法继续这场对局，历史战绩会保留。'
+              : offlineSaveIssue === 'unavailable' ? '当前无法读取存档。存储恢复后，新对局自动保存时会覆盖原有进度。'
+              : '新对局保存后会覆盖现有单机存档，原对局将无法继续。'}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <button className="btn-wood" style={{ minHeight: 44 }} onClick={cancelSaveDialog}>
+              {saveDialog === 'failed' ? '继续对局' : '取消'}
+            </button>
+            {saveDialog === 'failed' ? (
+              <>
+                <button className="btn-gold" style={{ minHeight: 44 }} onClick={() => exitOffline()}>重试保存</button>
+                <button className="btn-wood" style={{ minHeight: 44, gridColumn: '1 / -1' }} onClick={() => exitOffline(true)}>放弃未保存进度并退出</button>
+              </>
+            ) : saveDialog === 'clear' ? (
+              <button className="btn-red" style={{ minHeight: 44 }} onClick={handleDiscardSavedOfflineMatch}>确认清除</button>
+            ) : (
+              <button className="btn-gold" style={{ minHeight: 44 }} onClick={() => launchOfflineMatch(saveDialog, true)}>确认开局</button>
+            )}
+          </div>
+        </ModalShell>
+      )}
 
       {/* Online Quick Match Live Dialog (with Sculpted Auspicious Compass & Instant AI-Fill!) */}
       {matchingState && appMode === 'online' && (() => {
