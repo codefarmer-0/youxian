@@ -116,23 +116,23 @@ const ReplayViewerModal = lazy(() => import('./components/ReplayViewerModal').th
 /** Isolated Matchmaking Elapsed Timer (eliminates root <App /> 500ms re-render storm!) */
 const MatchElapsedClock: React.FC<{
   startedAt: number;
+  aiFillAt?: number;
+  pending?: 'cancel' | 'fill';
+  tier: GoldTier;
   queueCount: number;
   isUltraShortMatch: boolean;
   onFillAi: () => void;
   onCancel: () => void;
-}> = React.memo(({ startedAt, queueCount, isUltraShortMatch, onFillAi, onCancel }) => {
-  const [elapsedSec, setElapsedSec] = useState(() =>
-    Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
-  );
-
+}> = React.memo(({ startedAt, aiFillAt, pending, tier, queueCount, isUltraShortMatch, onFillAi, onCancel }) => {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
-    const id = window.setInterval(() => {
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
-    }, 1000);
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
-  }, [startedAt]);
-
+  }, [aiFillAt]);
+  const elapsedSec = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const remaining = aiFillAt === undefined ? undefined : Math.max(0, Math.ceil((aiFillAt - now) / 1000));
+  const config = GOLD_TIER_CONFIGS[tier];
   const waitedLong = elapsedSec >= 5;
   return (
     <>
@@ -145,31 +145,31 @@ const MatchElapsedClock: React.FC<{
             fontVariantNumeric: 'tabular-nums',
           }}
         >
-          当前 {queueCount}/4 位牌友匹配中 · 已等待 {elapsedSec}s
+          {queueCount}/4 人 · {remaining === undefined ? `已等待 ${elapsedSec} 秒` : remaining ? `约 ${remaining} 秒后 AI 补位` : '正在安排牌桌'}
         </div>
-        <div style={{ fontSize: 11, color: waitedLong ? '#fde68a' : '#d7c094', fontWeight: waitedLong ? 700 : 500 }}>
-          {waitedLong
-            ? `已等待 ${elapsedSec}s · 可点击下方按钮秒配 AI 开局`
-            : '若不想等待，可随时选 AI 凑齐开局'}
+        <div style={{ fontSize: 12, color: '#fde68a' }}>
+          每场 4 局 · 底分 {config.baseScore} · 开局收 {config.serviceFee} 金币
         </div>
       </div>
 
       <div style={{ display: 'flex', gap: 10, justifyContent: 'center', width: '100%', flexWrap: 'wrap', marginTop: 1 }}>
         <button
           type="button"
+          disabled={!!pending}
           onClick={onFillAi}
           className={`btn-gold animate-pulse-gold${waitedLong ? ' claimable-sheen-card' : ''}`}
           style={{ padding: isUltraShortMatch ? '6px 18px' : '8px 20px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
         >
-          AI凑人立即开局
+          {pending === 'fill' ? '正在开局…' : 'AI凑人立即开局'}
         </button>
         <button
           type="button"
+          disabled={!!pending}
           onClick={onCancel}
           className="btn-wood"
           style={{ padding: isUltraShortMatch ? '6px 16px' : '8px 18px', fontSize: 13, minHeight: isUltraShortMatch ? 32 : 36 }}
         >
-          取消匹配
+          {pending === 'cancel' ? '取消中…' : '取消匹配'}
         </button>
       </div>
     </>
@@ -539,21 +539,30 @@ export const App: React.FC = () => {
     tier: GoldTier;
     queueCount: number;
     startedAt: number;
+    aiFillAt?: number;
+    pending?: 'cancel' | 'fill';
   } | null>(null);
+
+  const respondToMatch = useCallback((pending: 'cancel' | 'fill') => {
+    if (!matchingState || matchingState.pending) return;
+    soundEngine.playClick();
+    const sent = gameWs.send(pending === 'cancel' ? { type: 'CANCEL_MATCH' } : { type: 'QUICK_MATCH_FILL_AI' });
+    if (sent) setMatchingState({ ...matchingState, pending });
+    else showToast('连接中断，请稍后重试');
+  }, [matchingState, showToast]);
 
   useEffect(() => {
     if (!matchingState) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        gameWs.send({ type: 'CANCEL_MATCH' });
-        setMatchingState(null);
+        respondToMatch('cancel');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [matchingState]);
+  }, [matchingState, respondToMatch]);
 
   useEffect(() => {
     if (appMode !== 'online' || wsStatus !== 'connected') {
@@ -598,6 +607,12 @@ export const App: React.FC = () => {
           setMatchingState(null);
           onlineRoomRef.current = msg.room;
           setOnlineRoom(msg.room);
+          if (msg.room.config.roomMode === 'GOLD') {
+            setOnlineUser(user => {
+              const self = msg.room.players.find(player => player?.userId === user?.id);
+              return user && self && user.coins !== self.gold ? { ...user, coins: self.gold } : user;
+            });
+          }
           setTurnDeadlineAt(msg.room.turnDeadlineAt ?? null);
           setModal((prev) =>
             prev === 'createRoom' || prev === 'joinRoom' || prev === 'teahouse' ? null : prev,
@@ -845,6 +860,8 @@ export const App: React.FC = () => {
               tier: msg.tier || prev?.tier || 'BEGINNER',
               queueCount: typeof msg.queueCount === 'number' && msg.queueCount > 0 ? msg.queueCount : prev?.queueCount ?? 1,
               startedAt: prev?.startedAt ?? Date.now(),
+              pending: prev?.pending,
+              aiFillAt: msg.aiFillInMs === undefined ? undefined : Date.now() + msg.aiFillInMs,
             }));
           } else if (msg.status === 'MATCHED' || msg.status === 'CANCELLED') {
             setMatchingState(null);
@@ -854,7 +871,10 @@ export const App: React.FC = () => {
           }
           break;
         case 'ERROR':
-          setMatchingState(null);
+          setMatchingState(prev => {
+            if (!prev || prev.queueCount === 0 || msg.code === 'NOT_IN_MATCH_QUEUE') return null;
+            return { ...prev, pending: undefined };
+          });
           inFlightActionRef.current = null;
           setJoinError(msg.message);
           showToast(msg.message);
@@ -1084,8 +1104,9 @@ export const App: React.FC = () => {
       showToast('联机连接尚未就绪，请稍候或切换单机模式');
       return;
     }
-    gameWs.send({ type: 'QUICK_MATCH', tier });
-    setMatchingState({ tier, queueCount: 1, startedAt: Date.now() });
+    if (gameWs.send({ type: 'QUICK_MATCH', tier })) {
+      setMatchingState({ tier, queueCount: 0, startedAt: Date.now() });
+    } else showToast('连接中断，请稍后重试');
   };
 
   const handleCreateRoom = (cfg: RoomConfigVM) => {
@@ -2012,6 +2033,7 @@ export const App: React.FC = () => {
             <RoundResultModal
               result={activeTable.roundResult}
               mySeat={activeTable.mySeat}
+              goldPlayer={appMode === 'online' ? onlineRoom?.players[activeTable.mySeat] : undefined}
               baseScore={activeTable.config.baseScore}
               leaveLabel={hasOtherHumans ? activeTable.config.mode === 'gold' ? null : '申请解散' : undefined}
               waitingForNext={appMode === 'online' && onlineRoom?.nextRoundReadySeats?.some(seat => seat === activeTable.mySeat)}
@@ -2034,6 +2056,7 @@ export const App: React.FC = () => {
             <FinalResultModal
               summary={activeTable.finalResult}
               mySeat={activeTable.mySeat}
+              goldPlayer={appMode === 'online' ? onlineRoom?.players[activeTable.mySeat] : undefined}
               baseScore={activeTable.config.baseScore}
               reconnecting={appMode === 'online' && wsStatus !== 'connected'}
               playAgainLabel={appMode === 'offline' ? undefined : activeTable.config.mode === 'gold'
@@ -2054,7 +2077,14 @@ export const App: React.FC = () => {
                   const cfg = onlineRoom.config;
                   handleLeaveTable();
                   if (cfg.roomMode === 'GOLD') {
-                    handleQuickMatch(cfg.goldTier ?? 'BEGINNER');
+                    const tier = cfg.goldTier ?? 'BEGINNER';
+                    const { minGold, maxGold, name } = GOLD_TIER_CONFIGS[tier];
+                    const balance = onlineRoom.players[activeTable.mySeat]?.gold;
+                    if (balance !== undefined && (balance < minGold || (!import.meta.env.DEV && balance > maxGold))) {
+                      showToast(`${name}需 ${minGold} 至 ${maxGold} 金币，当前 ${balance}，请重新选场`);
+                      return;
+                    }
+                    handleQuickMatch(tier);
                   } else {
                     gameWs.send({ type: 'CREATE_ROOM', config: cfg, clubId: cfg.clubId });
                   }
@@ -2314,11 +2344,7 @@ export const App: React.FC = () => {
         return (
           <div
             className="modal-backdrop"
-            onClick={() => {
-              soundEngine.playClick();
-              gameWs.send({ type: 'CANCEL_MATCH' });
-              setMatchingState(null);
-            }}
+            onClick={() => respondToMatch('cancel')}
           >
             <div
               role="dialog"
@@ -2327,7 +2353,7 @@ export const App: React.FC = () => {
               className="wood-panel animate-pop"
               style={{
                 position: 'relative',
-                width: 'min(392px, 92vw)',
+                width: 'min(392px, 96vw)', maxHeight: '96dvh', overflowY: 'auto',
                 padding: isUltraShortMatch ? '11px 16px 12px' : '15px 18px 15px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -2448,15 +2474,11 @@ export const App: React.FC = () => {
                 startedAt={matchingState.startedAt}
                 queueCount={matchingState.queueCount}
                 isUltraShortMatch={isUltraShortMatch}
-                onFillAi={() => {
-                  soundEngine.playClick();
-                  gameWs.send({ type: 'QUICK_MATCH_FILL_AI' });
-                }}
-                onCancel={() => {
-                  soundEngine.playClick();
-                  gameWs.send({ type: 'CANCEL_MATCH' });
-                  setMatchingState(null);
-                }}
+                tier={matchingState.tier}
+                pending={matchingState.pending}
+                aiFillAt={matchingState.aiFillAt}
+                onFillAi={() => respondToMatch('fill')}
+                onCancel={() => respondToMatch('cancel')}
               />
             </div>
           </div>

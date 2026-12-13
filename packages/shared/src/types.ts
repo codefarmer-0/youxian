@@ -391,6 +391,12 @@ export interface RoomPlayerInfo {
   isOnline: boolean;
   isAutoPlay: boolean;
   autoPlayReason?: 'TIMEOUT';
+  goldSettlement?: {
+    serviceFee: number;
+    roundDelta: number;
+    /** Actual cumulative change including the one-time service fee. */
+    matchDelta: number;
+  };
   gold: number;
   score: number;
 }

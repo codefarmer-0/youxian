@@ -2157,6 +2157,7 @@ test('v2.4.1 optional AI fill: ADD_AI / REMOVE_AI, human priority over AI, owner
       (m) => m.type === 'MATCH_STATUS' && m.status === 'MATCHING' && m.queueCount === 1
     );
     assert.equal(q1First.queueCount, 1);
+    assert.ok(q1First.aiFillInMs && q1First.aiFillInMs > 0);
 
     c2.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
     const q1Second = await c1.waitFor<Extract<ServerMessage, { type: 'MATCH_STATUS' }>>(
@@ -2167,6 +2168,8 @@ test('v2.4.1 optional AI fill: ADD_AI / REMOVE_AI, human priority over AI, owner
     );
     assert.equal(q1Second.queueCount, 2);
     assert.equal(q2Second.queueCount, 2);
+    assert.equal(q1Second.aiFillInMs, q2Second.aiFillInMs);
+    assert.ok(q2Second.aiFillInMs !== undefined && q2Second.aiFillInMs <= q1First.aiFillInMs);
 
     // c3 joins (queueCount -> 3), then cancels (remaining c1 & c2 receive queueCount -> 2)
     c3.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });

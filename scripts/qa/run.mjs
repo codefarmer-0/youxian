@@ -18,7 +18,7 @@ for (const name of ['shared', 'server']) {
 }
 const require = createRequire(join(root, 'packages/server/package.json'));
 cpSync(dirname(require.resolve('ws/package.json')), join(out, 'node_modules/ws'), { recursive: true });
-for (const file of ['checks.mjs', 'offline.mjs', 'online.mjs', 'reconnect.mjs']) {
+for (const file of ['checks.mjs', 'offline.mjs', 'online.mjs', 'gold.mjs', 'reconnect.mjs']) {
   cpSync(new URL(file, import.meta.url), join(out, file));
 }
 await build({
@@ -48,7 +48,8 @@ function suite(name) {
   const cwd = join(out, name);
   mkdirSync(cwd);
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(out, `${name}.mjs`)], {
+    const script = name === 'gold' ? 'online' : name;
+    const child = spawn(process.execPath, [join(out, `${script}.mjs`), name], {
       cwd, stdio: 'inherit', env: { NODE_ENV: 'test' },
     });
     child.on('error', reject);
@@ -56,7 +57,7 @@ function suite(name) {
   });
 }
 
-const names = ['offline', 'online', 'reconnect'];
+const names = ['offline', 'online', 'reconnect', 'gold'];
 const results = await Promise.allSettled(names.map(suite));
 const summary = {};
 for (const [index, name] of names.entries()) {
@@ -66,7 +67,8 @@ for (const [index, name] of names.entries()) {
     process.exitCode = 1;
   } else {
     summary[name] = JSON.parse(readFileSync(join(out, name, 'stats.json')));
-    if (name !== 'reconnect' && summary[name].rounds !== 900) process.exitCode = 1;
+    const expected = { offline: 900, online: 900, gold: 12 };
+    if (name in expected && summary[name].rounds !== expected[name]) process.exitCode = 1;
   }
 }
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2));

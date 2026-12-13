@@ -93,6 +93,7 @@ export type ServerMessage =
       tier?: GoldTier;
       roomCode?: string;
       queueCount?: number;
+      aiFillInMs?: number;
     }
   | { type: 'PLAYER_PRESENCE'; seat: SeatIndex; isOnline: boolean; isAutoPlay: boolean; autoPlayReason?: 'TIMEOUT' }
   | { type: 'ANNOUNCEMENT'; announcement: Announcement };

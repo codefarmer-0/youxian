@@ -1,3 +1,4 @@
+import type { RoomPlayerInfo } from '@youxian/shared';
 import { useCopyText } from './useCopyText';
 import React, { useEffect, useState } from 'react';
 import { FinalSettlementVM, RoundSettlementVM } from '../types/viewModel';
@@ -122,16 +123,33 @@ const SettlementActions: React.FC<{
 };
 
 /* ===== 单局结算弹窗 (Round Settlement — v2.3.0 Three-State Crest + Gold Fan Seals + Copy Report) ===== */
+function GoldReceipt({ player, roundScore }: { player?: RoomPlayerInfo | null; roundScore?: number }) {
+  if (!player?.goldSettlement) return null;
+  const { serviceFee, roundDelta, matchDelta } = player.goldSettlement;
+  const signed = (amount: number) => amount > 0 ? `+${amount}` : String(amount);
+  return (
+    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '6px 8px', borderRadius: 10,
+      background: '#24160e', color: '#fde68a', fontSize: 13, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' }}>
+      <strong>我的金币 · {roundScore === undefined ? `全场净额 ${signed(matchDelta)}` : `本局 ${signed(roundDelta)}`} · 余额 {player.gold}</strong>
+      <div style={{ fontSize: 12, color: '#ead7b4' }}>
+        {roundScore !== undefined && `全场净额 ${signed(matchDelta)} · `}已含开局服务费 {serviceFee} 金币
+      </div>
+      {roundScore !== undefined && roundScore < roundDelta && <div>本局计分 {roundScore}，实际仅扣至余额为零</div>}
+    </div>
+  );
+}
+
 export const RoundResultModal: React.FC<{
   result: RoundSettlementVM;
   mySeat: number;
+  goldPlayer?: RoomPlayerInfo | null;
   baseScore?: number;
   leaveLabel?: string | null;
   waitingForNext?: boolean;
   reconnecting?: boolean;
   onNextRound: () => void;
   onLeave: () => void;
-}> = ({ result, mySeat, baseScore, leaveLabel, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
+}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -249,6 +267,7 @@ export const RoundResultModal: React.FC<{
               display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridAutoRows: 'max-content', gap: isCompactH ? 6 : 8,
             }}
           >
+            <GoldReceipt player={goldPlayer} roundScore={result.playerDeltas.find(p => p.seatIndex === mySeat)?.delta} />
             {result.isDraw ? (
               /* Zen Huangzhuang Draw Notice Card */
               <div
@@ -836,12 +855,13 @@ export const RoundResultModal: React.FC<{
 export const FinalResultModal: React.FC<{
   summary: FinalSettlementVM;
   mySeat: number;
+  goldPlayer?: RoomPlayerInfo | null;
   baseScore: number;
   playAgainLabel?: string;
   reconnecting?: boolean;
   onPlayAgain: () => void;
   onBackLobby: () => void;
-}> = ({ summary, mySeat, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
+}> = ({ summary, mySeat, goldPlayer, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
   const [showLastRound, setShowLastRound] = useState(false);
   const early = summary.plannedRounds !== undefined && summary.totalRounds < summary.plannedRounds;
   const rounds = early ? `提前解散 · 已结算 ${summary.totalRounds}/${summary.plannedRounds} 局` : `共 ${summary.totalRounds} 局`;
@@ -871,7 +891,7 @@ export const FinalResultModal: React.FC<{
 
   if (showLastRound && summary.lastRound) {
     const back = () => setShowLastRound(false);
-    return <RoundResultModal result={summary.lastRound} mySeat={mySeat} baseScore={baseScore}
+    return <RoundResultModal result={summary.lastRound} mySeat={mySeat} goldPlayer={goldPlayer} baseScore={baseScore}
       leaveLabel={null} onNextRound={back} onLeave={back} />;
   }
 
@@ -944,6 +964,7 @@ export const FinalResultModal: React.FC<{
               overscrollBehavior: 'contain',
             }}
           >
+            <GoldReceipt player={goldPlayer} />
             {summary.players.map((p, idx) => {
               const isLucky = !p.isBigWinner && p.seatIndex === luckySeat && p.seatIndex !== charitySeat;
               const isCharity = !p.isBigWinner && p.seatIndex === charitySeat;

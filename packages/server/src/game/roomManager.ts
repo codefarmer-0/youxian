@@ -206,6 +206,7 @@ export class RoomManager implements RoomApiHooks {
     const prev = this.connections.get(userId);
     const isSameConn = prev === conn;
     if (prev && !isSameConn) {
+      this.cancelQuickMatch(userId, false);
       prev.close(4001, 'Replaced by a newer connection');
     }
     this.connections.set(userId, conn);
@@ -797,8 +798,8 @@ export class RoomManager implements RoomApiHooks {
   public joinQuickMatch(user: UserRow, tier: GoldTier): void {
     this.assertCanPlay(user.id);
     const tierCfg = GOLD_TIER_CONFIGS[tier];
-    if (!tierCfg) {
-      throw new HttpError(400, 'INVALID_TIER', 'Invalid gold matchmaking tier');
+    if (!Object.hasOwn(GOLD_TIER_CONFIGS, tier)) {
+      throw new HttpError(400, 'INVALID_TIER', '请选择有效的金币场');
     }
     if (user.gold < tierCfg.minGold) {
       throw new HttpError(
@@ -811,7 +812,7 @@ export class RoomManager implements RoomApiHooks {
       throw new HttpError(
         400,
         'GOLD_EXCEEDS_TIER',
-        `您的金币已超过${tierCfg.name}上限，请前往更高级场次`
+        `您的金币已超过${tierCfg.name}上限 ${tierCfg.maxGold}`
       );
     }
 
@@ -824,9 +825,13 @@ export class RoomManager implements RoomApiHooks {
       this.userRoomCode.delete(user.id);
     }
 
+    const queue = this.matchQueues[tier];
+    if (queue.some(entry => entry.userId === user.id)) {
+      this.broadcastQueueStatus(tier);
+      return;
+    }
     this.cancelQuickMatch(user.id, false);
 
-    const queue = this.matchQueues[tier];
     const timer = setTimeout(() => {
       this.flushQueueToRoom(tier);
     }, this.config.matchmakingAiFillMs);
@@ -1325,10 +1330,13 @@ export class RoomManager implements RoomApiHooks {
   private broadcastQueueStatus(tier: GoldTier): void {
     const queue = this.matchQueues[tier];
     const queueCount = queue.length;
+    if (!queueCount) return;
+    const aiFillInMs = Math.max(0, queue[0].enqueuedAt + this.config.matchmakingAiFillMs - Date.now());
     for (const entry of queue) {
       this.sendToUser(entry.userId, {
         type: 'MATCH_STATUS',
         status: 'MATCHING',
+        aiFillInMs,
         tier,
         queueCount,
       });
@@ -1580,6 +1588,7 @@ export class RoomManager implements RoomApiHooks {
             allowNegativeFloor: true,
           });
           p.gold = entry.balanceAfter;
+          p.goldSettlement = { serviceFee: -entry.delta, roundDelta: 0, matchDelta: entry.delta };
         }
       }
     }
@@ -1797,6 +1806,35 @@ export class RoomManager implements RoomApiHooks {
     // Check if round ended (including opening special hand instant win!)
     if (isRoundOver(state)) {
       room.turnDeadlineAt = null;
+      const result = state.roundResult;
+      if (result && room.config.roomMode === 'GOLD' && room.lastSettledRound?.result.roundIndex !== result.roundIndex) {
+        const changes = this.db.transaction(() => {
+          const updates = [];
+          for (const player of room.players) {
+            if (!player || player.isAi || !player.goldSettlement) continue;
+            const delta = result.roundDeltas[player.seat];
+            const entry = delta === 0 ? null : this.economy.applyLedgerChange({
+              userId: player.userId,
+              currency: 'GOLD',
+              delta,
+              reason: delta > 0 ? 'gold_match_win' : 'gold_match_loss',
+              idempotencyKey: `gold_round:${room.roomId}:${result.roundIndex}:${player.userId}`,
+              refId: room.roomId,
+              allowNegativeFloor: true,
+            });
+            const roundDelta = entry?.delta ?? 0;
+            const gold = entry?.balanceAfter ?? this.auth.getUserById(player.userId)?.gold ?? player.gold;
+            const { serviceFee, matchDelta } = player.goldSettlement;
+            updates.push({ player, gold, serviceFee, roundDelta, matchDelta: matchDelta + roundDelta });
+          }
+          return updates;
+        });
+        for (const { player, gold, ...settlement } of changes) {
+          player.gold = gold;
+          player.goldSettlement = settlement;
+        }
+        this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+      }
       this.broadcastSanitizedGameState(room);
 
       if (state.roundResult) {
@@ -1810,27 +1848,6 @@ export class RoomManager implements RoomApiHooks {
           steps: [...room.currentRoundSteps],
           result: state.roundResult,
         });
-
-        // Settle gold for GOLD mode (engine roundDeltas are already scaled by config.baseScore)
-        if (room.config.roomMode === 'GOLD') {
-          for (const s of ALL_SEATS) {
-            const p = room.players[s];
-            if (!p || p.isAi) continue;
-            const deltaGold = state.roundResult.roundDeltas[s];
-            if (deltaGold !== 0) {
-              const entry = this.economy.applyLedgerChange({
-                userId: p.userId,
-                currency: 'GOLD',
-                delta: deltaGold,
-                reason: deltaGold > 0 ? 'gold_match_win' : 'gold_match_loss',
-                idempotencyKey: `gold_round:${room.roomId}:${state.roundResult.roundIndex}:${p.userId}`,
-                refId: room.roomId,
-                allowNegativeFloor: true,
-              });
-              p.gold = entry.balanceAfter;
-            }
-          }
-        }
 
         // Advance novice tasks & play minutes for human players
         for (const s of ALL_SEATS) {

@@ -1,18 +1,17 @@
 {
-  "version": "2.11.7",
-  "versionCode": 27,
+  "version": "2.11.8",
+  "versionCode": 28,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "回放可逐局选择、拖动进度并直达结算，展示个人座位、喜分、胡牌番型和四家得分。",
-    "总结算新增末局明细，提前解散只统计已完成的局。联机战绩支持刷新和失败重试。",
-    "压缩单机牌谱和续玩存档，兼容已有记录。"
+    "金币场显示入场范围、底分与每场服务费，余额不符时可切换场次或查看补助。",
+    "新增 AI 补位倒计时和取消确认，结算可查看实际金币变动、全场净额与余额。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=0191ba6eb32c",
-  "sizeBytes": 6711191,
-  "sha256": "0191ba6eb32c352060c24f38ae5804c2106ca81c9837226955a50a0c2e081430",
-  "builtAt": "2026-12-13T08:04:05Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=b324047096fd",
+  "sizeBytes": 6712506,
+  "sha256": "b324047096fd74e089228fc070c01baaa85c90bfb7e69419d9492f75d8cf766e",
+  "builtAt": "2026-12-13T08:17:04Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

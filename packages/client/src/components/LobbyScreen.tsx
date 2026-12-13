@@ -64,19 +64,8 @@ interface LobbyScreenProps {
   canClaimRelief?: boolean;
 }
 
-const GOLD_TIERS: { id: GoldTier; label: string; base: string; req: string; minGold: number }[] = (
-  ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const
-).map((key) => {
-  const cfg = GOLD_TIER_CONFIGS[key];
-  const minText = cfg.minGold >= 10000 ? `${cfg.minGold / 10000}万起` : `${cfg.minGold}起`;
-  return {
-    id: cfg.tier,
-    label: cfg.name,
-    base: `底分 ${cfg.baseScore}`,
-    req: minText,
-    minGold: cfg.minGold,
-  };
-});
+const GOLD_TIERS = Object.values(GOLD_TIER_CONFIGS).sort((a, b) => a.minGold - b.minGold);
+const goldAmount = (amount: number) => amount.toLocaleString('zh-CN');
 
 const EMBLEM_ART_MAP: Record<'ingot' | 'lantern' | 'key' | 'teahouse' | 'fan', string> = {
   ingot: './art/emblem_gold_ingot.webp',
@@ -141,7 +130,7 @@ const GamePlaqueEntry: React.FC<{
       style={{
         width: '100%',
         transform: offsetPx ? `translateX(${offsetPx}px)` : undefined,
-        padding: narrow ? '7px 9px' : compact ? '7px 11px' : '10px 13px',
+        padding: narrow ? '4px 9px' : compact ? '7px 11px' : '10px 13px',
         textAlign: 'left',
         background: styles.bg,
         border: `1.5px solid ${styles.border}`,
@@ -299,6 +288,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
   const compact = vp.isUltraShort || vp.isShortLandscape;
   const narrowLandscape = !vp.isNarrowPortrait && vp.width <= 720;
   const isCompactLandscape = !vp.isNarrowPortrait && vp.width <= 740;
+  const tight = compact && vp.height <= 340;
+  const lowHeight = compact && vp.height < 300;
+  const smallHeader = !vp.isNarrowPortrait && vp.width < 580;
+  const stackLobby = vp.isNarrowPortrait || vp.width < 466;
+  const resumeBelow = stackLobby || vp.width < 760;
+  const activeTier = GOLD_TIERS[tierIdx];
+  // The development asset grant exceeds even the highest regular room limit.
+  const testBalance = Boolean(onMaxTestAssets) && user.coins > GOLD_TIER_CONFIGS.ADVANCED.maxGold;
+  const eligibleFor = (tier: typeof activeTier) => isOffline ||
+    (user.coins >= tier.minGold && (testBalance || user.coins <= tier.maxGold));
+  const alternative = GOLD_TIERS.findIndex(eligibleFor);
+  const canMatch = eligibleFor(activeTier);
+  const offerRelief = alternative < 0 && user.coins < activeTier.minGold && canClaimRelief;
+  const ctaText = () => {
+    if (isOffline) return `立即开打 · ${AI_DIFFICULTY_META[offlineDiff].label}`;
+    if (canMatch) return onlineConnected ? `开始匹配 · ${activeTier.name}` : '等待联机连接';
+    if (alternative >= 0) return `切换至${GOLD_TIERS[alternative].name}`;
+    return offerRelief ? '查看金币补助' : '切换到单机练习';
+  };
 
   // Enable Phase 3 True 3D Teahouse Lobby when in 3D mode, lobby3DEnabled, non-reducedMotion, and WebGL supported
   const isLobby3D =
@@ -513,10 +521,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: vp.isNarrowPortrait || isCompactLandscape ? 4 : 6,
+            gap: lowHeight ? 1 : vp.isNarrowPortrait || isCompactLandscape ? 4 : 6,
             flexShrink: 0,
             maxWidth: '100%',
-            flexWrap: vp.isNarrowPortrait ? 'wrap' : undefined,
+            flexWrap: vp.isNarrowPortrait || smallHeader ? 'wrap' : undefined,
+            width: smallHeader ? '58%' : undefined,
+            justifyContent: smallHeader ? 'flex-end' : undefined,
           }}
         >
           <CurrencyPill
@@ -619,7 +629,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 <FullscreenIcon size={13} active={fs.isFullscreen} />
               </button>
             )}
-            {!vp.isNarrowPortrait && (
+            {!vp.isNarrowPortrait && !smallHeader && (
               <button
                 type="button"
                 onClick={() => {
@@ -658,13 +668,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           zIndex: 5,
           alignSelf: 'center',
           width: vp.width >= 1024 ? 'min(620px, 84vw)' : 'min(540px, 88vw)',
-          marginTop: 2,
-          height: vp.width >= 1024 ? 26 : 20,
+          marginTop: lowHeight ? 0 : 2,
+          height: lowHeight ? 17 : vp.width >= 1024 ? 26 : 20,
           background: 'linear-gradient(180deg, rgba(42, 18, 9, 0.88) 0%, rgba(16, 6, 3, 0.92) 100%)',
           border: '1px solid rgba(242, 196, 86, 0.36)',
           boxShadow: 'inset 0 1px 0 rgba(255, 236, 188, 0.2)',
           borderRadius: 999,
-          display: 'flex',
+          display: tight && (isOffline || !announcementText) ? 'none' : 'flex',
           alignItems: 'center',
           padding: vp.width >= 1024 ? '0 14px' : '0 10px',
           gap: vp.width >= 1024 ? 8 : 6,
@@ -702,12 +712,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           flex: 1,
           minHeight: 0,
           display: 'flex',
-          flexDirection: vp.isNarrowPortrait ? 'column' : 'row',
-          alignItems: 'center',
-          justifyContent: vp.isNarrowPortrait ? 'flex-start' : 'space-between',
-          gap: vp.isNarrowPortrait ? 10 : 12,
-          padding: vp.isNarrowPortrait ? '6px 0' : '4px 4px',
-          overflowY: vp.isNarrowPortrait ? 'auto' : 'visible',
+          flexDirection: stackLobby ? 'column' : 'row',
+          flexWrap: !stackLobby && resumeBelow && isOffline && savedOfflineMatch ? 'wrap' : 'nowrap',
+          alignItems: 'safe center',
+          justifyContent: stackLobby ? 'flex-start' : 'space-between',
+          gap: tight ? 6 : 10,
+          padding: stackLobby ? '6px 3px' : lowHeight ? '0 3px 3px' : tight ? '2px 3px 6px' : '6px 4px 10px',
+          overflowY: 'auto',
           overscrollBehavior: 'contain',
         }}
       >
@@ -715,8 +726,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
         <div
           className="game-plaque-btn lobby-3d-glass"
           style={{
-            width: vp.isNarrowPortrait ? '100%' : narrowLandscape ? 'clamp(198px, 30.5vw, 224px)' : 'clamp(236px, 31.5vw, 310px)',
-            padding: compact ? '9px 11px' : '12px 14px',
+            width: stackLobby ? '100%' : narrowLandscape ? 'clamp(220px, 46vw, 272px)' : 'clamp(262px, 32vw, 318px)',
+            padding: tight ? '3px 6px 6px' : compact ? '8px 10px' : '12px 14px',
             background: isOffline
               ? 'linear-gradient(155deg, rgba(16, 102, 70, 0.86) 0%, rgba(8, 52, 35, 0.91) 62%, rgba(4, 28, 19, 0.94) 100%)'
               : 'linear-gradient(155deg, rgba(154, 24, 28, 0.86) 0%, rgba(88, 13, 16, 0.91) 62%, rgba(46, 6, 8, 0.94) 100%)',
@@ -728,13 +739,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               : '0 5px 0 #2d0506, 0 14px 30px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,240,185,0.45)',
             display: 'flex',
             flexDirection: 'column',
-            gap: compact ? 6 : 8,
+            gap: tight ? 2 : compact ? 5 : 8,
             flexShrink: 0,
           }}
         >
           <LobbyCardWatermark kind="ingot" />
           <div style={{ position: 'relative', zIndex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: compact ? 'none' : 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span
                 style={{
                   background: isOffline
@@ -749,7 +760,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                   boxShadow: 'inset 0 1px 0 rgba(255, 248, 214, 0.25)',
                 }}
               >
-                {isOffline ? '零流量离线 · 自动存档' : '极速匹配 · AI智能补位'}
+                {isOffline ? '零流量离线 · 自动存档' : '标准闲逸规则 · 每场 4 局'}
               </span>
               <img
                 src={EMBLEM_ART_MAP.ingot}
@@ -770,17 +781,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
             <h2
               className="gold-text"
               style={{
-                margin: '4px 0 1px',
+                margin: compact ? 0 : '4px 0 1px',
                 fontFamily: 'var(--font-serif)',
-                fontSize: compact ? 20 : 'clamp(22px, 2.6vw, 27px)',
+                fontSize: tight ? 13 : compact ? 17 : 'clamp(22px, 2.6vw, 27px)',
                 fontWeight: 900,
-                letterSpacing: 1.8,
+                letterSpacing: compact ? 0 : 1.8,
               }}
             >
-              {isOffline ? '单机金币场' : '金币场快速开局'}
+              {isOffline ? '单机金币场' : compact ? '金币场 · 每场4局' : '金币场快速开局'}
+              {tight && !isOffline && <span style={{ marginLeft: 6, fontSize: 11 }}>匹配超时自动补AI</span>}
             </h2>
-            <div style={{ fontSize: 10, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
-              {isOffline ? '标准闲逸规则 · 三档AI随心开打' : '标准闲逸规则 · 3秒入座爽快碰胡'}
+            <div style={{ display: tight ? 'none' : 'block', fontSize: 12, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
+              {isOffline ? '标准闲逸规则 · 三档AI随心开打' : '优先匹配真人，匹配超时自动补 AI'}
             </div>
           </div>
 
@@ -792,7 +804,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 display: 'grid',
                 gridTemplateColumns: 'repeat(3, 1fr)',
                 gap: 4,
-                padding: 3,
+                padding: tight ? 1 : 3,
                 borderRadius: 10,
                 background: 'rgba(4, 16, 11, 0.56)',
                 boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.14)',
@@ -812,7 +824,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                     }}
                     style={{
                       padding: '4px 2px',
-                      minHeight: 30,
+                      minHeight: tight ? 32 : 38,
                       borderRadius: 7,
                       fontSize: 10.5,
                       fontWeight: 800,
@@ -840,102 +852,95 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
               gap: 4,
-              padding: 3,
+              padding: tight ? 1 : 3,
               borderRadius: 10,
               background: isOffline ? 'rgba(4, 16, 11, 0.56)' : 'rgba(26, 5, 6, 0.56)',
               boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 244, 196, 0.14)',
             }}
           >
             {GOLD_TIERS.map((t, idx) => {
-              const lowGold = user.coins < t.minGold;
+              const selected = tierIdx === idx;
+              const eligible = eligibleFor(t);
               return (
                 <button
-                  key={t.id}
+                  key={t.tier}
                   type="button"
+                  aria-pressed={selected}
                   className="lobby-tier-btn"
                   onClick={() => {
                     soundEngine.playClick();
                     setTierIdx(idx);
                   }}
                   style={{
-                    padding: compact ? '3px 2px' : '4px 3px',
+                    padding: tight ? '1px 2px' : '4px 3px',
+                    minHeight: tight ? 38 : 44,
                     borderRadius: 7,
                     textAlign: 'center',
-                    border: tierIdx === idx ? '1px solid #fde047' : '1px solid transparent',
+                    border: selected ? '1px solid #fde047' : '1px solid transparent',
                     background:
-                      tierIdx === idx
+                      selected
                         ? 'linear-gradient(180deg, rgba(248, 212, 104, 0.36), rgba(164, 102, 14, 0.48))'
                         : 'transparent',
                     boxShadow:
-                      tierIdx === idx
+                      selected
                         ? '0 2px 0 rgba(48, 22, 4, 0.85), inset 0 1px 0 rgba(255, 248, 210, 0.48)'
                         : 'none',
                   }}
                 >
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: tierIdx === idx ? '#fffbe6' : '#e5d4b0' }}>
-                    {t.label}
+                  <div style={{ fontSize: 13, fontWeight: 800, color: selected ? '#fffbe6' : '#e5d4b0' }}>
+                    {t.name}
                   </div>
                   <div
                     style={{
-                      fontSize: 9.5,
-                      color: lowGold ? '#fbbf24' : tierIdx === idx ? '#fde047' : '#c9aa66',
+                      fontSize: 11.5,
+                      color: eligible ? '#ffe594' : '#ffb49a',
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {lowGold ? `需${t.req}` : t.base}
+                    {eligible || selected ? `底分 ${t.baseScore}` : user.coins < t.minGold ? '未达下限' : '超过上限'}
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {(() => {
-            const activeTier = GOLD_TIERS[tierIdx];
-            const insufficientGold = !isOffline && user.coins < activeTier.minGold;
-            const ctaText = insufficientGold
-              ? `补满金币 · ${activeTier.label}`
-              : isOffline
-                ? `立即开打 · ${AI_DIFFICULTY_META[offlineDiff].label}`
-                : `立即开局 · ${activeTier.label}`;
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  if (insufficientGold) {
-                    onOpenShop();
-                    return;
-                  }
-                  launchWithDive(() => {
-                    if (isOffline) {
-                      onStartOfflineQuickGold(activeTier.id, offlineDiff);
-                    } else {
-                      onQuickMatch(activeTier.id);
-                    }
-                  });
-                }}
-                className="btn-gold animate-pulse-gold"
-                style={{
-                  position: 'relative',
-                  zIndex: 1,
-                  width: '100%',
-                  height: compact ? 36 : 42,
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: compact ? 13.5 : 15.5,
-                  fontWeight: 900,
-                  letterSpacing: compact ? 1 : 1.6,
-                  whiteSpace: 'nowrap',
-                  boxShadow: '0 4px 0 #784708, 0 8px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.8)',
-                }}
-              >
-                {ctaText}
-              </button>
-            );
-          })()}
+          {!isOffline && (
+            <div aria-live="polite" style={{ position: 'relative', zIndex: 1, color: '#fff1cc', fontSize: tight ? 11.5 : 13,
+              lineHeight: tight ? 1.3 : 1.4, fontVariantNumeric: 'tabular-nums', textAlign: 'center' }}>
+              <div>入场金币 {goldAmount(activeTier.minGold)} – {goldAmount(activeTier.maxGold)}</div>
+              <div>
+                服务费 <strong style={{ color: '#ffe580' }}>{activeTier.serviceFee} 金币/场</strong>
+                {!canMatch && <strong style={{ color: '#ffbfaa' }}> · {user.coins < activeTier.minGold ? '低于下限' : '超过上限'}</strong>}
+                {testBalance && <span> · 测试高余额</span>}
+              </div>
+              {!canMatch && !compact && <div>当前余额 {goldAmount(user.coins)} 金币</div>}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={enteringTable || (!isOffline && canMatch && !onlineConnected)}
+            onClick={() => {
+              soundEngine.playClick();
+              if (isOffline) launchWithDive(() => onStartOfflineQuickGold(activeTier.tier, offlineDiff));
+              else if (canMatch) launchWithDive(() => onQuickMatch(activeTier.tier));
+              else if (alternative >= 0) setTierIdx(alternative);
+              else if (offerRelief) onOpenRelief();
+              else onSwitchMode('offline');
+            }}
+            className={canMatch ? 'btn-gold animate-pulse-gold' : 'btn-gold'}
+            style={{
+              position: 'relative', zIndex: 1, width: '100%', minHeight: tight ? 38 : 44,
+              fontFamily: 'var(--font-serif)', fontSize: compact ? 13.5 : 15.5, fontWeight: 900,
+              letterSpacing: compact ? 1 : 1.6, whiteSpace: 'nowrap',
+              boxShadow: '0 4px 0 #784708, 0 8px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.8)',
+            }}
+          >
+            {ctaText()}
+          </button>
         </div>
 
         {/* CENTER: Deliberately Open Scenic Moon-Gate View (optional floating resume scroll at bottom!) */}
-        {!vp.isNarrowPortrait && (
+        {!resumeBelow && (
           <div
             style={{
               flex: 1,
@@ -999,11 +1004,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
         )}
 
         {/* Narrow Portrait Resume Strip */}
-        {vp.isNarrowPortrait && isOffline && savedOfflineMatch && (
+        {resumeBelow && isOffline && savedOfflineMatch && (
           <div
             className="game-hud-plaque"
             style={{
               width: '100%',
+              order: stackLobby ? 0 : 1,
+              flexShrink: 0,
               padding: '7px 11px',
               display: 'flex',
               alignItems: 'center',
@@ -1044,7 +1051,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
         {/* RIGHT: 3 Staggered Floating 3D Carved Game Plaques */}
         <div
           style={{
-            width: vp.isNarrowPortrait
+            width: stackLobby
               ? '100%'
               : narrowLandscape
                 ? 'clamp(202px, 31vw, 228px)'
@@ -1053,7 +1060,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                   : 'clamp(228px, 30vw, 278px)',
             display: 'flex',
             flexDirection: 'column',
-            gap: compact ? 8 : 11,
+            gap: tight ? 4 : compact ? 8 : 11,
             flexShrink: 0,
           }}
         >
@@ -1156,15 +1163,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           alignSelf: 'center',
           width: vp.isNarrowPortrait ? '100%' : 'fit-content',
           maxWidth: '100%',
-          marginTop: 4,
+          marginTop: lowHeight ? 2 : 4,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-around',
-          gap: vp.isNarrowPortrait ? 2 : compact ? 6 : 12,
+          gap: stackLobby ? 0 : lowHeight ? 3 : compact ? 5 : 12,
           background: 'linear-gradient(180deg, rgba(64, 27, 13, 0.86) 0%, rgba(22, 9, 5, 0.92) 100%)',
           border: '1.5px solid rgba(242, 196, 86, 0.6)',
           borderRadius: 18,
-          padding: compact ? '3px 10px' : '5px 16px',
+          padding: stackLobby ? '4px 2px' : lowHeight ? '0 5px' : compact ? '3px 6px' : '5px 16px',
           boxShadow: '0 4px 0 #160703, 0 8px 24px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,244,196,0.34)',
           flexShrink: 0,
         }}
@@ -1191,8 +1198,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
             badgeDot: Boolean(hasAppUpdate),
           },
         ].map((nav, idx, arr) => {
-          const wellSize = compact ? 28 : 32;
-          const artSize = compact ? 24 : 28;
+          const wellSize = lowHeight ? 22 : compact ? 28 : 32;
+          const artSize = lowHeight ? 19 : compact ? 24 : 28;
           return (
             <React.Fragment key={nav.key}>
               <button
@@ -1204,12 +1211,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 }}
                 style={{
                   display: 'flex',
-                  flexDirection: 'column',
+                  flexDirection: lowHeight && !stackLobby ? 'row' : 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 2,
-                  minWidth: vp.isNarrowPortrait ? 42 : compact ? 50 : 58,
-                  padding: compact ? '2px 4px 4px' : '3px 6px 5px',
+                  minWidth: stackLobby ? 0 : compact ? 50 : 58,
+                  minHeight: lowHeight ? 36 : undefined,
+                  flex: stackLobby ? 1 : undefined,
+                  padding: stackLobby ? '3px 0' : lowHeight ? '0 2px' : compact ? '2px 4px 4px' : '3px 6px 5px',
                   borderRadius: 10,
                   color: '#fff1cc',
                   fontSize: vp.isNarrowPortrait ? 9.5 : 10.5,
