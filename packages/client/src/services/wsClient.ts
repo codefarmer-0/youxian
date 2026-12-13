@@ -176,6 +176,11 @@ export class GameWsClient {
     this.setStatus('disconnected');
   }
 
+  resyncRoom() {
+    // Re-authentication returns both activeRoomCode and the authoritative table snapshot.
+    if (this.status === 'connected') this.retry();
+  }
+
   send(msg: ClientMessage) {
     // Votes, voice clips and hosting changes are specific to the live table too.
     return this.status === 'connected' && this.rawSend(msg);

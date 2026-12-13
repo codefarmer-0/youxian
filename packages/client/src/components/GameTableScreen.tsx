@@ -90,6 +90,7 @@ interface GameTableScreenProps {
   onActionChi: (option: ChiOptionVM) => void;
   onActionAlarm?: () => void;
   onActionPass: () => void;
+  leavingRoom?: boolean;
   waitingAction?: 'READY' | 'START_GAME' | 'ADD_AI' | 'REMOVE_AI' | null;
   onToggleReady: () => void;
   onFillAiAndStart: () => void;
@@ -1602,6 +1603,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onActionChi,
   onActionAlarm,
   onActionPass,
+  leavingRoom = false,
   waitingAction,
   onToggleReady,
   onFillAiAndStart,
@@ -3008,10 +3010,56 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       }}><ChatIcon size={14} /></button>
   );
 
+  const [leavePrompt, setLeavePrompt] = useState<{ kind: 'transfer' | 'end' | 'dissolve'; context: string } | null>(null);
+  const online = state.mode === 'online';
+  const waiting = state.phase === 'waiting';
+  const playingOnline = online && state.phase === 'playing';
+  const goldRoom = state.config.mode === 'gold';
+  const otherHumans = state.seats.filter(seat => !seat.vacant && !seat.isAi && seat.seatIndex !== state.mySeat);
+  const multiplayer = playingOnline && otherHumans.length > 0;
+  const transferOwner = online && waiting && state.isOwner && otherHumans.length > 0;
+  const canDissolve = online && !goldRoom && (waiting ? state.isOwner : multiplayer);
+  const leaveLocked = connectionLost || leavingRoom || (waiting && !!waitingAction) || modalOpen || recordsOpen ||
+    Boolean(state.dismissVote || state.roundResult || state.finalResult || isAnyDragging);
+  const leaveLabel = state.mode === 'offline' ? '← 存退' : leavingRoom ? '退出中…'
+    : multiplayer ? (goldRoom ? '托管提示' : '申请解散') : '退出房间';
+
+  // Invalidate consent on a roster/room change, but keep it across identical snapshots.
+  const leaveContext = () => JSON.stringify([
+    state.roomId, state.roomCode, state.mode, state.config.mode, state.config.payMode,
+    state.phase, state.roundNumber, state.mySeat, state.isOwner, hasActionPrompt, selfSeat.hosted,
+    state.seats.map(seat => [seat.userId, seat.vacant, seat.isAi, seat.online, waiting && seat.ready]),
+  ]);
+  const leaveOpen = !!leavePrompt && !leaveLocked && leavePrompt.context === leaveContext();
+  useLayoutEffect(() => {
+    if (leavePrompt && !leaveOpen) setLeavePrompt(null);
+  }, [leavePrompt, leaveOpen]);
+
+  const requestExit = (dismiss: boolean) => {
+    if (leaveLocked || leavePrompt) return;
+    soundEngine.playClick();
+    setShowMoreMenu(false);
+    setShowScoreLedger(false);
+    setShowCurrentTingPopover(false);
+    setPropPopoverSeat(null);
+    if (dismiss && waiting) setLeavePrompt({ kind: 'dissolve', context: leaveContext() });
+    else if (transferOwner) setLeavePrompt({ kind: 'transfer', context: leaveContext() });
+    else if (playingOnline && !multiplayer) setLeavePrompt({ kind: 'end', context: leaveContext() });
+    else if (dismiss) onRequestDismiss();
+    else onLeaveTable();
+  };
+  const confirmExit = () => {
+    if (!leaveOpen) return;
+    setLeavePrompt(null);
+    soundEngine.playClick();
+    if (leavePrompt.kind === 'dissolve') onRequestDismiss();
+    else onLeaveTable();
+  };
+
   const renderWaitingRoom = () => {
     const narrow = vp.width < 560;
     const owner = state.isOwner !== false;
-    const locked = connectionLost || !!waitingAction;
+    const locked = connectionLost || leavingRoom || !!waitingAction;
     const seated = state.seats.filter(seat => !seat.vacant);
     const humans = seated.filter(seat => !seat.isAi);
     const emptyCount = 4 - seated.length;
@@ -3077,13 +3125,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <strong style={{ color: '#fde68a' }}>{state.mode === 'offline' ? '单机练习' : `开局${feeText}`}</strong>
           </div>
           <div role="status" style={{ color: blockers ? '#ffbc99' : '#a7f3d0', fontSize: 12 }}>
-            {waitingAction ? '正在同步房间状态…' : blockers || (owner ? (selfSeat.ready ? '可开局' : '开局时房主自动准备') : '等待房主开局')}
+            {leavingRoom ? '正在退出房间，请稍候…' : waitingAction ? '正在同步房间状态…' : blockers || (owner ? (selfSeat.ready ? '可开局' : '开局时房主自动准备') : '等待房主开局')}
           </div>
           <div style={{
             display: 'grid', gap: 8, marginTop: 8,
             gridTemplateColumns: `repeat(${narrow || !owner ? 2 : canAdd ? 4 : 3}, minmax(0, 1fr))`,
           }}>
-            <button type="button" onClick={handleCopyRoomCode} className={copiedCode ? 'btn-jade' : 'btn-wood'} style={buttonStyle}>
+            <button type="button" disabled={leavingRoom} onClick={handleCopyRoomCode} className={copiedCode ? 'btn-jade' : 'btn-wood'} style={buttonStyle}>
               {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
             </button>
             <button
@@ -3118,7 +3166,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const table = (
     <div
-      inert={connectionLost || recordsOpen}
+      inert={connectionLost || recordsOpen || leaveOpen}
       className={tableShaking ? 'table-shake-light' : undefined}
       style={{
         width: '100%',
@@ -3150,11 +3198,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             highlightKind={selectedTileObj}
             actionFx={actionFx}
             reducedMotion={themePrefs.reducedMotion}
-            paused={modalOpen || connectionLost || recordsOpen}
+            paused={modalOpen || connectionLost || recordsOpen || leaveOpen}
             hand3DEnabled={isHand3D && !connectionLost}
             handColumns={columns}
             selectedTileId={selectedTileId}
-            canDiscard={isMyTurnDiscard && !recordsOpen}
+            canDiscard={isMyTurnDiscard && !recordsOpen && !leaveOpen}
             discardableTileIds={state.mustDiscardTileIds ?? null}
             discardTingIds={discardTingIds}
             protectedKanKinds={protectedKanKinds}
@@ -3176,7 +3224,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           className="animate-pop"
           style={{
             position: 'absolute',
-            top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 48 : 40}px)`,
+            top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 50 : 46}px)`,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 75,
@@ -3272,14 +3320,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         >
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onLeaveTable();
-            }}
+            disabled={leaveLocked}
+            onClick={() => requestExit(false)}
             className="btn-wood"
-            style={{ minHeight: 30, padding: vp.isNarrowPortrait ? '0 8px' : '0 10px', fontSize: 10.5, borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}
+            style={{ minHeight: 38, minWidth: 54, padding: tightHud ? '0 6px' : '0 10px', fontSize: 12, borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            {state.mode === 'offline' ? '← 存退' : '← 大厅'}
+            {leaveLabel}
           </button>
           {!vp.isNarrowPortrait && (state.mode === 'offline' ? (
             <span
@@ -3608,17 +3654,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   <FullscreenIcon size={vp.width >= 1024 ? 13 : 12} active={fs.isFullscreen} />
                 </button>
               )}
-              {state.mode === 'online' && state.config.mode !== 'gold' && (
+              {canDissolve && (
                 <button
                   type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onRequestDismiss();
-                  }}
+                  disabled={leaveLocked}
+                  onClick={() => requestExit(true)}
                   className="game-hud-plaque"
                   style={{ height: vp.width >= 1024 ? 32 : 28, minHeight: vp.width >= 1024 ? 32 : 28, padding: '0 9px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, color: '#fca5a5' }}
                 >
-                  解散
+                  {waiting ? '解散房间' : '申请解散'}
                 </button>
               )}
               <button
@@ -3862,7 +3906,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             className="wood-panel animate-pop"
             style={{
               position: 'fixed',
-              top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 46 : 32}px)`,
+              top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 48 : 44}px)`,
               right: 'max(12px, var(--safe-right))',
               zIndex: 78,
               width: 212,
@@ -4062,18 +4106,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   {fs.isFullscreen ? '退全屏' : '全屏'}
                 </button>
               )}
-              {state.mode === 'online' && state.config.mode !== 'gold' && (
+              {canDissolve && (
                 <button
                   type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setShowMoreMenu(false);
-                    onRequestDismiss();
-                  }}
+                  disabled={leaveLocked}
+                  onClick={() => requestExit(true)}
                   className="btn-wood-tile tactile-pill"
                   style={{ flex: 1, padding: '5px 6px', fontSize: 10.5, color: '#fca5a5' }}
                 >
-                  解散
+                  {waiting ? '解散房间' : '申请解散'}
                 </button>
               )}
               <button
@@ -6376,6 +6417,36 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   return (
     <>
       {table}
+      {leaveOpen && (
+        <ModalShell
+          title={leavePrompt.kind === 'dissolve' ? '解散等待房间？' : leavePrompt.kind === 'transfer' ? '移交房主并退出？' : '结束本局并退出？'}
+          width={410}
+          onClose={() => setLeavePrompt(null)}
+          footer={
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <button type="button" autoFocus className="btn-gold" style={{ minHeight: 44, fontSize: 14 }} onClick={() => setLeavePrompt(null)}>
+                {waiting ? '留在房间' : '继续游戏'}
+              </button>
+              <button type="button" className="btn-red" style={{ minHeight: 44, fontSize: 14 }} onClick={confirmExit}>
+                {leavePrompt.kind === 'dissolve' ? '确认解散' : '确认退出'}
+              </button>
+            </div>
+          }
+        >
+          <div style={{ color: '#fff1d2', fontSize: 15, lineHeight: 1.7, padding: '4px 2px' }}>
+            {leavePrompt.kind === 'transfer' ? (
+              <>退出后，房主将移交给其他真人玩家。<strong style={{ color: '#fde68a' }}>新房主需重新准备。</strong></>
+            ) : leavePrompt.kind === 'dissolve' ? (
+              <>房间将关闭，所有玩家都会离开。</>
+            ) : (
+              <>
+                <div>房间内只有你和 AI。退出将结束本局，仅结算已完成的局。</div>
+                <strong style={{ color: '#fde68a' }}>{goldRoom ? '已收取的金币服务费不退。' : '已收取的房费不退。'}</strong>
+              </>
+            )}
+          </div>
+        </ModalShell>
+      )}
       {recordsOpen && (
         <ModalShell title={recordView === 'river' ? '牌河' : '本局过张记录'} width={recordView === 'river' ? 620 : 400}
           onClose={() => setRecordView(null)}

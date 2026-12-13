@@ -603,7 +603,12 @@ export class RoomManager implements RoomApiHooks {
     return this.toRoomSnapshot(room);
   }
 
-  public leaveRoom(userId: string): void {
+  public leaveRoom(
+    userId: string,
+    roomId?: string,
+    expectedStatus?: 'WAITING' | 'PLAYING',
+    expectedTransfer?: boolean,
+  ): void {
     const roomCode = this.userRoomCode.get(userId);
     if (!roomCode) return;
     const room = this.roomsByCode.get(roomCode);
@@ -612,15 +617,25 @@ export class RoomManager implements RoomApiHooks {
       return;
     }
 
+    if (roomId !== undefined && roomId !== room.roomId) {
+      throw new HttpError(409, 'STALE_ROOM', '房间已变更，请在当前房间重新操作');
+    }
+    if (expectedStatus !== undefined && expectedStatus !== room.status) {
+      throw new HttpError(409, 'ROOM_STATUS_CHANGED', '房间状态已变化，请重新确认退出');
+    }
+    const otherHumans = room.players.filter(
+      (p): p is RoomPlayerInfo => !!p && !p.isAi && p.userId !== userId
+    );
+    const transfer = room.status === 'WAITING' && room.ownerUserId === userId && otherHumans.length > 0;
+    if (expectedTransfer !== undefined && expectedTransfer !== transfer) {
+      throw new HttpError(409, 'ROOM_STATUS_CHANGED', '房主或座位已变化，请重新确认退出');
+    }
     if (room.status === 'PLAYING') {
-      const otherHumans = room.players.filter(
-        (p) => p !== null && !p.isAi && p.userId !== userId
-      );
       if (otherHumans.length > 0) {
         throw new HttpError(
           409,
           'CANNOT_LEAVE_PLAYING',
-          'Cannot leave an active game directly; request dissolve instead'
+          room.config.roomMode === 'GOLD' ? '金币场请在结算后退出' : '多人对局已开始，请申请解散'
         );
       }
       // Only human in an AI-filled room: finalize completed rounds (if any) and close room cleanly
@@ -639,14 +654,13 @@ export class RoomManager implements RoomApiHooks {
       delete room.disconnectedAt[seat];
     }
 
-    const remainingHumans = room.players.filter((p) => p !== null && !p.isAi) as RoomPlayerInfo[];
-    if (remainingHumans.length === 0) {
+    if (otherHumans.length === 0) {
       this.destroyRoom(room);
       return;
     }
 
     if (room.ownerUserId === userId) {
-      const nextOwner = remainingHumans.find(player => player.isOnline) ?? remainingHumans[0];
+      const nextOwner = otherHumans.find(player => player.isOnline) ?? otherHumans[0];
       room.ownerUserId = nextOwner.userId;
       // A new owner must acknowledge the room fee before an automatic start.
       nextOwner.isReady = false;
@@ -1043,9 +1057,15 @@ export class RoomManager implements RoomApiHooks {
     this.schedulePendingAiActions(room);
   }
 
-  public requestDissolve(userId: string, roomId?: string): void {
+  public requestDissolve(userId: string, roomId?: string, expectedStatus?: 'WAITING' | 'PLAYING'): void {
     const room = this.requireUserRoom(userId);
     if (roomId !== undefined && roomId !== room.roomId) return;
+    if (expectedStatus !== undefined && expectedStatus !== room.status) {
+      throw new HttpError(409, 'ROOM_STATUS_CHANGED', '房间状态已变化，请重新确认解散');
+    }
+    if (expectedStatus === 'WAITING' && room.ownerUserId !== userId) {
+      throw new HttpError(403, 'NOT_ROOM_OWNER', '仅房主可解散等待房间');
+    }
     const seat = this.findUserSeat(room, userId);
     if (seat === null) return;
 

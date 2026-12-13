@@ -210,7 +210,8 @@ export function attachWebSocketServer(params: {
             rooms.joinRoom(user, msg.roomCode);
             break;
           case 'LEAVE_ROOM':
-            rooms.leaveRoom(user.id);
+            rooms.leaveRoom(user.id, msg.roomId, msg.expectedStatus, msg.expectedTransfer);
+            if (typeof msg.roomId === 'string') safeSend(ws, { type: 'ROOM_LEFT', roomId: msg.roomId });
             break;
           case 'READY':
             if (typeof msg.ready !== 'boolean') {
@@ -263,7 +264,7 @@ export function attachWebSocketServer(params: {
             rooms.handleNextRound(user.id, msg.expectedRound, msg.roomId);
             break;
           case 'REQUEST_DISSOLVE':
-            rooms.requestDissolve(user.id, msg.roomId);
+            rooms.requestDissolve(user.id, msg.roomId, msg.expectedStatus);
             break;
           case 'VOTE_DISSOLVE':
             if (typeof msg.agree !== 'boolean') throw new HttpError(400, 'BAD_REQUEST', '解散表决选项无效');

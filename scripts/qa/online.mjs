@@ -421,6 +421,90 @@ function sendWaiting(client, type, fields) {
   client.send(type, fields);
 }
 
+async function rejectLeave(app, client, roomCode, fields, code) {
+  const before = app.rooms.getRoomInfo(roomCode);
+  sendWaiting(client, 'LEAVE_ROOM', fields);
+  assert.equal((await client.receive('ERROR')).code, code);
+  assert.deepEqual(app.rooms.getRoomInfo(roomCode), before);
+  count('leaveRejected');
+}
+
+async function checkWaitingLeave(probe, app, clients, config, previousRoomId) {
+  const [owner, successor, third, fourth] = clients;
+  probe.before = cardBalances(app, clients);
+  sendWaiting(owner, 'CREATE_ROOM', { config });
+  const { room } = await owner.receive('ROOM_STATE');
+  const { roomId, roomCode } = room;
+  const waiting = { roomId, expectedStatus: 'WAITING' };
+  assert.ok(previousRoomId && previousRoomId !== roomId);
+
+  async function checkTableSeats(host, occupants) {
+    const ids = seats.map(i => occupants[i]?.userId ?? null);
+    for (const client of occupants.filter(Boolean)) {
+      const { room: view } = await client.receive('ROOM_STATE');
+      assert.equal(view.roomId, roomId);
+      assert.equal(view.status, 'WAITING');
+      assert.equal(view.ownerUserId, host.userId);
+      assert.deepEqual(view.players.map(p => p?.userId ?? null), ids);
+      for (const player of view.players.filter(Boolean)) {
+        assert.equal(player.isReady, player.userId !== successor.userId || host === owner);
+      }
+    }
+  }
+  async function leave(client, fields) {
+    sendWaiting(client, 'LEAVE_ROOM', fields);
+    assert.deepEqual(await client.receive('ROOM_LEFT'), { type: 'ROOM_LEFT', roomId });
+    count('leaveAck');
+  }
+
+  await rejectLeave(app, owner, roomCode, { ...waiting, expectedTransfer: true }, 'ROOM_STATUS_CHANGED');
+  successor.join(roomCode);
+  await checkTableSeats(owner, [owner, successor]);
+  await rejectLeave(app, owner, roomCode, { ...waiting, roomId: previousRoomId }, 'STALE_ROOM');
+  await rejectLeave(app, owner, roomCode, { ...waiting, expectedTransfer: false }, 'ROOM_STATUS_CHANGED');
+  await leave(owner, { ...waiting, expectedTransfer: true });
+  await checkTableSeats(successor, [null, successor]);
+  owner.join(roomCode);
+  await checkTableSeats(successor, [owner, successor]);
+  third.join(roomCode);
+  await checkTableSeats(successor, [owner, successor, third]);
+  fourth.join(roomCode);
+  await checkTableSeats(successor, clients);
+  assert.deepEqual(cardBalances(app, clients), probe.before);
+  count('leaveTransfer');
+
+  // A legacy leave has no ROOM_LEFT. PONG fences the reply queue.
+  sendWaiting(fourth, 'LEAVE_ROOM', {});
+  fourth.send('PING', { ts: 48 });
+  await fourth.receive('PONG');
+  await checkTableSeats(successor, [owner, successor, third]);
+  await leave(third, { roomId });
+  await checkTableSeats(successor, [owner, successor]);
+  await leave(owner, { ...waiting, expectedTransfer: false });
+  await checkTableSeats(successor, [null, successor]);
+  const last = { ...waiting, expectedTransfer: false };
+  await leave(successor, last);
+  assert.ok(!app.rooms.roomsByCode.has(roomCode));
+  await leave(successor, last);
+  assert.ok(!app.rooms.roomsByCode.has(roomCode));
+  probe.after = cardBalances(app, clients);
+  assert.deepEqual(probe.after, probe.before);
+  count('leaveDestroyed');
+}
+
+async function checkPlayingLeave(probe, app, clients, room) {
+  const { roomId, roomCode } = room;
+  probe.before = app.rooms.getRoomInfo(roomCode);
+  assert.equal(probe.before.status, 'PLAYING');
+  const seq = room.gameState.seq;
+  await rejectLeave(app, clients[0], roomCode, { roomId, expectedStatus: 'WAITING' }, 'ROOM_STATUS_CHANGED');
+  await rejectLeave(app, clients[1], roomCode, { roomId, expectedStatus: 'PLAYING' }, 'CANNOT_LEAVE_PLAYING');
+  probe.after = app.rooms.getRoomInfo(roomCode);
+  assert.deepEqual(probe.after, probe.before);
+  assert.equal(room.gameState.seq, seq);
+  count('leavePlaying');
+}
+
 async function checkWaitingCommands(app, owner, created, previousRoomId) {
   const { roomCode, roomId } = created;
   assert.ok(previousRoomId && previousRoomId !== roomId);
@@ -506,6 +590,9 @@ async function openFriendRoom(log, app, clients, api, previousRoomId) {
   };
   const clubApi = (seat, path, body) => api(seat, `/clubs${path}`, body);
   log.fees = { before: cardBalances(app, clients), payMode: config.payMode };
+  if (n === 2) {
+    await waitingProbe('leaveWaiting', probe => checkWaitingLeave(probe, app, clients, config, previousRoomId));
+  }
   let clubId;
   if (n % 5 === 0) {
     const club = await clubApi(0, '', { name: `测试茶楼${n}`, defaultConfig: config });
@@ -699,6 +786,9 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
         log.club.playing = await tables();
         assert.deepEqual(log.club.playing.map(t => [t.roomCode, t.status, t.playerCount]), [[roomCode, 'PLAYING', 4]]);
       }
+    }
+    if (!goldCase && n === 2 && !stats.leavePlaying && !room.gameState.roundResult) {
+      await waitingProbe('leavePlaying', probe => checkPlayingLeave(probe, app, clients, room));
     }
     const seed = room.currentRoundSeed;
     const actions = [];
@@ -895,6 +985,11 @@ if (gold) {
   assert.equal(stats.goldSettlements, 48);
   assert.equal(stats.replaysChecked, 12);
 } else {
+  assert.equal(stats.leaveRejected, 5);
+  assert.equal(stats.leaveAck, 5);
+  assert.equal(stats.leaveTransfer, 1);
+  assert.equal(stats.leaveDestroyed, 1);
+  assert.equal(stats.leavePlaying, 1);
   assert.equal(stats.waitingRejected, 7);
   assert.equal(stats.aaFeeErrors, 4);
   assert.equal(stats.aaRetryStarted, 1);

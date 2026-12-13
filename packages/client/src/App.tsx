@@ -608,6 +608,15 @@ export const App: React.FC = () => {
 
   // Subscribe to WebSocket messages (online mode)
   const leftRoomId = useRef<string | null>(null);
+  const pendingLeave = useRef<{ roomId: string; timer: number } | null>(null);
+  const [leavingRoom, setLeavingRoom] = useState(false);
+  const clearPendingLeave = useCallback(() => {
+    if (!pendingLeave.current) return;
+    window.clearTimeout(pendingLeave.current.timer);
+    pendingLeave.current = null;
+    setLeavingRoom(false);
+  }, []);
+  useEffect(() => () => window.clearTimeout(pendingLeave.current?.timer), []);
   const onlineRoomRef = useRef<RoomSnapshot | null>(null);
   onlineRoomRef.current = onlineRoom;
   const onlineUserRef = useRef<UserProfileVM | null>(null);
@@ -628,6 +637,7 @@ export const App: React.FC = () => {
   useEffect(() => () => window.clearTimeout(pendingWaiting.current?.timer), []);
 
   const resetTableTransients = useCallback(() => {
+    clearPendingLeave();
     finishWaitingAction();
     setActionFx([]);
     setTurnDeadlineAt(null);
@@ -639,7 +649,22 @@ export const App: React.FC = () => {
     inFlightActionRef.current = null;
     lastOnlineGameSigRef.current = '';
     reconnectSyncPendingRef.current = false;
-  }, [finishWaitingAction]);
+  }, [clearPendingLeave, finishWaitingAction]);
+
+  const returnToLobby = useCallback(() => {
+    const room = onlineRoomRef.current;
+    leftRoomId.current = room?.roomId ?? null;
+    resetTableTransients();
+    onlineRoomRef.current = null;
+    onlineGameRef.current = null;
+    setOnlineRoom(null);
+    setOnlineGame(null);
+    setOnlineRoundRes(null);
+    setOnlineFinalRes(null);
+    setModal(null);
+    if (room?.status === 'PLAYING') refreshOnlineLobbyData();
+  }, [refreshOnlineLobbyData, resetTableTransients]);
+
   const resetOnlineUser = useCallback(() => {
     lobbyRequest.current++;
     rewardRequest.current?.abort();
@@ -720,6 +745,14 @@ export const App: React.FC = () => {
         case 'AUTH_OK': {
           inFlightActionRef.current = null;
           const previousRoom = onlineRoomRef.current;
+          if (pendingLeave.current) {
+            if (!msg.activeRoomCode) {
+              returnToLobby();
+              break;
+            }
+            clearPendingLeave();
+            if (previousRoom?.roomCode === msg.activeRoomCode) showToast('仍在原房间，请重新确认退出');
+          }
           if (previousRoom && previousRoom.roomCode !== msg.activeRoomCode && previousRoom.status !== 'FINISHED') {
             resetTableTransients();
             onlineRoomRef.current = null;
@@ -735,8 +768,18 @@ export const App: React.FC = () => {
           reconnectSyncPendingRef.current = Boolean(msg.activeRoomCode);
           break;
         }
+        case 'ROOM_LEFT':
+          if (msg.roomId === pendingLeave.current?.roomId && msg.roomId === onlineRoomRef.current?.roomId) {
+            returnToLobby();
+          }
+          break;
         case 'ROOM_STATE':
-          if (msg.room.roomId === leftRoomId.current && msg.room.status === 'FINISHED') break;
+          if (msg.room.status === 'FINISHED' && (msg.room.roomId === leftRoomId.current || msg.room.roomId === pendingLeave.current?.roomId)) break;
+          if (pendingLeave.current && pendingLeave.current.roomId !== msg.room.roomId) clearPendingLeave();
+          if (onlineRoomRef.current?.roomId === msg.room.roomId && msg.room.status === 'WAITING' &&
+              msg.room.ownerUserId === onlineUserRef.current?.id && onlineRoomRef.current.ownerUserId !== msg.room.ownerUserId) {
+            showToast('你已成为房主，请核对房费后重新准备');
+          }
           setMatchingState(null);
           if (pendingWaiting.current?.matches(msg.room)) finishWaitingAction();
           onlineRoomRef.current = msg.room;
@@ -854,6 +897,10 @@ export const App: React.FC = () => {
         case 'MATCH_SETTLEMENT': {
           inFlightActionRef.current = null;
           const s: MatchSummary = msg.summary;
+          if (pendingLeave.current?.roomId === s.roomId) {
+            returnToLobby();
+            break;
+          }
           if (leftRoomId.current === s.roomId) {
             refreshOnlineLobbyData();
             break;
@@ -1032,6 +1079,14 @@ export const App: React.FC = () => {
             finishJoin(msg.code === 'RATE_LIMITED' ? '操作太快，请稍后重试' : msg.message);
             break;
           }
+          if (pendingLeave.current && [
+            'STALE_ROOM', 'ROOM_STATUS_CHANGED', 'NOT_ROOM_OWNER', 'CANNOT_LEAVE_PLAYING', 'RATE_LIMITED', 'INTERNAL_ERROR',
+          ].includes(msg.code)) {
+            clearPendingLeave();
+            showToast(msg.code === 'RATE_LIMITED' ? '操作频繁，请稍后重试' : msg.message);
+            if (msg.code === 'STALE_ROOM') gameWs.resyncRoom();
+            break;
+          }
           if (pendingWaiting.current && [
             'ROOM_FEE_CHANGED', 'STALE_ROOM', 'INSUFFICIENT_ROOM_CARDS', 'NOT_ROOM_OWNER', 'PLAYER_OFFLINE',
             'PLAYERS_NOT_READY', 'NOT_AI_SEAT', 'ROOM_FULL', 'SEAT_OCCUPIED', 'ALREADY_PLAYING',
@@ -1050,7 +1105,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [finishJoin, finishWaitingAction, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
+  }, [clearPendingLeave, returnToLobby, finishJoin, finishWaitingAction, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -1519,6 +1574,7 @@ export const App: React.FC = () => {
 
   // ---- Table action dispatchers (with online in-flight double-click dedup guard!) ----
   const tryAcquireOnlineActionLock = (actionType: string, extra?: string | number): boolean => {
+    if (pendingLeave.current) return false;
     if (gameWs.status !== 'connected' || wsStatus !== 'connected') {
       showToast('网络重连中，请稍候再操作');
       return false;
@@ -1631,6 +1687,15 @@ export const App: React.FC = () => {
     setSaveDialog(null);
   };
 
+  const awaitRoomExit = useCallback((roomId: string) => {
+    const timer = window.setTimeout(() => {
+      showToast('正在核对退房结果');
+      gameWs.resyncRoom();
+    }, 6000);
+    pendingLeave.current = { roomId, timer };
+    setLeavingRoom(true);
+  }, [showToast]);
+
   const handleLeaveTable = () => {
     if (appMode === 'offline' && offlineRef.current) {
       exitOffline();
@@ -1642,8 +1707,9 @@ export const App: React.FC = () => {
       return;
     }
 
-    // Online active multi-human match: NEVER prematurely clear onlineRoom/onlineGame (prevents 409 CANNOT_LEAVE_PLAYING -> ALREADY_IN_ROOM soft-lock!)
-    const room = onlineRoomRef.current;
+    // Send the room and status shown when the user chose to exit.
+    const room = onlineRoom;
+    if (room?.roomId !== onlineRoomRef.current?.roomId || room?.status !== onlineRoomRef.current?.status) return;
     if (room && room.status === 'PLAYING' && !onlineFinalRes && hasOtherHumans) {
       if (room.config.roomMode === 'GOLD') {
         showToast('金币场对局中可开启托管，结算后返回大厅');
@@ -1655,17 +1721,17 @@ export const App: React.FC = () => {
       return;
     }
 
-    if (!onlineFinalRes && !gameWs.send({ type: 'LEAVE_ROOM' })) {
+    if (pendingLeave.current || pendingWaiting.current || !room) return;
+    if (onlineFinalRes || room.status === 'FINISHED') {
+      returnToLobby();
+      return;
+    }
+    const expectedTransfer = room.status === 'WAITING' && room.ownerUserId === onlineUser?.id && !!hasOtherHumans;
+    if (!gameWs.send({ type: 'LEAVE_ROOM', roomId: room.roomId, expectedStatus: room.status, expectedTransfer })) {
       showToast('正在恢复连接，请稍后重试');
       return;
     }
-    leftRoomId.current = room?.roomId ?? null;
-    if (room?.status === 'PLAYING' && !onlineFinalRes) refreshOnlineLobbyData();
-    resetTableTransients();
-    setOnlineRoom(null);
-    setOnlineGame(null);
-    setOnlineRoundRes(null);
-    setOnlineFinalRes(null);
+    awaitRoomExit(room.roomId);
   };
 
   const nowTimeStr = () =>
@@ -2045,7 +2111,7 @@ export const App: React.FC = () => {
   const sendWaitingAction = useCallback((command: WaitingCommand) => {
     const table = activeTableRef.current;
     const room = onlineRoomRef.current;
-    if (pendingWaiting.current || table?.mode !== 'online' || room?.status !== 'WAITING' || table.roomId !== room.roomId) return;
+    if (pendingLeave.current || pendingWaiting.current || table?.mode !== 'online' || room?.status !== 'WAITING' || table.roomId !== room.roomId) return;
     if (!gameWs.send({ ...command, roomId: table.roomId })) {
       showToast('连接中断，请在重连后重试');
       return;
@@ -2101,11 +2167,15 @@ export const App: React.FC = () => {
   }, []);
 
   const handleRequestDismiss = useCallback(() => {
-    const room = onlineRoomRef.current;
-    if (!room || !gameWs.send({ type: 'REQUEST_DISSOLVE', roomId: room.roomId })) {
+    const table = activeTableRef.current;
+    if (!table || pendingLeave.current || pendingWaiting.current) return;
+    const expectedStatus = table.phase === 'waiting' ? 'WAITING' : 'PLAYING';
+    if (!gameWs.send({ type: 'REQUEST_DISSOLVE', roomId: table.roomId, expectedStatus })) {
       showToast('解散申请发送失败，请检查连接后重试');
+      return;
     }
-  }, [showToast]);
+    if (expectedStatus === 'WAITING') awaitRoomExit(table.roomId);
+  }, [awaitRoomExit, showToast]);
 
   const handleVoteDismiss = useCallback((agree: boolean, voteId?: string) => {
     const table = activeTableRef.current;
@@ -2238,6 +2308,7 @@ export const App: React.FC = () => {
             onActionChi={handleActionChi}
             onActionAlarm={handleActionAlarm}
             onActionPass={handleActionPass}
+            leavingRoom={leavingRoom}
             waitingAction={waitingAction}
             onToggleReady={handleToggleReady}
             onFillAiAndStart={handleFillAiAndStart}
@@ -2277,10 +2348,12 @@ export const App: React.FC = () => {
               mySeat={activeTable.mySeat}
               goldPlayer={appMode === 'online' ? onlineRoom?.players[activeTable.mySeat] : undefined}
               baseScore={activeTable.config.baseScore}
+              leavingRoom={leavingRoom}
               leaveLabel={hasOtherHumans ? activeTable.config.mode === 'gold' ? null : '申请解散' : undefined}
               waitingForNext={appMode === 'online' && onlineRoom?.nextRoundReadySeats?.some(seat => seat === activeTable.mySeat)}
               reconnecting={appMode === 'online' && wsStatus !== 'connected'}
               onNextRound={() => {
+                if (pendingLeave.current) return;
                 if (appMode === 'offline' && offlineRef.current) {
                   offlineRef.current.nextRound();
                 } else {

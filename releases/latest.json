@@ -1,17 +1,17 @@
 {
-  "version": "2.11.17",
-  "versionCode": 37,
+  "version": "2.11.18",
+  "versionCode": 38,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "优化好友房和茶楼等待界面，清晰显示真人、AI、空位、房费与准备状态。",
-    "防止重复开局与跨房间误操作。房费不足时全桌收到提示，自动开局失败后缺费玩家可重新准备。"
+    "退出房间等待服务器确认，断线重连后核对座位，防止开局与退房同时发生时误退。",
+    "区分房主移交和解散等待房间，新增单人联机 AI 对局中途退出确认及费用说明。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=f731d714f527",
-  "sizeBytes": 6721663,
-  "sha256": "f731d714f52725abdeb73cffc3b5ec75b1254572310e8b82ff5ffdff0da3bc94",
-  "builtAt": "2026-12-13T10:51:42Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=fb73ce7a11b5",
+  "sizeBytes": 6723128,
+  "sha256": "fb73ce7a11b5d75a55d6a253788a56926856eb1e40b82f80ad64f20b191caa67",
+  "builtAt": "2026-12-13T11:02:27Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

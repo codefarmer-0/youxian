@@ -22,7 +22,7 @@ export type ClientMessage =
   | { type: 'PING'; ts: number }
   | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string }
   | { type: 'JOIN_ROOM'; roomCode: string; requestId?: string }
-  | { type: 'LEAVE_ROOM' }
+  | { type: 'LEAVE_ROOM'; roomId?: string; expectedStatus?: 'WAITING' | 'PLAYING'; expectedTransfer?: boolean }
   | { type: 'READY'; roomId?: string; ready: boolean }
   | { type: 'START_GAME'; roomId?: string; fillAi?: boolean; expectedFee?: number }
   | { type: 'ADD_AI'; roomId?: string; seat?: SeatIndex }
@@ -35,7 +35,7 @@ export type ClientMessage =
       expectedSeq?: number;
     }
   | { type: 'NEXT_ROUND'; expectedRound?: number; roomId?: string }
-  | { type: 'REQUEST_DISSOLVE'; roomId?: string }
+  | { type: 'REQUEST_DISSOLVE'; roomId?: string; expectedStatus?: 'WAITING' | 'PLAYING' }
   | { type: 'VOTE_DISSOLVE'; agree: boolean; roomId?: string; voteId?: string }
   | { type: 'TOGGLE_AUTO_PLAY'; enabled: boolean; roomId?: string }
   | { type: 'CHAT_QUICK'; quickId: string }
@@ -63,6 +63,7 @@ export interface ActionEffectPayload {
 
 export type ServerMessage =
   | { type: 'AUTH_OK'; userId: string; activeRoomCode?: string }
+  | { type: 'ROOM_LEFT'; roomId: string }
   | { type: 'AUTH_ERROR'; code: string; message: string }
   | { type: 'PONG'; ts: number; serverTime: number }
   | { type: 'ERROR'; code: string; message: string; requestId?: string }

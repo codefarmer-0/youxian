@@ -63,10 +63,11 @@ const SettlementActions: React.FC<{
   leaveLabel?: string | null;
   primaryLabel: string;
   disabled: boolean;
+  leaveDisabled?: boolean;
   onCopy: () => void;
   onLeave: () => void;
   onContinue: () => void;
-}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, onCopy, onLeave, onContinue }) => {
+}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue }) => {
   const buttonStyle: React.CSSProperties = {
     minWidth: 0,
     minHeight: 44,
@@ -97,6 +98,7 @@ const SettlementActions: React.FC<{
         <button
           type="button"
           className="btn-wood"
+          disabled={leaveDisabled}
           style={buttonStyle}
           onClick={() => {
             soundEngine.playClick();
@@ -145,11 +147,12 @@ export const RoundResultModal: React.FC<{
   goldPlayer?: RoomPlayerInfo | null;
   baseScore?: number;
   leaveLabel?: string | null;
+  leavingRoom?: boolean;
   waitingForNext?: boolean;
   reconnecting?: boolean;
   onNextRound: () => void;
   onLeave: () => void;
-}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
+}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, leavingRoom = false, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -838,9 +841,10 @@ export const RoundResultModal: React.FC<{
 
           <SettlementActions
             copyLabel={copiedToast ? '已复制' : '复制战报'}
-            leaveLabel={leaveLabel}
+            leaveLabel={leavingRoom ? '退出中…' : leaveLabel}
+            leaveDisabled={leavingRoom || reconnecting}
             primaryLabel={nextLabel}
-            disabled={waitingForNext || reconnecting}
+            disabled={leavingRoom || waitingForNext || reconnecting}
             onCopy={handleCopyReport}
             onLeave={onLeave}
             onContinue={onNextRound}
