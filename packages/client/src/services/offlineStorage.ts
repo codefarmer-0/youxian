@@ -357,18 +357,36 @@ function packFrames(frames: ReplayFrameVM[]) {
 
 type PackedFrames = ReturnType<typeof packFrames>;
 type StoredFrames = { replayFrames?: ReplayFrameVM[]; packedFrames?: PackedFrames };
-type StoredRecord = MatchRecordVM & StoredFrames;
+type StoredRecord = MatchRecordVM & StoredFrames & { finalStep?: number };
 
-function readFrames(record: StoredFrames) {
+function fourScores(values: unknown): boolean {
+  return Array.isArray(values) && values.length === 4 && values.every(Number.isFinite);
+}
+
+function validReplayTile(tile: TileVM): boolean {
+  return tile != null && Number.isInteger(tile.id) && tile.id >= 0 && tile.id < 80 &&
+    Number.isInteger(tile.value) && tile.value >= 1 && tile.value <= 10 && typeof tile.isBig === 'boolean' &&
+    (tile.riverSource == null || tile.riverSource === 'draw' || tile.riverSource === 'discard');
+}
+
+function validReplayFrame(frame: ReplayFrameVM, index: number, frames: ReplayFrameVM[]): boolean {
+  const tiles = (row: TileVM[]) => Array.isArray(row) && row.every(validReplayTile);
+  return frame != null && Number.isSafeInteger(frame.step) && frame.step > 0 &&
+    (index === 0 || frame.step === frames[index - 1].step + 1) &&
+    Number.isInteger(frame.actorSeat) && frame.actorSeat >= 0 && frame.actorSeat < 4 &&
+    typeof frame.actorName === 'string' && typeof frame.actionText === 'string' &&
+    Number.isInteger(frame.deckRemaining) && (frame.tile == null || validReplayTile(frame.tile)) &&
+    fourScores(frame.scores) && (frame.actionScores == null || fourScores(frame.actionScores)) &&
+    [frame.hands, frame.discards].every(rows => Array.isArray(rows) && rows.length === 4 && rows.every(tiles)) &&
+    Array.isArray(frame.melds) && frame.melds.length === 4 && frame.melds.every(groups =>
+      Array.isArray(groups) && groups.every(group => group != null &&
+        (group.label == null || typeof group.label === 'string') && tiles(group.tiles)));
+}
+
+function readFrames(record: StoredFrames): ReplayFrameVM[] | undefined {
   try {
-    if (!record.packedFrames) {
-      const legacy = record.replayFrames;
-      if (!Array.isArray(legacy)) return undefined;
-      return legacy.every(frame => Array.isArray(frame?.hands) && Array.isArray(frame.scores) &&
-        Array.isArray(frame.melds) && Array.isArray(frame.discards)) ? legacy : undefined;
-    }
     const tiles = (ids: number[]) => ids.map((id, index) => tileIdToVM(id, index));
-    return record.packedFrames.map(({ riverFlags, ...frame }) => ({
+    const frames = record.packedFrames?.map(({ riverFlags, ...frame }) => ({
       ...frame,
       hands: frame.hands.map(tiles),
       discards: frame.discards.map((row, seat) => tiles(row).map((tile, index) => {
@@ -378,9 +396,10 @@ function readFrames(record: StoredFrames) {
         return tile;
       })),
       melds: frame.melds.map(groups => groups.map(group => ({ ...group, tiles: tiles(group.tiles) }))),
-    }));
+    })) ?? record.replayFrames;
+    return Array.isArray(frames) && frames.every(validReplayFrame) ? frames : undefined;
   } catch {
-    // Keep the result and the resumable game even if this particular replay is damaged.
+    // A broken replay must not hide the settlement or prevent resuming the game.
     return undefined;
   }
 }
@@ -390,16 +409,26 @@ function storedHistory(): StoredRecord[] {
     const records: unknown = JSON.parse(localStorage.getItem(OFFLINE_HISTORY_KEY) || '[]');
     if (!Array.isArray(records)) return [];
     return records.filter((item): item is StoredRecord =>
-      isPlainObject(item) && typeof item.id === 'string' && Array.isArray(item.players),
+      isPlainObject(item) && typeof item.id === 'string' && typeof item.roomCode === 'string' &&
+      typeof item.modeLabel === 'string' && typeof item.winnerName === 'string' && typeof item.playedAt === 'string' &&
+      Number.isInteger(item.rounds) && Number.isFinite(item.myDelta) &&
+      (item.mySeat == null || item.mySeat === 0) && (item.isDraw == null || typeof item.isDraw === 'boolean') &&
+      (item.roundDeltas == null || fourScores(item.roundDeltas)) &&
+      (item.huLabels == null || (Array.isArray(item.huLabels) && item.huLabels.every(label => typeof label === 'string'))) &&
+      Array.isArray(item.players) && item.players.length === 4 && item.players.every(player =>
+        isPlainObject(player) && typeof player.nickname === 'string' && Number.isFinite(player.score)),
     );
   } catch {
     return [];
   }
 }
 
-function unpackRecord({ packedFrames, replayFrames, ...summary }: StoredRecord): MatchRecordVM {
+function unpackRecord({ packedFrames, replayFrames, finalStep, ...summary }: StoredRecord): MatchRecordVM {
   const frames = readFrames({ packedFrames, replayFrames });
-  return frames ? { ...summary, replayFrames: frames } : summary;
+  const last = frames?.[frames.length - 1];
+  if (!last || last.actionScores || (finalStep != null && last.step !== finalStep) ||
+      last.scores.some((score, seat) => score !== summary.players[seat].score)) return summary;
+  return { ...summary, replayFrames: frames };
 }
 
 export function loadOfflineHistory(): MatchRecordVM[] {
@@ -412,7 +441,7 @@ export function saveOfflineHistoryRecord(rec: MatchRecordVM): MatchRecordVM[] {
   const packed = updated.map(({ replayFrames, packedFrames, ...summary }) => {
     if (packedFrames || !replayFrames) return { ...summary, packedFrames };
     try {
-      return { ...summary, packedFrames: packFrames(replayFrames) };
+      return { ...summary, finalStep: replayFrames[replayFrames.length - 1]?.step, packedFrames: packFrames(replayFrames) };
     } catch {
       return summary;
     }
@@ -444,6 +473,7 @@ export interface PersistedOfflineMatch {
   config: RoomConfigVM;
   serializedState: string;
   replayFrames: ReplayFrameVM[];
+  lastReplayStep?: number;
   roundRecorded: boolean;
   roundNumber: number;
   totalRounds: number;
@@ -454,6 +484,8 @@ export type OfflineSaveResult = 'full' | 'partial' | 'stateOnly' | 'failed';
 
 export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch): OfflineSaveResult {
   const { replayFrames, ...state } = snap;
+  // Keep the cursor even when the quota only allows the game state to survive.
+  state.lastReplayStep = replayFrames[replayFrames.length - 1]?.step ?? state.lastReplayStep;
   let frames: PackedFrames = [];
   try {
     frames = packFrames(replayFrames);
@@ -493,6 +525,10 @@ function readSnapshot(includeReplay: boolean): PersistedOfflineMatch | SaveIssue
     if (!restored.ok || isMatchOver(restored.data.state)) return 'invalid';
     const game = restored.data.state;
     const { packedFrames, replayFrames, ...state } = parsed as unknown as PersistedOfflineMatch & StoredFrames;
+    const frames = includeReplay ? readFrames({ packedFrames, replayFrames }) ?? [] : [];
+    const lastStep = frames[frames.length - 1]?.step;
+    const cursor = finiteNonNegInt(parsed.lastReplayStep, 0);
+    const hasGap = cursor > 0 && cursor !== lastStep;
     return {
       ...state,
       savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
@@ -505,7 +541,8 @@ function readSnapshot(includeReplay: boolean): PersistedOfflineMatch | SaveIssue
       roundNumber: Math.max(1, game.roundIndex),
       totalRounds: game.totalRounds,
       myScore: game.players[0].totalScore,
-      replayFrames: includeReplay ? readFrames({ packedFrames, replayFrames }) ?? [] : [],
+      replayFrames: hasGap ? [] : frames,
+      lastReplayStep: cursor || lastStep || Math.max(1, game.seq),
     };
   } catch {
     return 'invalid';

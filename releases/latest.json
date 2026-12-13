@@ -1,18 +1,18 @@
 {
-  "version": "2.11.12",
-  "versionCode": 32,
+  "version": "2.11.13",
+  "versionCode": 33,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "单机存退失败可重试或继续，存储不足时保留上次存档，优先保存对局进度。",
-    "大厅展示存档分数、难度和保存时间，清除和覆盖前二次确认，改善小屏触控。",
-    "修复损坏存档误显示、重复结算和保存失败仍提示成功的问题。"
+    "回放可快速切换上局和下局，小屏播放、进度和倍速操作更方便。",
+    "存储不足时保留回放步号，续玩片段单独标记。残缺牌谱仍可查看四家结算。",
+    "校验联机牌谱与结算，修复玩家昵称为黄庄时的胡牌显示。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=d4a8923afc28",
-  "sizeBytes": 6717277,
-  "sha256": "d4a8923afc287784c1f4970873e3ca6ddcfa9fbcd76e2fdcae1151914c2a6578",
-  "builtAt": "2026-12-13T09:11:23Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=809ba1bf934a",
+  "sizeBytes": 6718355,
+  "sha256": "809ba1bf934a3c7ae956a2e92469162f2f00e028cb74723fc0ec10df3a8557ae",
+  "builtAt": "2026-12-13T09:21:46Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

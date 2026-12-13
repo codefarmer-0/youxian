@@ -326,6 +326,8 @@ export interface MatchRecordVM {
   players: { nickname: string; score: number }[];
   roundDeltas?: number[];
   huLabels?: string[];
+  isDraw?: boolean;
+  replayPartial?: boolean;
   replayFrames?: ReplayFrameVM[];
   replayIds?: string[];
   mySeat?: number;

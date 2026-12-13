@@ -1856,7 +1856,7 @@ export const App: React.FC = () => {
     const timer = window.setTimeout(() => controller.abort(), 12000);
     try {
       const record = await api.getReplay(id, controller.signal);
-      if (session !== getSession() || controller.signal.aborted) return null;
+      if (session !== getSession() || controller.signal.aborted || record.replayId !== id) return null;
       return replayRecordToMatchRecordVM(record, mySeat);
     } catch {
       return null;

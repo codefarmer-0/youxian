@@ -101,6 +101,7 @@ export class OfflinePracticeSession {
   private ownsSave = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
+  private lastReplayStep = 0;
   private roundRecorded = false;
   private lastAiDelayMs = getThemePrefs().aiThinkDelayMs;
   private unsubPrefs: (() => void) | null = null;
@@ -197,6 +198,7 @@ export class OfflinePracticeSession {
       replayFrames: Array.isArray(saved.replayFrames) ? saved.replayFrames : [],
       roundRecorded: isRoundOver(restored.data.state) && saved.roundRecorded === true,
     });
+    session.lastReplayStep = saved.lastReplayStep ?? 0;
     session.ownsSave = true;
     session.finalizeExecutedState();
     return session;
@@ -302,6 +304,7 @@ export class OfflinePracticeSession {
         config: this.configVM,
         serializedState,
         replayFrames: this.replayFrames,
+        lastReplayStep: this.lastReplayStep,
         roundRecorded: this.roundRecorded,
         roundNumber: Math.max(1, this.state.roundIndex),
         totalRounds: this.state.totalRounds,
@@ -356,7 +359,7 @@ export class OfflinePracticeSession {
       la?.tileId !== undefined && la.tileId >= 0 ? tileIdToVM(la.tileId) : undefined;
 
     this.replayFrames.push({
-      step: (this.replayFrames[this.replayFrames.length - 1]?.step ?? 0) + 1,
+      step: ++this.lastReplayStep,
       actorSeat,
       actorName: this.seatName(actorSeat),
       actionText,
@@ -453,6 +456,8 @@ export class OfflinePracticeSession {
           nickname: this.seatName(s),
           score: res.totalScores[s],
         })),
+        isDraw: res.isHuangZhuang,
+        replayPartial: this.replayFrames[0]?.step > 1,
         replayFrames: [...this.replayFrames],
       };
       saveOfflineHistoryRecord(rec);
@@ -626,6 +631,7 @@ export class OfflinePracticeSession {
     }
     this.state = startNextRound(this.state);
     this.replayFrames = [];
+    this.lastReplayStep = 0;
     this.roundRecorded = false;
     this.recordFrame(`第 ${Math.max(1, this.state.roundIndex)} 局发牌完毕`);
     this.finalizeExecutedState();

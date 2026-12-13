@@ -589,12 +589,11 @@ export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {
 }
 
 export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): MatchRecordVM {
-  const playerActions: PlayerActionInput[] = rec.steps
-    .map((s) => s.action)
-    .filter((a): a is PlayerActionInput => a.type !== 'DRAW');
-
-  let states = [] as ReturnType<typeof replayRoundFrames>;
+  let states: ReturnType<typeof replayRoundFrames>;
   try {
+    const playerActions = rec.steps
+      .map((s) => s.action)
+      .filter((a): a is PlayerActionInput => a.type !== 'DRAW');
     states = replayRoundFrames({
       seed: rec.seed,
       config: rec.config,
@@ -603,6 +602,15 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): 
       actions: playerActions,
       includeIntermediateFrames: true,
     });
+    // Replayed rounds start at zero. Validate the outcome before adding prior scores.
+    const end = states[states.length - 1]?.roundResult;
+    const expected = rec.result;
+    if (!end || end.winnerSeat !== expected.winnerSeat || end.isHuangZhuang !== expected.isHuangZhuang ||
+        end.loserSeat !== expected.loserSeat || end.winTileId !== expected.winTileId ||
+        end.winSource !== expected.winSource || end.huTypes.join() !== expected.huTypes.join() ||
+        end.roundDeltas.some((delta, seat) => delta !== expected.roundDeltas[seat])) {
+      states = [];
+    }
   } catch {
     states = [];
   }
@@ -644,6 +652,7 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): 
     myDelta: rec.result.roundDeltas[mySeat] ?? 0,
     roundDeltas: rec.result.roundDeltas,
     huLabels: rec.result.huLabels,
+    isDraw: rec.result.isHuangZhuang,
     winnerName,
     modeLabel: '联机牌局回放',
     players: [...rec.players].sort((a, b) => a.seat - b.seat).map((p) => ({

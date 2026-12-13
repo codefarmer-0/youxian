@@ -6,7 +6,7 @@ import { soundEngine } from '../utils/audio';
 import { useViewport } from '../utils/fullscreen';
 
 const buttonStyle: React.CSSProperties = {
-  minWidth: 0, minHeight: 40, padding: '4px 8px', fontSize: 13, whiteSpace: 'nowrap',
+  minWidth: 44, minHeight: 44, padding: '4px 8px', fontSize: 13, whiteSpace: 'nowrap',
 };
 const rowStyle: React.CSSProperties = {
   display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between',
@@ -14,6 +14,18 @@ const rowStyle: React.CSSProperties = {
 const scoreText = (score: number) => score > 0 ? `+${score}` : String(score);
 const scoreColor = (score: number) => score < 0 ? '#fca5a5' : '#a7f3d0';
 const seatName = (seat: number) => ['东', '南', '西', '北'][seat];
+
+function isDraw(record: MatchRecordVM) {
+  if (record.isDraw != null) return record.isDraw;
+  if (record.huLabels?.length) return record.huLabels.includes('黄庄');
+  return record.winnerName === '黄庄' && !record.players.some(player => player.nickname === '黄庄');
+}
+
+function isPartial(record: MatchRecordVM) {
+  return Boolean(record.replayPartial || (record.replayFrames?.[0]?.step ?? 0) > 1);
+}
+
+const ellipsis: React.CSSProperties = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
 export const ReplayViewerModal: React.FC<{
   records: MatchRecordVM[];
@@ -37,16 +49,18 @@ export const ReplayViewerModal: React.FC<{
   const requestId = useRef(0);
   const listScroll = useRef(0);
   const body = useRef<HTMLDivElement>(null);
-  const online = Boolean(onLoadReplay || match?.replayIds);
   const mySeat = match?.mySeat ?? replay?.mySeat ?? 0;
   const frames = replay?.replayFrames ?? [];
   const frame = frames[stepIdx];
   const last = frames.length - 1;
   const atEnd = stepIdx === last;
-  const partial = frames[0]?.step > 1;
-  const roundNumber = replay?.rounds ?? roundIndex + 1;
-  const draw = replay?.huLabels?.includes('黄庄') || replay?.winnerName === '黄庄';
-  const huText = atEnd && !draw ? replay?.huLabels?.join(' · ') : undefined;
+  const partial = Boolean(frame && replay && isPartial(replay));
+  const roundIds = onLoadReplay ? match?.replayIds ?? [] : [];
+  const matchSummary = Boolean(match && (onLoadReplay || match.replayIds) && !roundIds.length &&
+    !frames.length && !match.roundDeltas && !match.huLabels?.length && match.isDraw == null);
+  const draw = replay && !matchSummary && isDraw(replay);
+  const settlement = replay && (!frames.length || atEnd);
+  const huText = !draw && replay?.huLabels?.filter(label => label !== '黄庄').join(' · ');
 
   useEffect(() => () => { requestId.current++; }, []);
 
@@ -105,7 +119,7 @@ export const ReplayViewerModal: React.FC<{
     try {
       const result = await onLoadReplay(id, record.mySeat ?? 0);
       if (request !== requestId.current) return;
-      if (result?.replayFrames?.length) setReplay(result);
+      if (result) setReplay(result);
       else setReplayError(true);
     } catch {
       if (request === requestId.current) setReplayError(true);
@@ -123,14 +137,15 @@ export const ReplayViewerModal: React.FC<{
   };
 
   const controlStyle = { ...buttonStyle, padding: '4px 1px', fontSize: narrow ? 12 : 13 };
-  const controls = frame && (
+  const hasPlayback = frames.length > 1;
+  const controls = frame && hasPlayback && (
     <div style={{ display: 'grid', gap: 5, gridTemplateColumns: short && vp.width >= 480 ? 'minmax(256px, 3fr) minmax(136px, 2fr)' : '1fr' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
         <button type="button" className="btn-wood" style={{ ...controlStyle, fontSize: partial && narrow ? 11 : controlStyle.fontSize }} disabled={!stepIdx} onClick={() => seek(0)}>
           {partial ? '片段起点' : '开局'}
         </button>
         <button type="button" className="btn-wood" style={controlStyle} disabled={!stepIdx} onClick={() => seek(stepIdx - 1)}>上一步</button>
-        <button type="button" className="btn-gold" style={controlStyle} disabled={last === 0} onClick={() => {
+        <button type="button" className="btn-gold" style={controlStyle} onClick={() => {
           if (atEnd) setStepIdx(0);
           setPlaying(!playing);
         }}>
@@ -140,12 +155,12 @@ export const ReplayViewerModal: React.FC<{
         <button type="button" className="btn-wood" style={controlStyle} disabled={atEnd} onClick={() => seek(last)}>结算</button>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <input type="range" aria-label="回放进度" min={0} max={last} value={stepIdx} disabled={last === 0}
+        <input type="range" aria-label="回放进度" min={0} max={last} value={stepIdx}
           aria-valuetext={`第 ${frame.step} 步`} onPointerDown={() => setPlaying(false)}
           onChange={e => seek(e.currentTarget.valueAsNumber)}
-          style={{ flex: 1, minWidth: 0, width: 0, height: 36, margin: 0, accentColor: '#f5cb5c', cursor: 'pointer' }} />
+          style={{ flex: 1, minWidth: 0, width: 0, height: 44, margin: 0, accentColor: '#f5cb5c', cursor: 'pointer' }} />
         <span style={{ fontSize: 12, color: '#ffe594', fontVariantNumeric: 'tabular-nums' }}>{frame.step}/{frames[last].step}</span>
-        <button type="button" className="btn-wood" style={{ ...controlStyle, minWidth: 40 }}
+        <button type="button" className="btn-wood" style={{ ...controlStyle, minWidth: 44 }}
           aria-label={`播放倍速 ${speedMs === 1100 ? 1 : 2} 倍`} onClick={() => setSpeedMs(speedMs === 1100 ? 550 : 1100)}>
           {speedMs === 1100 ? '1×' : '2×'}
         </button>
@@ -154,10 +169,13 @@ export const ReplayViewerModal: React.FC<{
   );
 
   return (
-    <ModalShell title={match ? `牌局回放 · ${match.roomCode}` : '历史战绩与回放'} onClose={onClose} width={720}
+    <ModalShell title={match ? `${settlement ? '牌局结算' : '牌局回放'} · ${match.roomCode}` : '历史战绩与回放'} onClose={onClose} width={720}
       subtitle={match && !short ? `${match.playedAt} · ${match.modeLabel}` : undefined}
       footer={match ? controls : undefined}>
-      <div ref={body} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: short ? 5 : 8, fontSize: 13, color: '#f3dfba', overflowWrap: 'anywhere' }}>
+      <div ref={body} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start',
+        // Keep round navigation steady while the next round loads or has no frames.
+        minHeight: roundIds.length > 1 && !hasPlayback ? (short ? 'calc(100dvh - 82px)' : 'min(62dvh, 520px)') : undefined,
+        gap: short ? 5 : 8, fontSize: 13, color: '#f3dfba', overflowWrap: 'anywhere' }}>
         {!match ? (
           <>
             {(loading || error || onRefresh) && (
@@ -182,8 +200,9 @@ export const ReplayViewerModal: React.FC<{
               const remote = Boolean(onLoadReplay || record.replayIds);
               const seat = record.mySeat ?? 0;
               const available = Boolean(record.replayFrames?.length || (onLoadReplay && record.replayIds?.length));
+              const result = remote ? `大赢家 · ${record.winnerName}` : isDraw(record) ? '黄庄' : `${record.winnerName} 胡牌`;
               return (
-                <article key={record.id} style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10,
+                <article key={record.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6, padding: narrow ? 8 : 10, borderRadius: 10,
                   background: 'rgba(0,0,0,0.34)', border: '1px solid rgba(230,182,71,0.32)' }}>
                   <div style={rowStyle}>
                     <strong style={{ color: '#ffe594' }}>{record.modeLabel} · {remote ? `共 ${record.rounds} 局` : `第 ${record.rounds} 局`}</strong>
@@ -191,20 +210,24 @@ export const ReplayViewerModal: React.FC<{
                   </div>
                   <div style={{ ...rowStyle, fontSize: 12, color: '#e6d3ad' }}>
                     <span>{record.playedAt}</span>
-                    <span>{remote ? '大赢家' : '本局结果'} · {record.winnerName}</span>
+                    <span title={result} style={{ ...ellipsis, maxWidth: '100%' }}>{result}</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 2 : 4}, minmax(0, 1fr))`, gap: 6, fontSize: 12 }}>
                     {record.players.map((player, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center' }} title={player.nickname}>
-                        <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{i === seat && '我·'}{player.nickname}</span>
-                        <strong style={{ color: scoreColor(player.score), flexShrink: 0 }}>累计 {scoreText(player.score)}</strong>
+                      <div key={i} style={{ minWidth: 0, background: 'rgba(0,0,0,.2)', borderRadius: 5, padding: '4px 6px' }}>
+                        <div title={player.nickname} style={{ ...ellipsis, color: i === seat ? '#ffe594' : undefined }}>
+                          {seatName(i)}座{i === seat && '·我'} · {player.nickname}
+                        </div>
+                        <strong style={{ color: scoreColor(player.score) }}>累计 {scoreText(player.score)}</strong>
                       </div>
                     ))}
                   </div>
                   <div style={rowStyle}>
                     <strong>我 · {seatName(seat)}座 · {remote ? '累计' : '本局'} <span style={{ color: scoreColor(record.myDelta) }}>{scoreText(record.myDelta)}</span></strong>
-                    {available ? <button type="button" className="btn-gold" style={{ ...buttonStyle, minWidth: 68 }} onClick={() => openRecord(record)}>回放</button>
-                      : <span style={{ color: '#ccb58d' }}>暂无牌谱</span>}
+                    <button type="button" className={available ? 'btn-gold' : 'btn-wood'} style={{ ...buttonStyle, minWidth: 82 }}
+                      onClick={() => openRecord(record)}>
+                      {available ? isPartial(record) ? '回放片段' : '回放' : '查看结算'}
+                    </button>
                   </div>
                 </article>
               );
@@ -212,45 +235,66 @@ export const ReplayViewerModal: React.FC<{
           </>
         ) : (
           <>
-            <div style={rowStyle}>
+            <div style={{ position: 'sticky', top: short ? -8 : -12, zIndex: 3, marginTop: short ? -8 : -12,
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, padding: '6px 0',
+              background: 'linear-gradient(#421b0d, #281007)', borderBottom: '1px solid #895b31' }}>
               <button type="button" className="btn-wood" style={buttonStyle} onClick={backToList}>← 战绩</button>
-              {onLoadReplay && match.replayIds && match.replayIds.length > 1 ? (
-                <select aria-label="选择回放局次" value={roundIndex} onChange={e => openRecord(match, Number(e.target.value))}
-                  style={{ ...buttonStyle, maxWidth: '100%', background: '#341a0e', color: '#ffe594', border: '1px solid #b68b42', borderRadius: 8 }}>
-                  {match.replayIds.map((id, index) => <option key={id} value={index}>第 {index + 1} 局 / 共 {match.rounds} 局</option>)}
-                </select>
-              ) : <strong>第 {roundNumber} 局{online && ` / 共 ${match.rounds} 局`}</strong>}
-              <span>我 · {seatName(mySeat)}座{partial && ' · 旧档片段'}</span>
+              {roundIds.length > 1 ? (
+                <>
+                  <button type="button" className="btn-wood" style={controlStyle} disabled={!roundIndex}
+                    aria-label="上一局" onClick={() => openRecord(match, roundIndex - 1)}>上局</button>
+                  <select aria-label="选择回放局次" value={roundIndex} onChange={e => openRecord(match, Number(e.target.value))}
+                    style={{ ...controlStyle, flex: 1, maxWidth: 180, textAlign: 'center', background: '#341a0e',
+                      color: '#ffe594', border: '1px solid #b68b42', borderRadius: 8 }}>
+                    {roundIds.map((id, index) => <option key={id} value={index}>第 {index + 1}/{match.rounds} 局</option>)}
+                  </select>
+                  <button type="button" className="btn-wood" style={controlStyle} disabled={roundIndex === roundIds.length - 1}
+                    aria-label="下一局" onClick={() => openRecord(match, roundIndex + 1)}>下局</button>
+                </>
+              ) : <strong>{matchSummary ? `共 ${match.rounds} 局` : `第 ${replay?.rounds ?? roundIndex + 1} 局`}</strong>}
+              {(!narrow || roundIds.length <= 1) && <span>我 · {seatName(mySeat)}座</span>}
             </div>
             {loadingReplay ? <div role="status">正在读取第 {roundIndex + 1} 局牌谱…</div> : replayError ? (
               <div role="alert" style={rowStyle}>
                 第 {roundIndex + 1} 局牌谱读取失败
                 <button type="button" className="btn-gold" style={buttonStyle} onClick={() => openRecord(match, roundIndex)}>重试</button>
               </div>
-            ) : replay && frame ? (
+            ) : replay ? (
               <div style={{ background: 'radial-gradient(ellipse at 50% 35%, rgba(20,96,64,.86), rgba(7,36,24,.95))',
-                border: '1px solid rgba(245,203,92,.36)', borderRadius: 11, padding: 6, display: 'grid', gap: 6, minWidth: 0 }}>
-                <div style={{ ...rowStyle, flexWrap: 'nowrap', background: 'rgba(0,0,0,.42)', borderRadius: 8, padding: '5px 8px' }}>
-                  <strong style={{ color: '#ffe58f', minWidth: 0 }}>
-                    {atEnd ? `结算 · ${draw ? '黄庄' : `${replay.winnerName} 胡牌`}` : `${frame.actorName} · ${frame.actionText}`}
-                    {short && huText && ` · ${huText}`}
-                  </strong>
-                  {frame.tile && <TileSVG value={frame.tile.value} isBig={frame.tile.isBig} width={22} highlighted />}
-                  <span style={{ color: '#d1fae5', whiteSpace: 'nowrap' }}>余牌 {frame.deckRemaining}</span>
+                border: '1px solid rgba(245,203,92,.36)', borderRadius: 11, padding: 6, display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}>
+                <div style={{ ...rowStyle, background: 'rgba(0,0,0,.42)', borderRadius: 8, padding: '5px 8px' }}>
+                  {narrow && roundIds.length > 1 && <span>我 · {seatName(mySeat)}座</span>}
+                  {partial && <strong style={{ color: '#ffc58d' }}>回放片段</strong>}
+                  {!frame && <span role="status">牌谱不可用，仅显示结算</span>}
+                  {settlement ? (
+                    <strong style={{ color: '#ffe58f' }}>
+                      {matchSummary ? `整场大赢家 · ${replay.winnerName}` : draw ? '黄庄' : `${replay.winnerName} 胡牌`}
+                    </strong>
+                  ) : (
+                    <strong style={{ ...ellipsis, flex: '1 1 106px', color: '#ffe58f' }} title={frame.actorName}>
+                      {seatName(frame.actorSeat)}座 · {frame.actionText} · {frame.actorName}
+                    </strong>
+                  )}
+                  {frame?.tile && <TileSVG value={frame.tile.value} isBig={frame.tile.isBig} width={22} highlighted />}
+                  {frame && <span style={{ color: '#d1fae5' }}>余牌 {frame.deckRemaining}</span>}
                 </div>
-                {atEnd && (
+                {settlement && (
                   <>
-                    {!short && huText && (
-                      <strong style={{ color: '#ffe594' }}>胡牌番型 · {huText}</strong>
-                    )}
-                    <div role="group" aria-label="四家结算" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3 }}>
+                    {huText && <strong style={{ color: '#ffe594' }}>胡牌番型 · {huText}</strong>}
+                    <div role="group" aria-label="四家结算" style={{ display: 'grid',
+                      gridTemplateColumns: `repeat(${narrow ? 2 : 4}, minmax(0, 1fr))`, gap: 4 }}>
                       {replay.players.map((player, seat) => {
                         const delta = replay.roundDeltas?.[seat] ?? (seat === mySeat ? replay.myDelta : undefined);
                         return (
-                          <div key={seat} style={{ textAlign: 'center', padding: '3px 1px', fontSize: 12, lineHeight: 1.5,
+                          <div key={seat} style={{ textAlign: 'center', padding: '4px 2px', fontSize: 12, lineHeight: 1.5,
                             borderRadius: 6, background: seat === mySeat ? 'rgba(155,95,18,.56)' : 'rgba(0,0,0,.32)' }}>
-                            <strong>{seatName(seat)}座{seat === mySeat && ' · 我'}</strong>
-                            <div style={{ color: delta == null ? '#e6d3ad' : scoreColor(delta) }}>本局 {delta == null ? '—' : scoreText(delta)}</div>
+                            <div title={player.nickname} style={ellipsis}>
+                              <strong>{seatName(seat)}座{seat === mySeat && '·我'}</strong> · {player.nickname}
+                            </div>
+                            {!matchSummary && <div style={{ color: delta == null ? '#e6d3ad' : scoreColor(delta) }}>
+                              本局 {delta == null ? '—' : scoreText(delta)}
+                            </div>}
                             <div>累计 {scoreText(player.score)}</div>
                           </div>
                         );
@@ -258,7 +302,7 @@ export const ReplayViewerModal: React.FC<{
                     </div>
                   </>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${vp.width < 480 ? 1 : 2}, minmax(0, 1fr))`, gap: 6 }}>
+                {frame && <div style={{ display: 'grid', gridTemplateColumns: `repeat(${vp.width < 480 ? 1 : 2}, minmax(0, 1fr))`, gap: 6 }}>
                   {replay.players.map((player, seat) => {
                     const active = !atEnd && frame.actorSeat === seat;
                     const hand = frame.hands[seat] ?? [];
@@ -268,7 +312,9 @@ export const ReplayViewerModal: React.FC<{
                       <div key={seat} style={{ background: active ? 'rgba(180,115,22,.32)' : 'rgba(18,6,4,.54)',
                         border: active ? '1px solid #fde047' : '1px solid rgba(255,255,255,.15)', borderRadius: 8, padding: 6 }}>
                         <div style={{ ...rowStyle, fontSize: 12, marginBottom: 3 }}>
-                          <strong style={{ color: seat === mySeat ? '#ffe594' : '#fff6df' }}>{seatName(seat)}座{seat === mySeat && ' · 我'} · {player.nickname}</strong>
+                          <strong title={player.nickname} style={{ ...ellipsis, flex: 1, color: seat === mySeat ? '#ffe594' : '#fff6df' }}>
+                            {seatName(seat)}座{seat === mySeat && ' · 我'} · {player.nickname}
+                          </strong>
                           <span>手牌 {hand.length}</span>
                         </div>
                         {!atEnd && (
@@ -302,9 +348,9 @@ export const ReplayViewerModal: React.FC<{
                       </div>
                     );
                   })}
-                </div>
+                </div>}
               </div>
-            ) : <div>该局暂无详细动作记录。</div>}
+            ) : null}
           </>
         )}
       </div>

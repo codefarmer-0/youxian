@@ -65,6 +65,22 @@ async function stale(client, room, action, round, seq, kind) {
   count(kind);
 }
 
+function checkDamagedReplay(replay, viewer, valid) {
+  const { steps, result } = replay;
+  if (steps.length) {
+    const truncated = { ...replay, steps: steps.slice(0, -1) };
+    assert.deepEqual(replayRecordToMatchRecordVM(truncated, viewer), { ...valid, replayFrames: [] });
+    count('truncatedReplay');
+  }
+  if (result.winnerSeat !== null) {
+    const winnerSeat = (result.winnerSeat + 1) % 4;
+    const forged = { ...replay, result: { ...result, winnerSeat } };
+    const winnerName = replay.players.find(p => p.seat === winnerSeat).nickname;
+    assert.deepEqual(replayRecordToMatchRecordVM(forged, viewer), { ...valid, winnerName, replayFrames: [] });
+    count('forgedReplay');
+  }
+}
+
 async function checkHistory(log, api, room, clients) {
   const path = `/records/${room.roomId}`;
   const detail = await api(0, path);
@@ -136,6 +152,8 @@ async function checkHistory(log, api, room, clients) {
     for (const viewer of seats) {
       const vm = replayRecordToMatchRecordVM(replay, viewer);
       checkRoundRecord(vm, result, viewer);
+      assert.equal(vm.isDraw, result.isHuangZhuang);
+      if (viewer === seat) checkDamagedReplay(replay, viewer, vm);
       assert.equal(vm.replayFrames.length, frames.length);
       for (const [i, frame] of frames.entries()) {
         const shown = vm.replayFrames[i];
@@ -459,6 +477,8 @@ while (stats.matches < target) {
     await app.stop();
   }
 }
+assert.ok(stats.truncatedReplay > 0);
+assert.equal(stats.forgedReplay, stats.win);
 assert.equal(stats.leaderboardsChecked, target * seats.length * Object.keys(boardOrder).length);
 if (gold) {
   assert.equal(stats.matches, 3);

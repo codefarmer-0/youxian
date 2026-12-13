@@ -223,6 +223,38 @@ function historySummary({ replayFrames, ...item }) {
   return { ...item, finalScores: replayFrames.at(-1).scores };
 }
 
+function checkDamagedHistory(saved) {
+  const key = 'yxph_offline_history_v1';
+  const original = storage.get(key);
+  const [packed] = JSON.parse(original);
+  const badPlayer = structuredClone(packed);
+  badPlayer.id = 'bad-player';
+  badPlayer.players[1] = null;
+  const cases = ['bad-tile', 'step-gap', 'bad-total'].map(id => ({ ...structuredClone(packed), id }));
+  cases[0].packedFrames[1].hands[0][0] = 80;
+  cases[1].packedFrames[1].step++;
+  cases[2].packedFrames.at(-1).scores[0]++;
+  const legacy = structuredClone(saved);
+  legacy.id = 'legacy-bad-tile';
+  legacy.replayFrames[1].hands[0][0] = null;
+  cases.push(legacy);
+  try {
+    storage.set(key, JSON.stringify([badPlayer, ...cases, packed]));
+    const history = loadOfflineHistory();
+    assert.deepEqual(history.map(r => r.id), [...cases.map(r => r.id), saved.id]);
+    assert.deepEqual(history.at(-1), saved);
+    const { replayFrames, ...settlement } = saved;
+    for (const { replayFrames: frames, ...item } of history.slice(0, -1)) {
+      assert.deepEqual(frames ?? [], [], item.id);
+      assert.deepEqual(item, { ...settlement, id: item.id });
+      count('badReplayDiscarded');
+    }
+    count('badHistoryIsolated');
+  } finally {
+    storage.set(key, original);
+  }
+}
+
 // Exercise a pre-source save on a copy of a real turn, outside the scored game.
 function checkLegacyRiver(before, action, after) {
   const player = after.players.find(p => {
@@ -245,7 +277,6 @@ function checkLegacyRiver(before, action, after) {
 const replayStates = [];
 const recordFrame = Session.prototype.recordFrame;
 Session.prototype.recordFrame = function (...args) {
-  if (!this.replayFrames.length) replayStates.length = 0;
   replayStates.push(this.state);
   recordFrame.apply(this, args);
 };
@@ -308,6 +339,8 @@ function play(log, options, initialSeed) {
     count(kind);
   }
   for (let round = 1; round <= options.config.rounds; round++) {
+    replayStates.length = 0;
+    let lostFrames = [];
     actions.length = 0;
     record = gold = undefined;
     const id = stats.rounds + 1;
@@ -355,6 +388,23 @@ function play(log, options, initialSeed) {
           continue;
         }
         if (!session.isStepping) {
+          if (!stats.stateOnlyContinued && id % 3 === 2 && actions.length >= 2 && round < options.config.rounds) {
+            // Keep the missing prefix only in QA so all pass and river checks still cover the full round.
+            lostFrames = structuredClone(session.replayFrames);
+            const lastStep = lostFrames.at(-1).step;
+            const expected = JSON.stringify(session.state);
+            const raw = JSON.parse(storage.get(snapshotKey));
+            const quota = JSON.stringify({ ...raw, packedFrames: [] }).length + 100;
+            assert.equal(withQuota(quota, () => session.saveAndExit()), 'stateOnly');
+            const snapshot = loadOfflineMatchSnapshot();
+            assert.equal(snapshot.lastReplayStep, lastStep);
+            assert.deepEqual(snapshot.replayFrames, []);
+            session = Session.resumeFromStorage(callbacks);
+            assert.ok(session);
+            assert.equal(JSON.stringify(session.state), expected);
+            assert.deepEqual(session.replayFrames, []);
+            count('stateOnlyContinued');
+          }
           if (!resumed && id % 3 === 1 && actions.length >= 2) {
             resume('turnResume');
             resumed = true;
@@ -386,7 +436,9 @@ function play(log, options, initialSeed) {
     assert.equal(record.rounds, round);
     assert.equal(record.myDelta, result.roundDeltas[0]);
     assert.deepEqual(gold, { delta: options.subMode === 'gold' ? record.myDelta : 0, won: result.winnerSeat === 0 });
-    const passes = record.replayFrames.filter(frame => frame.actionText === '过');
+    assert.equal(record.isDraw, result.isHuangZhuang);
+    assert.equal(record.replayPartial === true, lostFrames.length > 0);
+    const passes = [...lostFrames, ...record.replayFrames].filter(frame => frame.actionText === '过');
     assert.deepEqual(passes.map(f => f.actorSeat), actions.filter(a => a.type === 'PASS').map(a => a.seat));
     assert.deepEqual(record.replayFrames.at(-1).scores, result.totalScores);
     const history = loadOfflineHistory();
@@ -395,8 +447,18 @@ function play(log, options, initialSeed) {
     log.history.push(historySummary(saved));
     assert.deepEqual(saved, JSON.parse(JSON.stringify(record)));
     checkRoundRecord(saved, result, 0);
-    assert.equal(saved.replayFrames.length, replayStates.length);
-    for (const [index, frame] of saved.replayFrames.entries()) {
+    if (lostFrames.length) {
+      const lastStep = lostFrames.at(-1).step;
+      const firstStep = saved.replayFrames[0].step;
+      log.events.push({ round, lastStep, firstStep, replayPartial: saved.replayPartial });
+      assert.equal(firstStep, lastStep + 1);
+      assert.equal(saved.replayPartial, true);
+    }
+    if (!stats.badHistoryIsolated && !lostFrames.length && saved.replayFrames.length >= 3) checkDamagedHistory(saved);
+    const allFrames = [...lostFrames, ...saved.replayFrames];
+    assert.equal(allFrames.length, replayStates.length);
+    for (const [index, frame] of allFrames.entries()) {
+      assert.equal(frame.step, index + 1);
       checkRivers(replayStates[index], actions);
       checkRiverVM(frame.discards, replayStates[index]);
       count('riverReplayFrames');
@@ -438,6 +500,9 @@ for (const [lane, difficulty] of ['EASY', 'NORMAL', 'HARD'].entries()) {
     }, seed));
   }
 }
+assert.equal(stats.stateOnlyContinued, 1);
+assert.equal(stats.badHistoryIsolated, 1);
+assert.equal(stats.badReplayDiscarded, 4);
 assert.equal(stats.saveFinished, stats.matches);
 assert.equal(stats.saveRetry, stats.animationResume + stats.roundResume);
 assert.equal(stats.saveContinued, 1);
