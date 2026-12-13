@@ -565,9 +565,9 @@ export class OfflinePracticeSession {
     }
   }
 
-  toggleHosting() {
-    if (this.disposed || this.savePaused) return;
-    this.hosted = !this.hosted;
+  toggleHosting(enabled = !this.hosted) {
+    if (this.disposed || this.savePaused || this.hosted === enabled) return;
+    this.hosted = enabled;
     if (!this.hosted && this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
       this.aiTimer = null;

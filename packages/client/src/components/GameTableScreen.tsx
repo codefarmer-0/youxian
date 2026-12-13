@@ -94,7 +94,8 @@ interface GameTableScreenProps {
   onFillAiAndStart: () => void;
   onAddAiSeat?: (seat?: SeatIndex) => void;
   onRemoveAiSeat?: (seat: SeatIndex) => void;
-  onToggleHosting: () => void;
+  onToggleHosting: (enabled: boolean) => boolean;
+  hostingAck?: number;
   onSendQuickChat: (quickId: string, text: string) => void;
   onSendEmojiChat: (emojiId: string, symbol: string) => void;
   onSendTextChat: (text: string) => void;
@@ -567,38 +568,49 @@ const MiniDeckStackIcon: React.FC = () => (
   </svg>
 );
 
-/** Isolated 1Hz Turn Countdown Ring + Badge (eliminates root <App /> 500ms polling & 0.15s ring stutter!) */
+const hostingLabel = (seat: SeatVM) => seat.autoPlayReason === 'TIMEOUT' ? '超时托管' : '托管中';
+
 const TurnCountdownRing: React.FC<{
-  isActive: boolean;
   deadlineAt?: number | null;
   fallbackSec: number;
   turnMaxSec: number;
   avSize: number;
-}> = React.memo(({ isActive, deadlineAt, fallbackSec, turnMaxSec, avSize }) => {
-  const computeSec = () => {
-    if (!isActive) return 0;
-    if (deadlineAt && deadlineAt > 0) {
-      return Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+  wind: SeatVM['wind'];
+}> = React.memo(({ deadlineAt, fallbackSec, turnMaxSec, avSize, wind }) => {
+  const [sec, setSec] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!deadlineAt || deadlineAt <= 0) {
+      setSec(fallbackSec);
+      return;
     }
-    return fallbackSec;
-  };
-  const [sec, setSec] = useState<number>(computeSec);
+    let timer: number;
+    // Align ticks to the server deadline, including after a suspended tab resumes.
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const remaining = Math.max(0, deadlineAt - Date.now());
+      setSec(Math.ceil(remaining / 1000));
+      if (remaining > 0 && !document.hidden) {
+        timer = window.setTimeout(refresh, remaining % 1000 || 1000);
+      }
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [deadlineAt, fallbackSec]);
 
-  useEffect(() => {
-    setSec(computeSec());
-    if (!isActive || !deadlineAt || deadlineAt <= 0) return;
-    const id = window.setInterval(() => {
-      const next = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
-      setSec((prev) => (prev === next ? prev : next));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [isActive, deadlineAt, fallbackSec]);
-
-  if (!isActive || sec <= 0) return null;
+  if (sec <= 0) return null;
   const ringSvgSize = avSize + 10;
   const ringR = avSize / 2 + 3.2;
   const ringCirc = 2 * Math.PI * ringR;
-  const maxSec = Math.max(10, turnMaxSec);
+  const maxSec = Math.max(1, turnMaxSec);
   const progress = Math.max(0, Math.min(1, sec / maxSec));
   const isUrgent = sec <= 5;
 
@@ -637,17 +649,19 @@ const TurnCountdownRing: React.FC<{
           strokeLinecap="round"
           strokeDasharray={ringCirc}
           strokeDashoffset={ringCirc * (1 - progress)}
-          style={{ transition: 'stroke-dashoffset 1s linear, stroke 0.25s ease' }}
+          style={{ transition: 'stroke-dashoffset 0.2s linear' }}
         />
       </svg>
       <span
+        role="timer"
+        aria-label={`${wind}座剩余 ${sec} 秒`}
         style={{
           position: 'absolute',
           right: -5,
           bottom: -4,
           zIndex: 7,
-          minWidth: 16,
-          height: 15,
+          minWidth: 19,
+          height: 18,
           padding: '0 3.5px',
           borderRadius: 999,
           background: isUrgent
@@ -655,7 +669,7 @@ const TurnCountdownRing: React.FC<{
             : 'linear-gradient(180deg, #92400e, #451a03)',
           border: `1px solid ${isUrgent ? '#fecaca' : '#fde047'}`,
           color: '#fffbeb',
-          fontSize: 8.5,
+          fontSize: 11,
           fontWeight: 900,
           fontVariantNumeric: 'tabular-nums',
           display: 'inline-flex',
@@ -1143,7 +1157,8 @@ const SeatPlate: React.FC<{
         {/* Avatar + Isolated Smooth SVG Circular Countdown Progress Ring */}
         {(() => {
           const avSize = portraitSide ? 28 : compact ? 32 : 36;
-          const showRing = isActive && (Boolean(turnDeadlineAt && turnDeadlineAt > 0) || countdownSec > 0);
+          const showRing = isActive && !seat.isAi && !seat.hosted && !seat.vacant &&
+            (Boolean(turnDeadlineAt && turnDeadlineAt > 0) || countdownSec > 0);
           return (
             <div
               role={onClickAvatar ? 'button' : undefined}
@@ -1169,15 +1184,17 @@ const SeatPlate: React.FC<{
                 size={avSize}
                 isDealer={seat.isDealer}
                 online={seat.online}
-                isAi={seat.isAi && !showRing}
+                isAi={seat.isAi}
               />
-              <TurnCountdownRing
-                isActive={isActive}
-                deadlineAt={turnDeadlineAt}
-                fallbackSec={countdownSec}
-                turnMaxSec={turnMaxSec}
-                avSize={avSize}
-              />
+              {showRing && (
+                <TurnCountdownRing
+                  wind={seat.wind}
+                  deadlineAt={turnDeadlineAt}
+                  fallbackSec={countdownSec}
+                  turnMaxSec={turnMaxSec}
+                  avSize={avSize}
+                />
+              )}
             </div>
           );
         })()}
@@ -1388,7 +1405,7 @@ const SeatPlate: React.FC<{
                       boxShadow: '0 1px 4px rgba(0,0,0,0.52)',
                     }}
                   >
-                    托管中
+                    {hostingLabel(seat)}
                   </span>
                 )}
               </div>
@@ -1485,7 +1502,7 @@ const SeatPlate: React.FC<{
                 fontWeight: 800,
               }}
             >
-              托管中
+              {hostingLabel(seat)}
             </span>
           )}
         </div>
@@ -1591,6 +1608,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onAddAiSeat,
   onRemoveAiSeat,
   onToggleHosting,
+  hostingAck,
   onSendQuickChat,
   onSendEmojiChat,
   onSendTextChat,
@@ -2166,10 +2184,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const fxForSeat = (seatIdx: number) => actionFx.find((f) => f.seatIndex === seatIdx);
   const bubbleForSeat = (seatIdx: number) => chatBubbles.find((b) => b.seatIndex === seatIdx);
 
+  const hasWaitingList = state.seats.some(seat => seat.waitingForAction !== undefined);
+  const isSeatActive = (seat: SeatVM) => state.phase === 'playing' && !state.roundResult &&
+    (hasWaitingList ? seat.waitingForAction === true : seat.seatIndex === state.currentTurnSeat);
   const isMyTurnDiscard = !connectionLost && state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
   useLayoutEffect(() => {
     setHostingPending(false);
-  }, [selfSeat.hosted, connectionLost, state.roomId, state.phase]);
+  }, [selfSeat.hosted, hostingAck, connectionLost, state.roomId, state.phase]);
   useEffect(() => {
     if (!hostingPending) return;
     const timer = window.setTimeout(() => {
@@ -2182,7 +2203,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (connectionLost || hostingPending) return;
     soundEngine.playClick();
     if (state.mode === 'online') setHostingPending(true);
-    onToggleHosting();
+    if (!onToggleHosting(!selfSeat.hosted)) {
+      setHostingPending(false);
+      flashArrangeToast('托管请求发送失败，请重试');
+    }
   };
   // 理牌时预选的牌不能在新出牌回合被一次点击直接打出。
   useEffect(() => {
@@ -2609,6 +2633,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (selectedStatusFeedback) {
       return `${lowDeckPrefix}${selectedStatusFeedback.text}`;
     }
+    if (selfSeat.hosted && !state.spotlightTile) return `${lowDeckPrefix}${hostingLabel(selfSeat)} · 电脑代打中`;
     if (isMyTurnDiscard) {
       return `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
     }
@@ -2635,6 +2660,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.phase,
     state.deckRemaining,
     selectedStatusFeedback,
+    selfSeat,
     isMyTurnDiscard,
     isTrue3D,
     state.spotlightTile,
@@ -2901,22 +2927,31 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         ? './art/table_bg_porcelain.webp'
         : './art/table_bg_jade.webp';
 
-  const showTakeover = selfSeat.hosted && state.phase === 'playing' && !state.roundResult &&
+  const compactTakeover = vp.width <= 740 || vp.height <= 430;
+  const showTakeover = !compactTakeover && selfSeat.hosted && state.phase === 'playing' && !state.roundResult &&
     !connectionLost && !hasActionPrompt && !showManualArrangeBar && !isAnyDragging && !showCurrentTingPopover;
   const hostingButton = state.phase !== 'waiting' && (
     <button
       type="button"
+      aria-label={selfSeat.hosted ? '接管牌局' : undefined}
       disabled={hostingPending}
       onClick={toggleHosting}
       className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
       style={{
-        minHeight: selfSeat.hosted ? 36 : 30,
+        minHeight: selfSeat.hosted ? 44 : 30,
+        minWidth: selfSeat.hosted ? 64 : 40,
+        lineHeight: 1.25,
         padding: tightHud ? '0 5px' : '0 9px', borderRadius: 999, whiteSpace: 'nowrap',
         fontSize: selfSeat.hosted ? 12 : 11, fontWeight: 800,
         color: selfSeat.hosted ? '#2b1004' : '#fae8be',
       }}
     >
-      {hostingPending ? '确认中' : selfSeat.hosted ? '取消托管' : '托管'}
+      {selfSeat.hosted ? (
+        <>
+          <span style={{ display: 'block', fontSize: 11 }}>{hostingLabel(selfSeat)}</span>
+          <span>{hostingPending ? '接管中…' : '接管牌局'}</span>
+        </>
+      ) : hostingPending ? '确认中' : '托管'}
     </button>
   );
 
@@ -3033,7 +3068,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           className="animate-pop"
           style={{
             position: 'absolute',
-            top: 'calc(max(6px, var(--safe-top)) + 40px)',
+            top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 48 : 40}px)`,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 75,
@@ -3719,7 +3754,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             className="wood-panel animate-pop"
             style={{
               position: 'fixed',
-              top: 'calc(max(6px, var(--safe-top)) + 32px)',
+              top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 46 : 32}px)`,
               right: 'max(12px, var(--safe-right))',
               zIndex: 78,
               width: 212,
@@ -4000,7 +4035,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
           <SeatPlate
             seat={topSeat}
-            isActive={state.phase === 'playing' && state.currentTurnSeat === topSeat.seatIndex}
+            isActive={isSeatActive(topSeat)}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
@@ -4046,7 +4081,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         >
           <SeatPlate
             seat={leftSeat}
-            isActive={state.phase === 'playing' && state.currentTurnSeat === leftSeat.seatIndex}
+            isActive={isSeatActive(leftSeat)}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
@@ -4463,7 +4498,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         >
           <SeatPlate
             seat={rightSeat}
-            isActive={state.phase === 'playing' && state.currentTurnSeat === rightSeat.seatIndex}
+            isActive={isSeatActive(rightSeat)}
             isWaiting={state.phase === 'waiting'}
             countdownSec={state.turnCountdownSec}
             turnDeadlineAt={state.turnDeadlineAt}
@@ -5125,7 +5160,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <SeatPlate
               seat={selfSeat}
-              isActive={state.phase === 'playing' && state.currentTurnSeat === selfSeat.seatIndex}
+              isActive={isSeatActive(selfSeat)}
               isWaiting={state.phase === 'waiting'}
               countdownSec={state.turnCountdownSec}
               turnDeadlineAt={state.turnDeadlineAt}
@@ -5624,7 +5659,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 boxShadow: '0 0 6px #fde047',
               }}
             />
-            托管中 <span style={{ color: '#ffe28c' }}>{hostingPending ? '接管中…' : '接管牌局'}</span>
+            {hostingLabel(selfSeat)} <span style={{ color: '#ffe28c' }}>{hostingPending ? '接管中…' : '接管牌局'}</span>
           </button>
         </div>
       )}

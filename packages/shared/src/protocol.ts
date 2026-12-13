@@ -37,7 +37,7 @@ export type ClientMessage =
   | { type: 'NEXT_ROUND'; expectedRound?: number; roomId?: string }
   | { type: 'REQUEST_DISSOLVE' }
   | { type: 'VOTE_DISSOLVE'; agree: boolean }
-  | { type: 'TOGGLE_AUTO_PLAY'; enabled: boolean }
+  | { type: 'TOGGLE_AUTO_PLAY'; enabled: boolean; roomId?: string }
   | { type: 'CHAT_QUICK'; quickId: string }
   | { type: 'CHAT_EMOJI'; emojiId: string }
   | { type: 'CHAT_TEXT'; text: string }

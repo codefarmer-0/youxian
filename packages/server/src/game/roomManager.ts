@@ -221,12 +221,7 @@ export class RoomManager implements RoomApiHooks {
           room.players[seat]!.isOnline = true;
           delete room.disconnectedAt[seat];
           if (!isSameConn || wasOffline) {
-            this.broadcastToRoom(room, {
-              type: 'PLAYER_PRESENCE',
-              seat,
-              isOnline: true,
-              isAutoPlay: room.players[seat]!.isAutoPlay,
-            });
+            this.sendPlayerPresence(room, seat);
           }
         }
         return { activeRoomCode };
@@ -250,12 +245,7 @@ export class RoomManager implements RoomApiHooks {
     if (seat !== null && room.players[seat]) {
       room.players[seat]!.isOnline = false;
       room.disconnectedAt[seat] = Date.now();
-      this.broadcastToRoom(room, {
-        type: 'PLAYER_PRESENCE',
-        seat,
-        isOnline: false,
-        isAutoPlay: room.players[seat]!.isAutoPlay,
-      });
+      this.sendPlayerPresence(room, seat);
 
       // Prevent multi-human deadlock during ROUND_END if an opponent disconnects
       if (room.status === 'PLAYING' && room.gameState?.phase === 'ROUND_END') {
@@ -978,19 +968,35 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
-  public toggleAutoPlay(userId: string, enabled: boolean): void {
-    const room = this.requireUserRoom(userId);
-    const seat = this.findUserSeat(room, userId);
-    if (seat === null || !room.players[seat]) return;
-    if (room.players[seat]!.isAutoPlay === enabled) return;
-    room.players[seat]!.isAutoPlay = enabled;
-    delete room.players[seat]!.autoPlayReason;
-    this.broadcastToRoom(room, {
+  private sendPlayerPresence(room: InternalRoom, seat: SeatIndex, recipient?: string): void {
+    const player = room.players[seat];
+    if (!player) return;
+    const message: ServerMessage = {
       type: 'PLAYER_PRESENCE',
       seat,
-      isOnline: room.players[seat]!.isOnline,
-      isAutoPlay: enabled,
-    });
+      isOnline: player.isOnline,
+      isAutoPlay: player.isAutoPlay,
+      autoPlayReason: player.autoPlayReason,
+    };
+    if (recipient) this.sendToUser(recipient, message);
+    else this.broadcastToRoom(room, message);
+  }
+
+  public toggleAutoPlay(userId: string, enabled: boolean, roomId?: string): void {
+    const room = this.requireUserRoom(userId);
+    if (roomId !== undefined && roomId !== room.roomId) return;
+    const seat = this.findUserSeat(room, userId);
+    if (seat === null) return;
+    const player = room.players[seat];
+    if (!player) return;
+    if (player.isAutoPlay === enabled) {
+      // A retry acknowledges the existing state without restarting either timer.
+      this.sendPlayerPresence(room, seat, userId);
+      return;
+    }
+    player.isAutoPlay = enabled;
+    delete player.autoPlayReason;
+    this.sendPlayerPresence(room, seat);
     if (room.status !== 'PLAYING' || !room.gameState || room.isStepping) return;
     if (!getWaitingSeats(room.gameState).includes(seat)) return;
     if (!enabled) {
@@ -1659,12 +1665,7 @@ export class RoomManager implements RoomApiHooks {
     if (manual && actor?.isAutoPlay) {
       actor.isAutoPlay = false;
       delete actor.autoPlayReason;
-      this.broadcastToRoom(room, {
-        type: 'PLAYER_PRESENCE',
-        seat: action.seat,
-        isOnline: actor.isOnline,
-        isAutoPlay: false,
-      });
+      this.sendPlayerPresence(room, action.seat);
     }
 
     if (action.type === 'DISCARD' && typeof action.tileId === 'number') {
@@ -1980,13 +1981,7 @@ export class RoomManager implements RoomApiHooks {
       if (p && !p.isAi && !p.isAutoPlay) {
         p.isAutoPlay = true;
         p.autoPlayReason = 'TIMEOUT';
-        this.broadcastToRoom(room, {
-          type: 'PLAYER_PRESENCE',
-          seat: s,
-          isOnline: p.isOnline,
-          autoPlayReason: 'TIMEOUT',
-          isAutoPlay: true,
-        });
+        this.sendPlayerPresence(room, s);
       }
     }
     this.schedulePendingAiActions(room);

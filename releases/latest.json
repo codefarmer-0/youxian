@@ -1,18 +1,18 @@
 {
-  "version": "2.11.13",
-  "versionCode": 33,
+  "version": "2.11.14",
+  "versionCode": 34,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "回放可快速切换上局和下局，小屏播放、进度和倍速操作更方便。",
-    "存储不足时保留回放步号，续玩片段单独标记。残缺牌谱仍可查看四家结算。",
-    "校验联机牌谱与结算，修复玩家昵称为黄庄时的胡牌显示。"
+    "牌桌区分超时托管和主动托管，断线重连后可直接接管牌局。",
+    "优化最后五秒倒计时，切回前台时刷新剩余时间，改善小屏接管按钮。",
+    "托管请求按房间核对，重复开关返回确认，接管后清除超时提示。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=809ba1bf934a",
-  "sizeBytes": 6718355,
-  "sha256": "809ba1bf934a3c7ae956a2e92469162f2f00e028cb74723fc0ec10df3a8557ae",
-  "builtAt": "2026-12-13T09:21:46Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=f8b10426c4b8",
+  "sizeBytes": 6718848,
+  "sha256": "f8b10426c4b8128b1d959803664712909ba69497717ac79bf1f0a2bfc89f9ed8",
+  "builtAt": "2026-12-13T09:34:00Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

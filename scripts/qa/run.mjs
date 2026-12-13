@@ -25,7 +25,7 @@ await build({
   absWorkingDir: root,
   stdin: {
     contents: `export * from './offlinePractice'; export * from './offlineStorage';
-      export { matchHistoryToVM, replayRecordToMatchRecordVM } from './adapters';`,
+      export { buildTableStateVM, matchHistoryToVM, replayRecordToMatchRecordVM } from './adapters';`,
     resolveDir: join(root, 'packages/client/src/services'),
   },
   bundle: true, platform: 'node', format: 'esm', external: ['@youxian/shared'],

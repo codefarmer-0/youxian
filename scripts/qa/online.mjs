@@ -1,22 +1,29 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createServerApp } from './node_modules/@youxian/server/dist/app.js';
 import { chooseAiActionFromSanitized, getDiscardableTiles, replayRoundFrames } from '@youxian/shared';
-import { matchHistoryToVM, replayRecordToMatchRecordVM } from './client.mjs';
+import { buildTableStateVM, matchHistoryToVM, replayRecordToMatchRecordVM } from './client.mjs';
 import { goldCases, matchGold, checkGoldRound } from './gold.mjs';
 import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 const seats = [0, 1, 2, 3];
+const aiDelay = 75;
 let events;
 
 async function connect(url, seat, token) {
   const socket = new WebSocket(url);
   const queue = [];
-  let wake;
+  let wake, snapshot;
   socket.on('message', raw => {
     const message = JSON.parse(raw);
     if (message.type !== 'AUTH_OK') events.push({ seat, message });
+    if (message.type === 'ROOM_STATE') snapshot = structuredClone(message.room);
+    if (message.type === 'PLAYER_PRESENCE' && snapshot?.players[message.seat]) {
+      const { isOnline, isAutoPlay, autoPlayReason } = message;
+      Object.assign(snapshot.players[message.seat], { isOnline, isAutoPlay, autoPlayReason });
+    }
     queue.push(message);
     wake?.();
   });
@@ -43,12 +50,84 @@ async function connect(url, seat, token) {
   const { userId } = await receive('AUTH_OK');
   return {
     seat, userId, socket, send, receive,
+    get snapshot() { return snapshot; },
+    toggle(enabled, roomId) {
+      events.push({ seat, toggle: { enabled, roomId } });
+      send('TOGGLE_AUTO_PLAY', { enabled, roomId });
+    },
     action(action, expectedRound, expectedSeq) {
       const packet = { action, expectedRound, expectedSeq };
       events.push({ seat, sent: packet });
       send('GAME_ACTION', packet);
     },
   };
+}
+
+function checkTable(client, game) {
+  const room = client.snapshot;
+  assert.equal(room.players[game.viewerSeat].userId, client.userId);
+  const vm = buildTableStateVM({
+    room, game, myUserId: client.userId, mode: 'online', connectionStatus: 'connected',
+    turnCountdownSec: 0, roundResult: null, finalResult: null,
+  });
+  for (const seat of seats) {
+    const shown = vm.seats[seat];
+    assert.equal(shown.waitingForAction, game.waitingSeats.includes(seat));
+    assert.equal(shown.autoPlayReason, room.players[seat].autoPlayReason);
+    assert.equal(shown.hosted, room.players[seat].isAutoPlay);
+  }
+  count('tableViews');
+}
+
+function checkPresence(message, seat, enabled, reason, online = true) {
+  assert.equal(message.seat, seat);
+  assert.equal(message.isOnline, online);
+  assert.equal(message.isAutoPlay, enabled);
+  assert.equal(message.autoPlayReason, reason);
+}
+
+async function checkToggle(clients, room, views, previousRoomId) {
+  const [seat] = views[0].waitingSeats;
+  const client = clients[seat];
+  const state = room.gameState;
+  const steps = room.currentRoundSteps.length;
+  const deadline = room.turnDeadlineAt;
+  assert.notEqual(previousRoomId, room.roomId);
+  const start = events.length;
+  client.toggle(true, previousRoomId);
+  client.send('PING', { ts: 45 });
+  await client.receive('PONG');
+  assert.ok(!events.slice(start).some(e => e.message?.type === 'PLAYER_PRESENCE'));
+  assert.equal(room.players[seat].isAutoPlay, false);
+  assert.equal(room.turnDeadlineAt, deadline);
+  count('staleRoomToggle');
+
+  // Retry without roomId as a legacy client. Neither retry may restart a timer.
+  for (const enabled of [true, false]) {
+    client.toggle(enabled, room.roomId);
+    const confirmations = await Promise.all(clients.map(c => c.receive('PLAYER_PRESENCE')));
+    for (const [index, message] of confirmations.entries()) {
+      checkPresence(message, seat, enabled);
+      checkTable(clients[index], views[index]);
+    }
+    const timer = room.aiTimer;
+    assert.equal(Boolean(timer), enabled);
+    client.toggle(enabled);
+    checkPresence(await client.receive('PLAYER_PRESENCE'), seat, enabled);
+    assert.ok(room.aiTimer === timer);
+    assert.equal(room.turnDeadlineAt, deadline);
+    count('toggleRetryAck');
+  }
+  await delay(aiDelay + 50);
+  for (const peer of clients) {
+    const replies = events.slice(start).filter(e => e.seat === peer.seat && e.message?.type === 'PLAYER_PRESENCE');
+    assert.deepEqual(replies.map(e => e.message.isAutoPlay), peer === client ? [true, true, false, false] : [true, false]);
+  }
+  assert.ok(room.gameState === state);
+  assert.equal(room.currentRoundSteps.length, steps);
+  assert.equal(room.players[seat].isAutoPlay, false);
+  assert.equal(room.turnDeadlineAt, deadline);
+  count('cancelNoAction');
 }
 
 // A pong on the same socket is a barrier after the stale packet.
@@ -285,7 +364,7 @@ async function checkLeaderboards(log, api, clients, standings) {
   }
 }
 
-async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase) {
+async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase, previousRoomId) {
   events = log.events;
   const n = stats.matches;
   async function api(seat, path, body) {
@@ -313,6 +392,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
   const all = type => Promise.all(clients.map(c => c.receive(type)));
   const readViews = async () => (await all('GAME_STATE')).map(({ state }, seat) => {
     checkView(state, seat);
+    checkTable(clients[seat], state);
     checkRiverView(state, room.gameState);
     assert.equal(state.seq, room.gameState.seq);
     return state;
@@ -344,7 +424,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       const view = views[seat];
       for (const other of views) assert.deepEqual(other.waitingSeats, [seat]);
       checkTurn(before, view);
-      const client = clients[seat];
+      let client = clients[seat];
       const difficulty = ['NORMAL', 'EASY', 'NORMAL', 'HARD'][(seat + n) % 4];
       const { seat: actor, ...action } = chooseAiActionFromSanitized(view, difficulty);
       assert.equal(actor, seat);
@@ -352,6 +432,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       const probe = !tested && action.type === 'DISCARD';
       if (probe) {
         tested = true;
+        if (previousRoomId && round === 1) await checkToggle(clients, room, views, previousRoomId);
         await stale(client, room, action, round, view.seq - 1, 'staleSeq');
         if (round > 1) await stale(client, room, action, round - 1, view.seq, 'staleRound');
         if (round === 1 && n % 30 === 0) {
@@ -367,7 +448,33 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
         }
       }
       const timeout = !goldCase && probe && round === 1 && n % 25 === 1;
+      // Keep the late-packet test intact. On a separate turn reclaim control by playing manually.
+      const reclaim = !goldCase && probe && round === 2 && !stats.timeoutReconnected;
+      if (reclaim) {
+        for (const message of await all('PLAYER_PRESENCE')) checkPresence(message, seat, true, 'TIMEOUT');
+        client = await reconnect(seat);
+        const sync = await client.receive('GAME_STATE');
+        assert.deepEqual(sync.state, view);
+        const player = client.snapshot.players[seat];
+        assert.ok(player.isAutoPlay);
+        assert.equal(player.autoPlayReason, 'TIMEOUT');
+        checkTable(client, sync.state);
+        count('timeoutReconnected');
+      }
       if (!timeout) client.action(action, round, view.seq);
+      if (reclaim) {
+        // The returning socket has already consumed its online presence during authentication.
+        for (const peer of clients) {
+          if (peer !== client) {
+            checkPresence(await peer.receive('PLAYER_PRESENCE'), seat, true, 'TIMEOUT', false);
+            checkPresence(await peer.receive('PLAYER_PRESENCE'), seat, true, 'TIMEOUT');
+          }
+          checkPresence(await peer.receive('PLAYER_PRESENCE'), seat, false);
+        }
+        assert.equal(room.players[seat].isAutoPlay, false);
+        assert.equal(room.players[seat].autoPlayReason, undefined);
+        count('manualClearedTimeout');
+      }
       views = await readViews();
       const accepted = room.currentRoundSteps.at(-1).action;
       assert.equal(room.currentRoundSteps.length, actions.length + 1);
@@ -379,7 +486,9 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
         const other = getDiscardableTiles(view.players[seat].hand).find(id => id !== accepted.tileId);
         assert.notEqual(other, undefined);
         await stale(client, room, { type: 'DISCARD', tileId: other }, round, view.seq, 'lateAfterTimeout');
-        client.send('TOGGLE_AUTO_PLAY', { enabled: false });
+        assert.equal(room.players[seat].autoPlayReason, 'TIMEOUT');
+        client.toggle(false);
+        checkPresence(await client.receive('PLAYER_PRESENCE'), seat, false);
         // If the same seat can claim immediately, taking control restarts its timer.
         // Every seat must receive the same view as before, with a fresh deadline.
         if (views[seat].waitingSeats.includes(seat)) {
@@ -439,6 +548,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
   }
   await checkHistory(log, api, room, clients);
   await checkLeaderboards(log, api, clients, standings);
+  return room.roomId;
 }
 
 // Keep each guest below the server's play-time cap.
@@ -448,7 +558,7 @@ while (stats.matches < target) {
   const app = createServerApp({
     host: '127.0.0.1', port: 0, dbPath: ':memory:', nodeEnv: 'test', testMaxAssets: !gold,
     matchmakingAiFillMs: 30000, httpRateLimitPerMin: 360,
-    aiActionDelayMs: 75, turnTimeoutMs: 1500, wsRateLimitPerSec: 10000,
+    aiActionDelayMs: aiDelay, turnTimeoutMs: 1500, wsRateLimitPerSec: 10000,
   });
   const clients = [], tokens = [];
   try {
@@ -469,14 +579,18 @@ while (stats.matches < target) {
     for (const { id, gold } of players) {
       standings.set(id, { userId: id, gold, totalGames: 0, totalWins: 0, totalScore: 0, winRate: 0 });
     }
+    let previousRoomId;
     for (let i = 0; i < (gold ? 1 : 8) && stats.matches < target; i++) {
       const goldCase = gold ? goldCases[stats.matches] : undefined;
-      await match(gold ? 'gold' : 'online', log => play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase));
+      await match(gold ? 'gold' : 'online', async log => {
+        previousRoomId = await play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase, previousRoomId);
+      });
     }
   } finally {
     await app.stop();
   }
 }
+assert.ok(stats.tableViews >= stats.rounds * seats.length);
 assert.ok(stats.truncatedReplay > 0);
 assert.equal(stats.forgedReplay, stats.win);
 assert.equal(stats.leaderboardsChecked, target * seats.length * Object.keys(boardOrder).length);
@@ -489,6 +603,11 @@ if (gold) {
   assert.equal(stats.goldSettlements, 48);
   assert.equal(stats.replaysChecked, 12);
 } else {
+  assert.ok(stats.cancelNoAction > 0);
+  assert.equal(stats.staleRoomToggle, stats.cancelNoAction);
+  assert.equal(stats.toggleRetryAck, stats.cancelNoAction * 2);
+  assert.equal(stats.timeoutReconnected, 1);
+  assert.equal(stats.manualClearedTimeout, 1);
   assert.equal(stats.aaReady, 225);
   assert.equal(stats.waitingForNext, 675);
   assert.equal(stats.receipts, 3600);

@@ -114,6 +114,7 @@ const TeahouseModal = lazy(() => loadCommercialModalsModule().then((m) => ({ def
 const RoundResultModal = lazy(() => loadSettlementModalsModule().then((m) => ({ default: m.RoundResultModal })));
 const FinalResultModal = lazy(() => loadSettlementModalsModule().then((m) => ({ default: m.FinalResultModal })));
 const WinCelebration3D = lazy(() => import('./components/WinCelebration3D').then((m) => ({ default: m.WinCelebration3D })));
+const TIMEOUT_HOSTING_NOTICE = '操作超时，已开启托管。点「接管牌局」恢复手动出牌。';
 const ReplayViewerModal = lazy(() => import('./components/ReplayViewerModal').then((m) => ({ default: m.ReplayViewerModal })));
 
 function OnlineLeaderboard({ onClose }: { onClose: () => void }) {
@@ -377,6 +378,7 @@ export const App: React.FC = () => {
   const [onlineGame, setOnlineGame] = useState<SanitizedGameState | null>(null);
   const onlineGameRef = useRef<SanitizedGameState | null>(null);
   onlineGameRef.current = onlineGame;
+  const [hostingAck, setHostingAck] = useState(0);
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
   const [onlineRoundRes, setOnlineRoundRes] = useState<RoundSettlementVM | null>(null);
   const [onlineFinalRes, setOnlineFinalRes] = useState<FinalSettlementVM | null>(null);
@@ -742,7 +744,7 @@ export const App: React.FC = () => {
           lastOnlineGameSigRef.current = stateSig;
           onlineGameRef.current = gs;
           if (forceSync && onlineRoomRef.current?.players[gs.viewerSeat]?.autoPlayReason === 'TIMEOUT') {
-            showToast('操作超时，已开启托管。点「取消托管」恢复手动出牌。');
+            showToast(TIMEOUT_HOSTING_NOTICE);
           }
           setOnlineGame(gs);
           setTurnDeadlineAt(msg.turnDeadlineAt);
@@ -933,8 +935,14 @@ export const App: React.FC = () => {
           break;
         }
         case 'PLAYER_PRESENCE':
-          if (msg.autoPlayReason === 'TIMEOUT' && msg.seat === onlineGameRef.current?.viewerSeat) {
-            showToast('操作超时，已开启托管。点「取消托管」恢复手动出牌。');
+          if (msg.seat === onlineGameRef.current?.viewerSeat) {
+            setHostingAck(value => value + 1);
+            const player = onlineRoomRef.current?.players[msg.seat];
+            if (!msg.isAutoPlay) {
+              setGlobalToast(current => current === TIMEOUT_HOSTING_NOTICE ? null : current);
+            } else if (msg.autoPlayReason === 'TIMEOUT' && player?.autoPlayReason !== 'TIMEOUT' && gameWs.status === 'connected') {
+              showToast(TIMEOUT_HOSTING_NOTICE);
+            }
           }
           setOnlineRoom((prev) => {
             if (!prev) return prev;
@@ -1990,14 +1998,14 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const handleToggleHosting = useCallback(() => {
-    const tbl = activeTableRef.current;
+  const handleToggleHosting = useCallback((enabled: boolean) => {
     if (appModeRef.current === 'offline' && offlineRef.current) {
-      offlineRef.current.toggleHosting();
-    } else if (tbl) {
-      const cur = onlineRoomRef.current?.players[tbl.mySeat]?.isAutoPlay ?? false;
-      gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled: !cur });
+      offlineRef.current.toggleHosting(enabled);
+      return true;
     }
+    const table = activeTableRef.current;
+    if (table?.mode !== 'online' || table.roomId !== onlineRoomRef.current?.roomId) return false;
+    return gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled, roomId: table.roomId });
   }, []);
 
   const handleRequestDismiss = useCallback(() => {
@@ -2136,6 +2144,7 @@ export const App: React.FC = () => {
             onFillAiAndStart={handleFillAiAndStart}
             onAddAiSeat={handleAddAiSeat}
             onRemoveAiSeat={handleRemoveAiSeat}
+            hostingAck={hostingAck}
             onToggleHosting={handleToggleHosting}
             onSendQuickChat={stableSendQuickChat}
             onSendEmojiChat={stableSendEmojiChat}

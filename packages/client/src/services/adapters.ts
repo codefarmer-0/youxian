@@ -422,6 +422,8 @@ export function buildTableStateVM(params: {
       ready: rp?.isReady ?? false,
       online: rp?.isOnline ?? true,
       hosted: rp?.isAutoPlay ?? false,
+      autoPlayReason: rp?.autoPlayReason,
+      waitingForAction: game?.waitingSeats.includes(seatIdx) ?? false,
       isAi: rp?.isAi ?? false,
       wind: (SEAT_WIND_LABELS[seatIdx] as '东' | '南' | '西' | '北') || '东',
     };

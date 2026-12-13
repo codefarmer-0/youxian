@@ -122,6 +122,8 @@ export interface SeatVM {
   ready: boolean;
   online: boolean;
   hosted: boolean;
+  autoPlayReason?: 'TIMEOUT';
+  waitingForAction?: boolean;
   isAi: boolean;
   wind: '东' | '南' | '西' | '北';
 }
