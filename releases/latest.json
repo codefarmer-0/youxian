@@ -1,17 +1,18 @@
 {
-  "version": "2.11.5",
-  "versionCode": 25,
+  "version": "2.11.6",
+  "versionCode": 26,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "茶楼支持馆主和管理员审核入会申请，申请人可撤回、查看结果或重新申请。",
-    "茶楼自动刷新审批与桌况，按实际房规显示醒牌和费用，优化横竖屏操作。"
+    "手动出牌时断线保留本回合剩余时间，重连同步倒计时并提醒超时托管。",
+    "区分牌墩明摸与手牌打出，提示吃碰选择和过张影响，优化窄屏选牌、理牌。",
+    "复制房号、UID 和战报遇到剪贴板限制时可手动复制。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=49f58334fa3e",
-  "sizeBytes": 6708679,
-  "sha256": "49f58334fa3e72b645e869cc2642a4ea096221bd9e9615227d23cc914591ad55",
-  "builtAt": "2026-12-13T07:33:37Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=7380c0fe658d",
+  "sizeBytes": 6709837,
+  "sha256": "7380c0fe658dbd5b30774150d14cef5b35f784314d6fbf88c222b9e52a063b32",
+  "builtAt": "2026-12-13T07:46:58Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

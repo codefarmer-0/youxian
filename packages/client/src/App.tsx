@@ -629,6 +629,9 @@ export const App: React.FC = () => {
           }
           lastOnlineGameSigRef.current = stateSig;
           onlineGameRef.current = gs;
+          if (forceSync && onlineRoomRef.current?.players[gs.viewerSeat]?.autoPlayReason === 'TIMEOUT') {
+            showToast('操作超时，已开启托管。点「取消托管」恢复手动出牌。');
+          }
           setOnlineGame(gs);
           setTurnDeadlineAt(msg.turnDeadlineAt);
           if (gs.phase !== 'ROUND_END') {
@@ -825,7 +828,7 @@ export const App: React.FC = () => {
             if (!prev) return prev;
             const players = prev.players.map((p, idx) =>
               p && idx === msg.seat
-                ? { ...p, isOnline: msg.isOnline, isAutoPlay: msg.isAutoPlay }
+                ? { ...p, isOnline: msg.isOnline, isAutoPlay: msg.isAutoPlay, autoPlayReason: msg.autoPlayReason }
                 : p,
             );
             return { ...prev, players };

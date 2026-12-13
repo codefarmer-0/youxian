@@ -32,7 +32,8 @@ export function attachWebSocketServer(params: {
   function safeSend(ws: WebSocket, msg: ServerMessage): void {
     if (ws.readyState === WebSocket.OPEN) {
       try {
-        ws.send(JSON.stringify(msg));
+        const timed = msg.type === 'GAME_STATE' || msg.type === 'ROOM_STATE' || msg.type === 'DISSOLVE_UPDATE';
+        ws.send(JSON.stringify(timed ? { ...msg, serverTime: Date.now() } : msg));
       } catch {
         // Socket closed or errored concurrently; cleanup runs in error/close handlers
       }

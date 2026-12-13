@@ -427,7 +427,7 @@ export function buildTableStateVM(params: {
           : 'playing';
 
   const config = game?.config
-    ? roomConfigFromShared(game.config)
+    ? roomConfigFromShared({ ...game.config, aiActionDelayMs: room?.config.aiActionDelayMs ?? game.config.aiActionDelayMs })
     : room?.config
       ? roomConfigFromShared(room.config)
       : {

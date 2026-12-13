@@ -66,12 +66,12 @@ export type ServerMessage =
   | { type: 'AUTH_ERROR'; code: string; message: string }
   | { type: 'PONG'; ts: number; serverTime: number }
   | { type: 'ERROR'; code: string; message: string }
-  | { type: 'ROOM_STATE'; room: RoomSnapshot }
-  | { type: 'GAME_STATE'; state: SanitizedGameState; turnDeadlineAt: number | null }
+  | { type: 'ROOM_STATE'; serverTime?: number; room: RoomSnapshot }
+  | { type: 'GAME_STATE'; serverTime?: number; state: SanitizedGameState; turnDeadlineAt: number | null }
   | { type: 'ACTION_EFFECT'; payload: ActionEffectPayload }
   | { type: 'ROUND_SETTLEMENT'; result: RoundResult }
   | { type: 'MATCH_SETTLEMENT'; summary: MatchSummary }
-  | { type: 'DISSOLVE_UPDATE'; vote: DissolveVoteState | null; dissolved?: boolean }
+  | { type: 'DISSOLVE_UPDATE'; serverTime?: number; vote: DissolveVoteState | null; dissolved?: boolean }
   | {
       type: 'CHAT_BROADCAST';
       seat: SeatIndex;

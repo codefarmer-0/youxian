@@ -86,6 +86,17 @@ export class GameWsClient {
       } catch {
         return;
       }
+      // Convert absolute server deadlines to the device clock, including reconnect snapshots.
+      if ((msg.type === 'GAME_STATE' || msg.type === 'ROOM_STATE' || msg.type === 'DISSOLVE_UPDATE') &&
+          typeof msg.serverTime === 'number') {
+        const offset = Date.now() - msg.serverTime;
+        if (msg.type === 'GAME_STATE' && msg.turnDeadlineAt !== null) msg.turnDeadlineAt += offset;
+        if (msg.type === 'ROOM_STATE') {
+          if (msg.room.turnDeadlineAt !== null) msg.room.turnDeadlineAt += offset;
+          if (msg.room.dissolveVote) msg.room.dissolveVote.expiresAt += offset;
+        }
+        if (msg.type === 'DISSOLVE_UPDATE' && msg.vote) msg.vote.expiresAt += offset;
+      }
       if (msg.type === 'AUTH_ERROR') {
         if (msg.code === 'UNAUTHORIZED' && !this.refreshed) {
           this.releaseSocket();

@@ -1031,6 +1031,11 @@ test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
       );
       if (msg.type === 'PLAYER_PRESENCE' && msg.seat === 0 && msg.isAutoPlay) {
         assert.equal(msg.autoPlayReason, 'TIMEOUT');
+        client.send({ type: 'RECONNECT_SYNC' });
+        const snapshot = await client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+          m => m.type === 'ROOM_STATE' && m.room.players[0]?.isAutoPlay === true
+        );
+        assert.equal(snapshot.room.players[0]?.autoPlayReason, 'TIMEOUT');
         autoPlayTriggered = true;
       } else if (msg.type === 'ROUND_SETTLEMENT') {
         settledRound = true;
@@ -3276,7 +3281,7 @@ test('v2.7.0 Round 1/5 WS: GOLD room dissolve blocked, offline human auto-agrees
     await m1.client.close();
 
     // 5. Round 2/5 P1 #1 & P2 #2: stale PASS/CHI/PENG in WAIT_DISCARD ignored silently,
-    //    out-of-turn DISCARD still throws ILLEGAL_ACTION, and brief disconnect (<6s grace) does NOT trigger AI
+    //    out-of-turn DISCARD still throws ILLEGAL_ACTION, and disconnect before the turn deadline does NOT trigger AI
     const r2Players = await Promise.all([
       connectGuest('竞态测试0'),
       connectGuest('竞态测试1'),
@@ -3334,33 +3339,38 @@ test('v2.7.0 Round 1/5 WS: GOLD room dissolve blocked, offline human auto-agrees
     );
     assert.equal(illegalDiscard.code, 'ILLEGAL_ACTION');
 
-    // Brief disconnect grace check: dealer disconnects for 900ms (> 600ms aiActionDelayMs, < 6000ms grace)
+    // Stay offline beyond the old 6s grace plus the 600ms AI delay, within the original turn.
+    const opening = r2Initial[dealerIdx];
+    assert.ok(opening.serverTime && opening.turnDeadlineAt && opening.turnDeadlineAt - opening.serverTime > 7000);
     await r2Players[dealerIdx].client.close();
     await nonDealerClient.waitFor(
       (m) => m.type === 'PLAYER_PRESENCE' && m.seat === dealerIdx && m.isOnline === false,
       2000
     );
-    await new Promise((r) => setTimeout(r, 900));
-    const ghostDuringGrace = nonDealerClient.inbox.filter(
+    await new Promise((r) => setTimeout(r, 7100));
+    const prematureActions = nonDealerClient.inbox.filter(
       (m): m is Extract<ServerMessage, { type: 'GAME_STATE' }> =>
         m.type === 'GAME_STATE' && m.state.seq > seqBefore
     );
     assert.equal(
-      ghostDuringGrace.length,
+      prematureActions.length,
       0,
-      'AI must NOT auto-play for a briefly disconnected human within 6s grace period'
+      'Manual mode must survive a disconnect until the displayed turn deadline'
     );
 
-    // Reconnect dealer within grace -> cleanly resumes without AI acting
+    // Reconnect without extending the original turn or losing the pending choice.
     const reconnectedDealer = await WsTestClient.connect(
       `${wsUrl}?token=${encodeURIComponent(r2Players[dealerIdx].token)}`
     );
     await reconnectedDealer.waitFor((m) => m.type === 'AUTH_OK');
     reconnectedDealer.send({ type: 'RECONNECT_SYNC' });
-    const syncedAfterGrace = await reconnectedDealer.waitFor<
+    const resumedTurn = await reconnectedDealer.waitFor<
       Extract<ServerMessage, { type: 'GAME_STATE' }>
     >((m) => m.type === 'GAME_STATE', 2000);
-    assert.equal(syncedAfterGrace.state.seq, seqBefore);
+    assert.equal(resumedTurn.state.seq, seqBefore);
+    assert.equal(resumedTurn.turnDeadlineAt, opening.turnDeadlineAt);
+    assert.deepEqual(resumedTurn.state.availableActions, opening.state.availableActions);
+    assert.equal(app.rooms.getRoomInfo(r2Wait.room.roomCode).players[dealerIdx]?.isAutoPlay, false);
 
     await reconnectedDealer.close();
     for (let i = 0; i < 4; i += 1) {

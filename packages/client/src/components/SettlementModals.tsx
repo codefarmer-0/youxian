@@ -1,3 +1,4 @@
+import { useCopyText } from './useCopyText';
 import React, { useEffect, useState } from 'react';
 import { FinalSettlementVM, RoundSettlementVM } from '../types/viewModel';
 import { TileSVG } from './TileSVG';
@@ -138,7 +139,7 @@ export const RoundResultModal: React.FC<{
   const isNarrowW = vp.width <= 900;
   const isUltraNarrowW = vp.width <= 720;
   const isPortraitW = vp.width < 600;
-  const [copiedToast, setCopiedToast] = useState(false);
+  const { copied: copiedToast, copy, manualCopy } = useCopyText();
   const [showActionLedger, setShowActionLedger] = useState(false);
   const lastRound = result.roundNumber >= result.totalRounds;
   const nextDealer = !lastRound && result.playerDeltas.find((p) => p.isDealer);
@@ -187,13 +188,12 @@ export const RoundResultModal: React.FC<{
     const summary = result.isDraw
       ? `【闲逸碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 黄庄流局\n${scoreLines}`
       : `【闲逸碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 ${result.winnerName} ${ribbonBadgeText || result.winType}\n${scoreLines}`;
-    navigator.clipboard?.writeText(summary).catch(() => {});
-    setCopiedToast(true);
-    window.setTimeout(() => setCopiedToast(false), 1800);
+    void copy(summary);
   };
 
   return (
     <div className="modal-backdrop">
+      {manualCopy}
       <div
         role="dialog"
         aria-modal="true"
@@ -845,7 +845,7 @@ export const FinalResultModal: React.FC<{
   const isCompactH = vp.height <= 430;
   const isUltraNarrowW = vp.width <= 720;
   const isPortraitW = vp.width < 540;
-  const [copiedToast, setCopiedToast] = useState(false);
+  const { copied: copiedToast, copy, manualCopy } = useCopyText();
 
   // Compute fun honorary titles (手气王 & 慈善财神) cleanly
   const nonWinners = summary.players.filter((p) => !p.isBigWinner);
@@ -873,13 +873,12 @@ export const FinalResultModal: React.FC<{
       )
       .join('\n');
     const text = `【湘韵·闲逸碰胡】房号 ${summary.roomCode}（共 ${summary.totalRounds} 局）总结算\n${lines}`;
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedToast(true);
-    window.setTimeout(() => setCopiedToast(false), 1800);
+    void copy(text);
   };
 
   return (
     <div className="modal-backdrop">
+      {manualCopy}
       <div
         role="dialog"
         aria-modal="true"

@@ -78,7 +78,7 @@ interface InternalRoom {
   completedReplays: SavedRoundReplayInput[];
   turnTimer: ReturnType<typeof setTimeout> | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
-  aiTimerMode: 'action' | 'grace' | null;
+  aiStartedAt: number;
   disconnectedAt: Partial<Record<SeatIndex, number>>;
   dissolveTimer: ReturnType<typeof setTimeout> | null;
   roundEndTimer: ReturnType<typeof setTimeout> | null;
@@ -97,7 +97,6 @@ interface QueueEntry {
 
 const AI_NAMES = ['攸县老汤', '洣水阿娇', '大同桥琴仔'];
 const AI_AVATARS = ['portrait-laotang', 'portrait-ajiao', 'portrait-qinzai'];
-const DISCONNECT_AI_GRACE_MS = 6000;
 const WAITING_SEAT_GRACE_MS = 120_000;
 const CHAT_COOLDOWN_TTL_MS = 60_000;
 
@@ -227,14 +226,6 @@ export class RoomManager implements RoomApiHooks {
               isAutoPlay: room.players[seat]!.isAutoPlay,
             });
           }
-          if (wasOffline && room.aiTimer) {
-            clearTimeout(room.aiTimer);
-            room.aiTimer = null;
-            room.aiTimerMode = null;
-            if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
-              this.schedulePendingAiActions(room);
-            }
-          }
         }
         return { activeRoomCode };
       }
@@ -275,11 +266,6 @@ export class RoomManager implements RoomApiHooks {
         room.dissolveVote.votes[seat] = 'AGREE';
         this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: room.dissolveVote });
         this.checkDissolveOutcome(room);
-      }
-
-      // Schedule AI takeover check (honors 6s reconnect grace in production)
-      if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
-        this.schedulePendingAiActions(room);
       }
     }
   }
@@ -515,7 +501,7 @@ export class RoomManager implements RoomApiHooks {
       completedReplays: [],
       turnTimer: null,
       aiTimer: null,
-      aiTimerMode: null,
+      aiStartedAt: 0,
       disconnectedAt: {},
       dissolveTimer: null,
       roundEndTimer: null,
@@ -749,11 +735,11 @@ export class RoomManager implements RoomApiHooks {
     }
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
 
-    // If an AI timer is currently pending in PLAYING state, smoothly reschedule it with the new speed
+    // Speed changes retain elapsed thinking time so repeated taps cannot stall a turn.
     if (room.status === 'PLAYING' && room.gameState && !room.isStepping && room.aiTimer) {
       clearTimeout(room.aiTimer);
       room.aiTimer = null;
-      this.schedulePendingAiActions(room);
+      this.schedulePendingAiActions(room, room.aiStartedAt);
     }
   }
 
@@ -992,25 +978,26 @@ export class RoomManager implements RoomApiHooks {
     if (seat === null || !room.players[seat]) return;
     if (room.players[seat]!.isAutoPlay === enabled) return;
     room.players[seat]!.isAutoPlay = enabled;
+    delete room.players[seat]!.autoPlayReason;
     this.broadcastToRoom(room, {
       type: 'PLAYER_PRESENCE',
       seat,
       isOnline: room.players[seat]!.isOnline,
       isAutoPlay: enabled,
     });
-    if (!enabled && room.aiTimer) {
-      clearTimeout(room.aiTimer);
-      room.aiTimer = null;
-      room.aiTimerMode = null;
-    }
-    if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
-      // 超时或托管轮次可能没有手动计时器，接管后重新给玩家操作时间。
-      if (!enabled && !room.turnTimer && getWaitingSeats(room.gameState).includes(seat)) {
+    if (room.status !== 'PLAYING' || !room.gameState || room.isStepping) return;
+    if (!getWaitingSeats(room.gameState).includes(seat)) return;
+    if (!enabled) {
+      if (room.aiTimer) {
+        clearTimeout(room.aiTimer);
+        room.aiTimer = null;
+      }
+      if (!room.turnTimer) {
         this.startHumanTurnTimer(room);
         this.broadcastSanitizedGameState(room);
       }
-      this.schedulePendingAiActions(room);
     }
+    this.schedulePendingAiActions(room);
   }
 
   public requestDissolve(userId: string): void {
@@ -1430,7 +1417,7 @@ export class RoomManager implements RoomApiHooks {
       completedReplays: [],
       turnTimer: null,
       aiTimer: null,
-      aiTimerMode: null,
+      aiStartedAt: 0,
       disconnectedAt: {},
       dissolveTimer: null,
       roundEndTimer: null,
@@ -1661,6 +1648,7 @@ export class RoomManager implements RoomApiHooks {
     const actor = room.players[action.seat];
     if (manual && actor?.isAutoPlay) {
       actor.isAutoPlay = false;
+      delete actor.autoPlayReason;
       this.broadcastToRoom(room, {
         type: 'PLAYER_PRESENCE',
         seat: action.seat,
@@ -1913,58 +1901,18 @@ export class RoomManager implements RoomApiHooks {
     return computeStepDelayMs(this.getEffectiveAiDelayMs(room));
   }
 
-  private getDisconnectGraceMs(): number {
-    return this.config.aiActionDelayMs < 100 ? 0 : DISCONNECT_AI_GRACE_MS;
-  }
-
-  private schedulePendingAiActions(room: InternalRoom): void {
+  private schedulePendingAiActions(room: InternalRoom, startedAt = Date.now()): void {
     const state = room.gameState;
     if (!state || room.isStepping || isRoundOver(state)) return;
 
-    const now = Date.now();
-    const graceMs = this.getDisconnectGraceMs();
+    // A disconnected manual player retains the same deadline shown at the table.
+    if (room.aiTimer) return;
     const waiting = getWaitingSeats(state);
-
-    let minGraceRemainMs = Infinity;
-    const aiReadySeat = waiting.find((s) => {
-      const p = room.players[s];
-      if (!p) return false;
-      if (p.isAi || p.isAutoPlay) return true;
-      if (!p.isOnline) {
-        if (graceMs <= 0) return true;
-        const offlineSince = room.disconnectedAt[s] ?? now;
-        const elapsed = now - offlineSince;
-        if (elapsed >= graceMs) return true;
-        minGraceRemainMs = Math.min(minGraceRemainMs, graceMs - elapsed);
-      }
-      return false;
+    const aiReadySeat = waiting.find(seat => {
+      const player = room.players[seat];
+      return player?.isAi || player?.isAutoPlay;
     });
-
-    if (aiReadySeat === undefined) {
-      // Only offline human(s) still within reconnect grace are waiting -> schedule grace wakeup if not already scheduled
-      if (Number.isFinite(minGraceRemainMs) && !room.aiTimer) {
-        room.aiTimerMode = 'grace';
-        room.aiTimer = setTimeout(() => {
-          room.aiTimer = null;
-          room.aiTimerMode = null;
-          if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) {
-            return;
-          }
-          this.schedulePendingAiActions(room);
-        }, Math.max(50, Math.ceil(minGraceRemainMs)));
-      }
-      return;
-    }
-
-    if (room.aiTimer) {
-      if (room.aiTimerMode === 'grace') {
-        clearTimeout(room.aiTimer);
-        room.aiTimer = null;
-        room.aiTimerMode = null;
-      } else {
-        return;
-      }
-    }
+    if (aiReadySeat === undefined) return;
 
     // Preview AI decision: silent PASS while other seats are still pending uses short delay
     // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
@@ -1980,14 +1928,13 @@ export class RoomManager implements RoomApiHooks {
       ? Math.min(350, effectiveAiDelay)
       : effectiveAiDelay;
 
-    room.aiTimerMode = 'action';
+    room.aiStartedAt = startedAt;
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
-      room.aiTimerMode = null;
       if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) return;
       const actor = room.players[aiReadySeat];
-      if (!actor || (!actor.isAi && !actor.isAutoPlay && actor.isOnline)) {
-        // Human cancelled auto-play or reconnected before timer fired; reschedule only if another AI/auto seat is waiting
+      if (!actor || (!actor.isAi && !actor.isAutoPlay)) {
+        // Human cancelled auto-play before timer fired; reschedule only if another AI/auto seat is waiting
         this.schedulePendingAiActions(room);
         return;
       }
@@ -1999,11 +1946,12 @@ export class RoomManager implements RoomApiHooks {
           // If state already advanced by a human player, ignore cleanly
         }
       }
-    }, delayMs);
+    }, Math.max(0, startedAt + delayMs - Date.now()));
   }
 
   private handleTurnTimeout(room: InternalRoom): void {
     room.turnTimer = null;
+    room.turnDeadlineAt = null;
     const state = room.gameState;
     if (!state || room.status !== 'PLAYING' || room.isStepping || isRoundOver(state)) return;
 
@@ -2012,6 +1960,7 @@ export class RoomManager implements RoomApiHooks {
       const p = room.players[s];
       if (p && !p.isAi && !p.isAutoPlay) {
         p.isAutoPlay = true;
+        p.autoPlayReason = 'TIMEOUT';
         this.broadcastToRoom(room, {
           type: 'PLAYER_PRESENCE',
           seat: s,
@@ -2166,7 +2115,6 @@ export class RoomManager implements RoomApiHooks {
     if (room.aiTimer) {
       clearTimeout(room.aiTimer);
       room.aiTimer = null;
-      room.aiTimerMode = null;
     }
     if (room.roundEndTimer) {
       clearTimeout(room.roundEndTimer);

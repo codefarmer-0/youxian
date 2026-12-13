@@ -38,9 +38,9 @@ async function connect(url, seat, token) {
   }
   await once(socket, 'open');
   send('AUTH', { token });
-  await receive('AUTH_OK');
+  const { userId } = await receive('AUTH_OK');
   return {
-    seat, socket, send, receive,
+    seat, userId, socket, send, receive,
     action(action, expectedRound, expectedSeq) {
       const packet = { action, expectedRound, expectedSeq };
       events.push({ seat, sent: packet });
@@ -63,22 +63,76 @@ async function stale(client, room, action, round, seq, kind) {
   count(kind);
 }
 
-async function play(log, app, url, clients, tokens) {
+async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
   events = log.events;
   const n = stats.matches;
   const aa = n % 3 === 0;
-  clients[0].send('CREATE_ROOM', { config: {
+  const config = {
     payMode: aa ? 'aa' : 'owner',
     totalRounds: 4, allowAiFill: false, baseScore: [1, 2, 5, 10, 20, 50, 100][n % 7],
     xingMode: ['NONE', 'GEN_XING', 'FAN_XING'][n % 3], mustHu: n % 2 === 1,
     enableLianZhong: n % 2 === 0, enableRedBlackHu: n % 3 === 1, enableDuiZiHu: n % 4 === 2,
     huangZhuangKeepActionScore: n % 5 !== 0, scoreCap: n % 2 ? 0 : 100,
-  } });
-  const { roomCode } = (await clients[0].receive('ROOM_STATE')).room;
+  };
+  async function clubApi(seat, path, body) {
+    const response = await fetch(`${baseUrl}/api/clubs${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: `Bearer ${tokens[seat]}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    assert.ok(response.ok && result.ok, `${path}: ${response.status} ${result.code}`);
+    return result.data;
+  }
+  const balances = () => clients.map(c => app.auth.getUserById(c.userId).diamonds);
+  log.fees = { before: balances(), payMode: config.payMode };
+  let clubId;
+  if (n % 5 === 0) {
+    // Club inheritance needs a supported cap; friend rooms still exercise fallback for 100.
+    config.scoreCap = n % 2 ? 0 : 128;
+    const club = await clubApi(0, '', { name: `测试茶楼${n}`, defaultConfig: config });
+    clubId = club.id;
+    assert.ok(clubId);
+    log.club = { clubId, config, approvals: [] };
+    // Omit config so the server must inherit the saved club rules.
+    clients[0].send('CREATE_ROOM', { clubId });
+  } else {
+    clients[0].send('CREATE_ROOM', { config });
+  }
+  const { room: created } = await clients[0].receive('ROOM_STATE');
+  const { roomCode } = created;
   const room = app.rooms.roomsByCode.get(roomCode);
+  const tables = () => clubApi(0, `/${clubId}/tables`);
+  if (clubId) {
+    for (const [key, value] of Object.entries({ ...config, clubId, roomMode: 'CLUB' })) {
+      assert.equal(created.config[key], value, `Club rule ${key}`);
+    }
+    log.club.waiting = await tables();
+    assert.deepEqual(log.club.waiting.map(t => [t.roomCode, t.status, t.playerCount]), [[roomCode, 'WAITING', 1]]);
+    assert.equal(app.clubs.listClubTables(clubId)[0].roomId, created.roomId);
+    count(aa ? 'clubAa' : 'clubOwner');
+  }
   for (const client of clients.slice(1)) {
+    if (clubId) {
+      const pending = await clubApi(client.seat, `/${clubId}/join`, {});
+      assert.equal(pending.status, 'PENDING');
+      client.send('JOIN_ROOM', { roomCode });
+      assert.equal((await client.receive('ERROR')).code, 'NOT_CLUB_MEMBER');
+      assert.ok(!room.players.some(p => p?.userId === client.userId));
+      count('clubPendingDenied');
+      const review = await clubApi(0, `/${clubId}/members/${client.userId}/review`, { approve: true });
+      assert.equal(review.status, 'APPROVED');
+      log.club.approvals.push(review);
+    }
+    if (client.seat === 3) {
+      log.fees.waiting = balances();
+      assert.deepEqual(log.fees.waiting, log.fees.before);
+    }
     client.send('JOIN_ROOM', { roomCode });
     const { room: waiting } = await client.receive('ROOM_STATE');
+    assert.equal(waiting.roomId, created.roomId);
+    assert.equal(waiting.players[client.seat].userId, client.userId);
+    if (clubId) count('clubApprovedSeated');
     if (aa) {
       assert.equal(waiting.players[client.seat].isReady, false);
       client.send('READY', { ready: true });
@@ -93,6 +147,16 @@ async function play(log, app, url, clients, tokens) {
   });
   for (let round = 1; round <= 4; round++) {
     let views = await readViews();
+    if (round === 1) {
+      // Four rounds cost one card per payer, charged once at the first deal.
+      log.fees.started = balances();
+      assert.deepEqual(log.fees.started, log.fees.before.map((value, seat) => value - (aa || seat === 0 ? 1 : 0)));
+      if (clubId) {
+        for (const view of views) assert.deepEqual(view.config, created.config);
+        log.club.playing = await tables();
+        assert.deepEqual(log.club.playing.map(t => [t.roomCode, t.status, t.playerCount]), [[roomCode, 'PLAYING', 4]]);
+      }
+    }
     const seed = room.currentRoundSeed;
     const actions = [];
     events.push({ seed, dealer: room.currentRoundDealerSeat, round });
@@ -124,7 +188,7 @@ async function play(log, app, url, clients, tokens) {
           const peer = (seat + 1) % 4;
           clients[peer].socket.close();
           await once(clients[peer].socket, 'close');
-          clients[peer] = await connect(url, peer, tokens[peer]);
+          clients[peer] = await connect(wsUrl, peer, tokens[peer]);
           const sync = await clients[peer].receive('GAME_STATE');
           assert.deepEqual(sync.state, views[peer]);
           count('reconnect');
@@ -185,6 +249,15 @@ async function play(log, app, url, clients, tokens) {
     count('summaries');
   }
   log.replays = room.completedReplays;
+  log.fees.finished = balances();
+  assert.deepEqual(log.fees.finished, log.fees.started);
+  count('feesChecked');
+  if (clubId) {
+    log.club.remainingTables = await tables();
+    assert.deepEqual(log.club.remainingTables, []);
+    assert.deepEqual(app.clubs.listClubTables(clubId), []);
+    count('clubCleared');
+  }
 }
 
 // Keep each guest below the server's play-time cap.
@@ -207,7 +280,7 @@ while (stats.matches < 225) {
       clients.push(await connect(wsUrl, seat, token));
     }
     for (let i = 0; i < 8 && stats.matches < 225; i++) {
-      await match('online', log => play(log, app, wsUrl, clients, tokens));
+      await match('online', log => play(log, app, { baseUrl, wsUrl }, clients, tokens));
     }
   } finally {
     await app.stop();
@@ -217,4 +290,10 @@ assert.equal(stats.aaReady, 225);
 assert.equal(stats.waitingForNext, 675);
 assert.equal(stats.receipts, 3600);
 assert.equal(stats.summaries, 900);
+assert.equal(stats.feesChecked, 225);
+assert.equal(stats.clubOwner, 30);
+assert.equal(stats.clubAa, 15);
+assert.equal(stats.clubPendingDenied, 135);
+assert.equal(stats.clubApprovedSeated, 135);
+assert.equal(stats.clubCleared, 45);
 assert.ok(stats.lateAfterTimeout > 0 && stats.staleRound > 0 && stats.staleSeq > 0);

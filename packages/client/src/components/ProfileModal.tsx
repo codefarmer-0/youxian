@@ -1,3 +1,4 @@
+import { useCopyText } from './useCopyText';
 import React, { useState } from 'react';
 import type { AppMode, UserProfileVM } from '../types/viewModel';
 import { GUOFENG_AVATAR_PRESETS, HAND_PAINTED_PORTRAITS, PlayerAvatar } from './Avatars';
@@ -23,7 +24,11 @@ export const ProfileModal: React.FC<{
   const [nickname, setNickname] = useState(user.nickname);
   const [avatar, setAvatar] = useState(user.avatar);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [copiedUid, setCopiedUid] = useState(false);
+  const { copied: copiedUid, copy, manualCopy } = useCopyText();
+  const handleCopyUid = () => {
+    soundEngine.playClick();
+    void copy(user.id);
+  };
   const [maxMsg, setMaxMsg] = useState<string | null>(null);
   const [maxBusy, setMaxBusy] = useState(false);
   const [profileTab, setProfileTab] = useState<'avatar' | 'skins'>('avatar');
@@ -186,12 +191,7 @@ export const ProfileModal: React.FC<{
                 {appMode === 'online' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      navigator.clipboard?.writeText(user.id).catch(() => {});
-                      setCopiedUid(true);
-                      window.setTimeout(() => setCopiedUid(false), 1600);
-                    }}
+                    onClick={handleCopyUid}
                     className="btn-wood"
                     style={{ padding: '4px 10px', fontSize: 10.5, minHeight: 28 }}
                     title={`完整 ID: ${user.id}`}
@@ -290,12 +290,7 @@ export const ProfileModal: React.FC<{
                   {appMode === 'online' && (
                     <button
                       type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        navigator.clipboard?.writeText(user.id).catch(() => {});
-                        setCopiedUid(true);
-                        window.setTimeout(() => setCopiedUid(false), 1600);
-                      }}
+                      onClick={handleCopyUid}
                       className="btn-wood"
                       style={{ padding: isCompactH ? '3px 9px' : '4px 10px', fontSize: 10.5 }}
                       title={`完整 ID: ${user.id}`}
@@ -707,6 +702,7 @@ export const ProfileModal: React.FC<{
           </div>
         )}
       </div>
+      {manualCopy}
     </ModalShell>
   );
 };

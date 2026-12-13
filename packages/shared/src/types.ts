@@ -388,6 +388,7 @@ export interface RoomPlayerInfo {
   isReady: boolean;
   isOnline: boolean;
   isAutoPlay: boolean;
+  autoPlayReason?: 'TIMEOUT';
   gold: number;
   score: number;
 }
