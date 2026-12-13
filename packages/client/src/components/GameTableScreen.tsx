@@ -1607,6 +1607,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [sortMode, setSortMode] = useState<'smart' | 'face' | 'manual'>('smart');
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [showChiPicker, setShowChiPicker] = useState(false);
+  const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
+  const [showReload, setShowReload] = useState(false);
+  const [hostingPending, setHostingPending] = useState(false);
+  useEffect(() => {
+    if (!connectionLost) {
+      setShowReload(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowReload(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [connectionLost]);
   const [showChat, setShowChat] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
@@ -1694,6 +1705,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [recordingSec, setRecordingSec] = useState(0);
   const [recordingCancelHint, setRecordingCancelHint] = useState(false);
   const recorderRef = useRef<HoldToTalkRecorder | null>(null);
+  const recordingEpoch = useRef(0);
   const micStartYRef = useRef<number | null>(null);
   const micTimerRef = useRef<number | null>(null);
   const micReleasedRef = useRef<boolean>(false);
@@ -1951,6 +1963,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     recorderRef.current = rec;
     try {
       await rec.start((autoClip) => {
+        if (recorderRef.current !== rec) return;
         stopRecordingTimer();
         setIsRecordingVoice(false);
         setRecordingCancelHint(false);
@@ -2004,7 +2017,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     setRecordingCancelHint(false);
     micCancelHintRef.current = false;
     micStartYRef.current = null;
+    const epoch = recordingEpoch.current;
     const clip = await activeRec?.stop(shouldCancel);
+    if (epoch !== recordingEpoch.current) return;
     if (shouldCancel) {
       onVoiceError('已取消发送语音');
       return;
@@ -2147,7 +2162,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const fxForSeat = (seatIdx: number) => actionFx.find((f) => f.seatIndex === seatIdx);
   const bubbleForSeat = (seatIdx: number) => chatBubbles.find((b) => b.seatIndex === seatIdx);
 
-  const isMyTurnDiscard = state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  const isMyTurnDiscard = !connectionLost && state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  useLayoutEffect(() => {
+    setHostingPending(false);
+  }, [selfSeat.hosted, connectionLost, state.roomId, state.phase]);
+  useEffect(() => {
+    if (!hostingPending) return;
+    const timer = window.setTimeout(() => {
+      setHostingPending(false);
+      flashArrangeToast('托管状态尚未确认，请重试');
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [hostingPending, flashArrangeToast]);
+  const toggleHosting = () => {
+    if (connectionLost || hostingPending) return;
+    soundEngine.playClick();
+    if (state.mode === 'online') setHostingPending(true);
+    onToggleHosting();
+  };
   // 理牌时预选的牌不能在新出牌回合被一次点击直接打出。
   useEffect(() => {
     if (isMyTurnDiscard) setSelectedTileId(null);
@@ -2226,6 +2258,27 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     zoneRect: DOMRect | null;
     colRects: (DOMRect | null)[];
   } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!connectionLost) return;
+    dragSessionRef.current = null;
+    setDragState(null);
+    setHand3DDrag(null);
+    setSelectedTileId(null);
+    setShowChiPicker(false);
+    setShowCurrentTingPopover(false);
+    setShowPassedPopover(false);
+    setShowChat(false);
+    setShowMoreMenu(false);
+    setShowScoreLedger(false);
+    setPropPopoverSeat(null);
+    recordingEpoch.current++;
+    micReleasedRef.current = true;
+    stopRecordingTimer();
+    void recorderRef.current?.stop(true).catch(() => {});
+    recorderRef.current = null;
+    setIsRecordingVoice(false);
+  }, [connectionLost]);
 
   const sameDropTarget = (a: DragDropTarget, b: DragDropTarget): boolean => {
     if (a.type !== b.type) return false;
@@ -2608,6 +2661,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   ]);
 
   const isCompactTopHud = vp.width < 1024;
+  const tightHud = vp.width <= 360;
   const lastRenderToggleAtRef = useRef<number>(0);
   const selfMeldStripRef = useRef<HTMLDivElement | null>(null);
   const [selfMeldStripHeight, setSelfMeldStripHeight] = useState(0);
@@ -2841,8 +2895,28 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         ? './art/table_bg_porcelain.webp'
         : './art/table_bg_jade.webp';
 
-  return (
+  const showTakeover = selfSeat.hosted && state.phase === 'playing' && !state.roundResult &&
+    !connectionLost && !hasActionPrompt && !showManualArrangeBar && !isAnyDragging && !showCurrentTingPopover;
+  const hostingButton = state.phase !== 'waiting' && (
+    <button
+      type="button"
+      disabled={hostingPending}
+      onClick={toggleHosting}
+      className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
+      style={{
+        minHeight: selfSeat.hosted ? 36 : 30,
+        padding: tightHud ? '0 5px' : '0 9px', borderRadius: 999, whiteSpace: 'nowrap',
+        fontSize: selfSeat.hosted ? 12 : 11, fontWeight: 800,
+        color: selfSeat.hosted ? '#2b1004' : '#fae8be',
+      }}
+    >
+      {hostingPending ? '确认中' : selfSeat.hosted ? '取消托管' : '托管'}
+    </button>
+  );
+
+  const table = (
     <div
+      inert={connectionLost}
       className={tableShaking ? 'table-shake-light' : undefined}
       style={{
         width: '100%',
@@ -2874,8 +2948,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             highlightKind={selectedTileObj}
             actionFx={actionFx}
             reducedMotion={themePrefs.reducedMotion}
-            paused={modalOpen}
-            hand3DEnabled={isHand3D}
+            paused={modalOpen || connectionLost}
+            hand3DEnabled={isHand3D && !connectionLost}
             handColumns={columns}
             selectedTileId={selectedTileId}
             canDiscard={isMyTurnDiscard}
@@ -2900,7 +2974,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           className="animate-pop"
           style={{
             position: 'absolute',
-            top: 36,
+            top: 'calc(max(6px, var(--safe-top)) + 40px)',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 75,
@@ -2956,35 +3030,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           >
             继续竖屏
           </button>
-        </div>
-      )}
-
-      {/* Reconnecting Banner */}
-      {state.connectionStatus === 'reconnecting' && (
-        <div
-          style={{
-            position: 'absolute',
-            top: vp.isNarrowPortrait ? (!dismissPortraitTip ? 86 : 46) : 6,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 82,
-            background: 'rgba(180, 83, 9, 0.94)',
-            border: '1px solid #fde047',
-            borderRadius: 999,
-            padding: vp.isNarrowPortrait ? '4px 12px' : '4px 16px',
-            fontSize: vp.isNarrowPortrait ? 11.5 : 12,
-            fontWeight: 700,
-            color: '#fffbeb',
-            whiteSpace: 'nowrap',
-            maxWidth: 'calc(100vw - 24px)',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            pointerEvents: 'none',
-          }}
-        >
-          <SparkBoltIcon size={13} /> 网络波动，正在自动断线重连...
         </div>
       )}
 
@@ -3168,7 +3213,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 className="game-hud-plaque"
                 style={{
                   height: 30,
-                  padding: '0 9px',
+                  padding: tightHud ? '0 6px' : '0 9px',
                   borderRadius: 999,
                   fontSize: 10.5,
                   fontWeight: 800,
@@ -3199,30 +3244,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   }}
                   title="查看本局即时喜分流水"
                 >
-                  账单({liveActionScoreLog.length})
+                  {tightHud ? '账单' : `账单(${liveActionScoreLog.length})`}
                 </button>
               )}
-              {state.phase !== 'waiting' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onToggleHosting();
-                  }}
-                  className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
-                  style={{
-                    height: 30,
-                    padding: '0 9px',
-                    borderRadius: 999,
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    color: selfSeat.hosted ? '#2b1004' : '#fae8be',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {selfSeat.hosted ? '取消托管' : '托管'}
-                </button>
-              )}
+              {hostingButton}
               <button
                 type="button"
                 onClick={() => {
@@ -3253,7 +3278,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 }}
                 title="更多牌桌功能"
               >
-                更多 ▾
+                {tightHud ? '更多' : '更多 ▾'}
               </button>
             </>
           ) : (
@@ -3321,27 +3346,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   喜分({liveActionScoreLog.length})
                 </button>
               )}
-              {state.phase !== 'waiting' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onToggleHosting();
-                  }}
-                  className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
-                  style={{
-                    height: 28,
-                    minHeight: 28,
-                    padding: '0 9px',
-                    borderRadius: 999,
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    color: selfSeat.hosted ? '#2b1004' : '#fae8be',
-                  }}
-                >
-                  {selfSeat.hosted ? '取消托管' : '托管'}
-                </button>
-              )}
+              {hostingButton}
               <button
                 type="button"
                 onClick={handleCycleAiSpeed}
@@ -4379,7 +4384,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
 
           {/* Lightweight Live Play-by-Play / Spotlight Origin Strip (inline in 2D mode; hoisted above 3D hand in True 3D mode!) */}
-          {!isHand3D && state.phase === 'playing' && !showManualArrangeBar && !isAnyDragging && !hasActionPrompt && (
+          {!connectionLost && !showTakeover && !isHand3D && state.phase === 'playing' && !showManualArrangeBar && !isAnyDragging && !hasActionPrompt && (
             <div
               style={{
                 fontSize: vp.height <= 420 ? 9.5 : 10.5,
@@ -4654,7 +4659,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       )}
 
       {/* ===== Dedicated Imperial Lacquer Decision Card for 四清听五福 主动报警 ===== */}
-      {!state.roundResult && state.actionPrompt?.canAlarm && (
+      {!connectionLost && !state.roundResult && state.actionPrompt?.canAlarm && (
         <div
           className="animate-pop"
           style={{
@@ -4770,7 +4775,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       )}
 
       {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (Strict horizontal centerline alignment!) ===== */}
-      {!state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
+      {!connectionLost && !state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
         <div
           style={{
             position: 'absolute',
@@ -5521,7 +5526,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* ===== Top-Level Viewport-Centered Overlays (Outside perspective/zIndex-trapped handZone!) ===== */}
       {/* Hoisted Turn-Hint / Live Notice Strip in True 3D Hand mode (dynamic clearance above 3-tile Kan stacks!) */}
-      {isHand3D &&
+      {!connectionLost && !showTakeover && isHand3D &&
         state.phase === 'playing' &&
         !state.roundResult &&
         !showManualArrangeBar &&
@@ -5654,15 +5659,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       })()}
 
       {/* Floating 1-Tap Cancel-Hosting Gilded Capsule Banner (aligned cleanly above 3-4 tile hand columns, 0px overlap!) */}
-      {selfSeat.hosted && state.phase === 'playing' && !state.roundResult && (
+      {showTakeover && (
         <div
           style={{
             position: 'fixed',
-            left: '50%',
-            ...(isHand3D
-              ? { bottom: (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost }
-              : { top: Math.max(36, (handZoneRef.current?.getBoundingClientRect().top ?? 240) - 38) }),
-            transform: 'translateX(-50%)',
+            right: 'max(12px, var(--safe-right))',
+            bottom: isHand3D ? (vp.isUltraShort ? 114 : vp.isShortLandscape ? 124 : 186) + tallColBoost : actionBottom,
             zIndex: 35,
             pointerEvents: 'none',
           }}
@@ -5670,24 +5672,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <button
             type="button"
             className="tactile-pill"
-            onClick={() => {
-              soundEngine.playClick();
-              onToggleHosting();
-            }}
+            disabled={hostingPending}
+            onClick={toggleHosting}
             style={{
               pointerEvents: 'auto',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 7,
               padding: '6px 16px',
-              minHeight: 32,
+              minHeight: 44,
               borderRadius: 999,
               background: 'linear-gradient(180deg, rgba(138, 30, 14, 0.94), rgba(62, 14, 7, 0.97))',
               border: '1.5px solid #fde047',
               color: '#fff8d6',
-              fontSize: 11.5,
+              fontSize: 14,
               fontWeight: 900,
-              letterSpacing: 0.4,
               whiteSpace: 'nowrap',
               boxShadow: '0 8px 22px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 248, 205, 0.36)',
             }}
@@ -5703,7 +5702,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 boxShadow: '0 0 6px #fde047',
               }}
             />
-            智能托管出牌中 · 点此恢复手动
+            托管中 <span style={{ color: '#ffe28c' }}>{hostingPending ? '接管中…' : '接管牌局'}</span>
           </button>
         </div>
       )}
@@ -6448,5 +6447,35 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </Suspense>
       )}
     </div>
+  );
+
+  const disconnected = state.connectionStatus === 'disconnected';
+  return (
+    <>
+      {table}
+      {connectionLost && (
+        <div style={{
+          position: 'absolute', inset: 0, zIndex: 150, display: 'grid', placeItems: 'center',
+          background: 'rgba(12, 7, 4, 0.55)', touchAction: 'none',
+        }}>
+          <div className="wood-panel" style={{ maxWidth: '92vw', padding: '14px 20px', textAlign: 'center' }}>
+            <div role="status" aria-live="polite">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: '#ffe28c', fontSize: 16, fontWeight: 900 }}>
+                <SparkBoltIcon size={16} />
+                {disconnected ? '连接已断开' : '网络中断，正在自动重连'}
+              </div>
+              <div style={{ marginTop: 6, color: '#fff4da', fontSize: 13, lineHeight: 1.6 }}>
+                {state.phase === 'playing' ? '牌局可能仍在继续，暂时无法操作' : '暂时无法操作，请等待房间同步'}
+              </div>
+            </div>
+            {(disconnected || showReload) && (
+              <button type="button" className="btn-gold" style={{ marginTop: 10, minHeight: 44, padding: '0 18px' }} onClick={() => window.location.reload()}>
+                重新加载
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 };

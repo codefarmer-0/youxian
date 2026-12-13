@@ -49,7 +49,7 @@ import {
 import { isNativeCapacitorApp } from './services/serverConfig';
 import { getThemePrefs, useThemePrefs } from './utils/themePrefs';
 import { useViewport } from './utils/fullscreen';
-import { api, clearTokens, getSavedToken, restoreSession, saveTokens } from './services/api';
+import { api, clearTokens, getSavedToken, getSession, restoreSession, saveTokens } from './services/api';
 import { gameWs } from './services/wsClient';
 import {
   buildTableStateVM,
@@ -409,8 +409,8 @@ export const App: React.FC = () => {
   const refreshOnlineLobbyData = useCallback(async () => {
     const requestId = ++lobbyRequest.current;
     const revision = balanceRevision.current;
-    const token = getSavedToken();
-    const isCurrent = () => requestId === lobbyRequest.current && token === getSavedToken();
+    const session = getSession();
+    const isCurrent = () => requestId === lobbyRequest.current && session === getSession();
     try {
       const [profile, items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
         api.getProfile(),
@@ -468,11 +468,11 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const enterOnlineLobby = useCallback((profile: UserProfile, token: string) => {
+  const enterOnlineLobby = useCallback((profile: UserProfile) => {
     setOnlineUser(userProfileToVM(profile));
     setAppMode('online');
     writeLastMode('online');
-    gameWs.connect(token);
+    gameWs.connect();
     refreshOnlineLobbyData();
   }, [refreshOnlineLobbyData]);
 
@@ -495,7 +495,7 @@ export const App: React.FC = () => {
     restoreSession().then(profile => {
       const token = getSavedToken();
       if (!active || !profile || !token || appModeRef.current !== null) return;
-      enterOnlineLobby(profile, token);
+      enterOnlineLobby(profile);
     }).catch(() => {
       if (active) setAuthError('暂时无法恢复联机登录，凭证已保留，请检查网络后重试');
     }).finally(() => {
@@ -526,6 +526,24 @@ export const App: React.FC = () => {
     lastOnlineGameSigRef.current = '';
     reconnectSyncPendingRef.current = false;
   }, []);
+  const resetOnlineUser = useCallback(() => {
+    lobbyRequest.current++;
+    setOnlineShopItems([]);
+    setOnlineSignInDays([]);
+    setOnlineSignInStreak(0);
+    setOnlineCanSignInToday(false);
+    setOnlineReliefState({ remainingToday: 0, threshold: 0, grantCoins: 0 });
+    setLeaderboard([]);
+    setClubs([]);
+    setOnlineHistory([]);
+    setAnnouncementText('');
+    setOnlineUser(null);
+    setOnlineRoom(null);
+    setOnlineGame(null);
+    setOnlineRoundRes(null);
+    setOnlineFinalRes(null);
+  }, []);
+
   const [matchingState, setMatchingState] = useState<{
     tier: GoldTier;
     queueCount: number;
@@ -553,20 +571,42 @@ export const App: React.FC = () => {
   }, [appMode, wsStatus]);
 
   useEffect(() => {
+    setWsStatus(gameWs.status);
     const offStatus = gameWs.onStatus(setWsStatus);
     const offMsg = gameWs.onMessage((msg: ServerMessage) => {
       switch (msg.type) {
-        case 'AUTH_OK':
-          inFlightActionRef.current = null;
-          if (msg.activeRoomCode) {
-            reconnectSyncPendingRef.current = true;
-            gameWs.send({ type: 'RECONNECT_SYNC' });
-          }
+        case 'AUTH_ERROR':
+          resetTableTransients();
+          resetOnlineUser();
+          setModal(null);
+          setLoginInitialMode('online');
+          setAppMode(null);
+          writeLastMode(null);
+          setAuthError(msg.message);
           break;
+        case 'AUTH_OK': {
+          inFlightActionRef.current = null;
+          const previousRoom = onlineRoomRef.current;
+          if (previousRoom && previousRoom.roomCode !== msg.activeRoomCode && previousRoom.status !== 'FINISHED') {
+            resetTableTransients();
+            onlineRoomRef.current = null;
+            onlineGameRef.current = null;
+            setOnlineRoom(null);
+            setOnlineGame(null);
+            setOnlineRoundRes(null);
+            setOnlineFinalRes(null);
+            setModal(null);
+            refreshOnlineLobbyData();
+            if (!msg.activeRoomCode) showToast('原房间已结束，已返回大厅');
+          }
+          reconnectSyncPendingRef.current = Boolean(msg.activeRoomCode);
+          break;
+        }
         case 'ROOM_STATE':
           setMatchingState(null);
+          onlineRoomRef.current = msg.room;
           setOnlineRoom(msg.room);
-          if (msg.room.turnDeadlineAt) setTurnDeadlineAt(msg.room.turnDeadlineAt);
+          setTurnDeadlineAt(msg.room.turnDeadlineAt ?? null);
           setModal((prev) =>
             prev === 'createRoom' || prev === 'joinRoom' || prev === 'teahouse' ? null : prev,
           );
@@ -825,7 +865,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, showToast]);
+  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -923,14 +963,14 @@ export const App: React.FC = () => {
         const token = getSavedToken();
         if (profile && token) {
           if (appModeRef.current !== null) return;
-          enterOnlineLobby(profile, token);
+          enterOnlineLobby(profile);
           return;
         }
       }
       const res = await api.guestLogin();
       if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      enterOnlineLobby(res.user, res.tokens.accessToken);
+      enterOnlineLobby(res.user);
     } catch {
       setAuthError('无法连接联机服务器，您可一键切入单机模式离线畅玩');
     } finally {
@@ -945,7 +985,7 @@ export const App: React.FC = () => {
       const res = await api.login(username, password);
       if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      enterOnlineLobby(res.user, res.tokens.accessToken);
+      enterOnlineLobby(res.user);
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : '联机登录失败，请检查账号密码或网络连接');
     } finally {
@@ -960,7 +1000,7 @@ export const App: React.FC = () => {
       const res = await api.register(username, password, nickname);
       if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      enterOnlineLobby(res.user, res.tokens.accessToken);
+      enterOnlineLobby(res.user);
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : '注册失败，请检查网络后重试');
     } finally {
@@ -1004,7 +1044,7 @@ export const App: React.FC = () => {
         const token = getSavedToken();
         if (appModeRef.current !== 'offline' || offlineRef.current) return;
         if (profile && token) {
-          enterOnlineLobby(profile, token);
+          enterOnlineLobby(profile);
           showToast('已切回联机大厅');
           return;
         }
@@ -1026,21 +1066,7 @@ export const App: React.FC = () => {
       api.logout();
       clearTokens();
       gameWs.disconnect();
-      lobbyRequest.current++;
-      setOnlineShopItems([]);
-      setOnlineSignInDays([]);
-      setOnlineSignInStreak(0);
-      setOnlineCanSignInToday(false);
-      setOnlineReliefState({ remainingToday: 0, threshold: 0, grantCoins: 0 });
-      setLeaderboard([]);
-      setClubs([]);
-      setOnlineHistory([]);
-      setAnnouncementText('');
-      setOnlineUser(null);
-      setOnlineRoom(null);
-      setOnlineGame(null);
-      setOnlineRoundRes(null);
-      setOnlineFinalRes(null);
+      resetOnlineUser();
     }
     if (offlineRef.current) {
       offlineRef.current.dispose(true);
@@ -1302,7 +1328,7 @@ export const App: React.FC = () => {
 
   // ---- Table action dispatchers (with online in-flight double-click dedup guard!) ----
   const tryAcquireOnlineActionLock = (actionType: string, extra?: string | number): boolean => {
-    if (wsStatus !== 'connected') {
+    if (gameWs.status !== 'connected' || wsStatus !== 'connected') {
       showToast('网络重连中，请稍候再操作');
       return false;
     }
@@ -1397,6 +1423,11 @@ export const App: React.FC = () => {
       return;
     }
 
+    if (gameWs.status !== 'connected' && !onlineFinalRes) {
+      showToast('正在恢复牌桌，请稍后再离开');
+      return;
+    }
+
     // Online active multi-human match: NEVER prematurely clear onlineRoom/onlineGame (prevents 409 CANNOT_LEAVE_PLAYING -> ALREADY_IN_ROOM soft-lock!)
     const room = onlineRoomRef.current;
     const myUserId = onlineUserRef.current?.id;
@@ -1413,7 +1444,7 @@ export const App: React.FC = () => {
       return;
     }
 
-    gameWs.send({ type: 'LEAVE_ROOM' });
+    if (!onlineFinalRes) gameWs.send({ type: 'LEAVE_ROOM' });
     resetTableTransients();
     setOnlineRoom(null);
     setOnlineGame(null);
@@ -1576,9 +1607,9 @@ export const App: React.FC = () => {
       return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
     }
 
-    const token = getSavedToken();
+    const session = getSession();
     const res = await api.claimCheckIn();
-    if (token !== getSavedToken()) throw new Error('账号已切换');
+    if (session !== getSession()) throw new Error('账号已切换');
     balanceRevision.current++;
     setOnlineUser((u) =>
       u
@@ -1591,12 +1622,12 @@ export const App: React.FC = () => {
     );
     try {
       const latest = await api.getCheckInStatus();
-      if (token !== getSavedToken()) return '账号已切换';
+      if (session !== getSession()) return '账号已切换';
       setOnlineSignInDays(checkInToVM(latest));
       setOnlineSignInStreak(latest.streakDays);
       setOnlineCanSignInToday(!latest.checkedInToday);
     } catch {
-      if (token !== getSavedToken()) return '账号已切换';
+      if (session !== getSession()) return '账号已切换';
       setOnlineCanSignInToday(false);
       setOnlineSignInStreak(res.streakDays);
     }
@@ -1611,22 +1642,22 @@ export const App: React.FC = () => {
       return `单机破产补助已到账！+${res.grantedCoins} 金币`;
     }
 
-    const token = getSavedToken();
+    const session = getSession();
     const res = await api.claimSubsidy();
-    if (token !== getSavedToken()) throw new Error('账号已切换');
+    if (session !== getSession()) throw new Error('账号已切换');
     balanceRevision.current++;
     const granted = res.grantGold ?? res.grantedGold ?? onlineReliefState.grantCoins;
     setOnlineUser((u) => (u ? { ...u, coins: res.gold ?? u.coins + granted } : u));
     try {
       const latest = await api.getSubsidyStatus();
-      if (token !== getSavedToken()) return '账号已切换';
+      if (session !== getSession()) return '账号已切换';
       setOnlineReliefState({
         remainingToday: Math.max(0, latest.dailyLimit - latest.claimedToday),
         threshold: latest.thresholdGold,
         grantCoins: latest.grantGold,
       });
     } catch {
-      if (token !== getSavedToken()) return '账号已切换';
+      if (session !== getSession()) return '账号已切换';
       setOnlineReliefState((r) => ({ ...r, remainingToday: Math.max(0, r.remainingToday - 1) }));
     }
     return `补助发放成功！+${granted} 金币`;
@@ -1653,10 +1684,10 @@ export const App: React.FC = () => {
   };
 
   const handleRealName = async (realName: string, idNumber: string) => {
-    const token = getSavedToken();
-    if (appMode !== 'online' || !token) return;
+    const session = getSession();
+    if (appMode !== 'online' || !session) return;
     const updated = await api.verifyRealName(realName, idNumber);
-    if (token !== getSavedToken() || appModeRef.current !== 'online') return;
+    if (session !== getSession() || appModeRef.current !== 'online') return;
     setOnlineUser(userProfileToVM(updated));
     showToast('测试登记已完成');
   };
@@ -1878,8 +1909,8 @@ export const App: React.FC = () => {
                 if (appMode === 'offline' && offlineRef.current) {
                   offlineRef.current.nextRound();
                 } else {
-                  setOnlineRoundRes(null);
-                  gameWs.send({ type: 'NEXT_ROUND' });
+                  if (gameWs.send({ type: 'NEXT_ROUND' })) setOnlineRoundRes(null);
+                  else showToast('正在恢复牌桌，请稍后继续');
                 }
               }}
               onLeave={handleLeaveTable}

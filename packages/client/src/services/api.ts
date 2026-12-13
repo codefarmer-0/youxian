@@ -52,16 +52,36 @@ export function getSavedRefreshToken(): string | null {
   }
 }
 
+// A token rotation keeps the identity of this session. A new login replaces it.
+interface Session {
+  token: string;
+  renewing?: Promise<boolean>;
+}
+let session: Session | null = null;
+export function getSession() {
+  const token = getSavedToken();
+  if (!token) return null;
+  if (session?.token !== token) session = { token };
+  return session;
+}
+
 export function saveTokens(accessToken: string, refreshToken?: string) {
+  session = { token: accessToken };
+  storeTokens(accessToken, refreshToken);
+}
+
+function storeTokens(accessToken: string, refreshToken?: string) {
   try {
     localStorage.setItem(TOKEN_KEY, accessToken);
     if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+    else localStorage.removeItem(REFRESH_KEY);
   } catch {
     // ignore
   }
 }
 
 export function clearTokens() {
+  session = null;
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
@@ -72,13 +92,14 @@ export function clearTokens() {
 
 class UnauthorizedError extends Error {}
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getSavedToken();
+async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const current = path.startsWith('/api/auth/') ? null : getSession();
+  const token = current?.token;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   };
-  if (token && !path.startsWith('/api/auth/')) {
+  if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
@@ -102,7 +123,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if ('ok' in json) {
     if (!json.ok) {
       const message = (json as { message?: string }).message || '请求失败';
-      if (res.status === 401) throw new UnauthorizedError(message);
+      if (res.status === 401) {
+        if (retry && current && 'code' in json && json.code === 'UNAUTHORIZED' && current === getSession()) {
+          // Concurrent requests can all fail on the same expired access token.
+          if (token !== current.token || await renewSession(current)) {
+            if (current === getSession()) return request<T>(path, init, false);
+          }
+        }
+        throw new UnauthorizedError(message);
+      }
       throw new Error(message);
     }
     return (json as { data: T }).data;
@@ -121,37 +150,46 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return json as unknown as T;
 }
 
-async function restoreProfile(token: string): Promise<UserProfile | null> {
-  try {
-    const profile = await api.getProfile();
-    return token === getSavedToken() ? profile : null;
-  } catch (error) {
-    if (!(error instanceof UnauthorizedError)) throw error;
-  }
-  if (token !== getSavedToken()) return null;
+async function rotateTokens(current: Session): Promise<boolean> {
   const refreshToken = getSavedRefreshToken();
   if (refreshToken) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const result = await request<AuthResponse>('/api/auth/refresh', {
-        method: 'POST', body: JSON.stringify({ refreshToken }),
+        method: 'POST', body: JSON.stringify({ refreshToken }), signal: controller.signal,
       });
-      if (token !== getSavedToken() || refreshToken !== getSavedRefreshToken()) return null;
-      saveTokens(result.tokens.accessToken, result.tokens.refreshToken);
-      return result.user;
+      if (current !== getSession() || refreshToken !== getSavedRefreshToken()) return false;
+      current.token = result.tokens.accessToken;
+      storeTokens(current.token, result.tokens.refreshToken);
+      return true;
     } catch (error) {
       if (!(error instanceof UnauthorizedError)) throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
-  if (token === getSavedToken() && refreshToken === getSavedRefreshToken()) clearTokens();
-  return null;
+  if (current === getSession() && refreshToken === getSavedRefreshToken()) clearTokens();
+  return false;
 }
 
-let restoring: Promise<UserProfile | null> | null = null;
-export function restoreSession() {
-  const token = getSavedToken();
-  if (!token) return Promise.resolve(null);
-  restoring ??= restoreProfile(token).finally(() => { restoring = null; });
-  return restoring;
+export function renewSession(current: Session): Promise<boolean> {
+  if (current !== getSession()) return Promise.resolve(false);
+  current.renewing ??= rotateTokens(current).finally(() => { current.renewing = undefined; });
+  return current.renewing;
+}
+
+export async function restoreSession(): Promise<UserProfile | null> {
+  const current = getSession();
+  if (!current) return null;
+  try {
+    const profile = await api.getProfile();
+    return current === getSession() ? profile : null;
+  } catch (error) {
+    if (!(error instanceof UnauthorizedError)) throw error;
+    if (current === getSession()) clearTokens();
+    return null;
+  }
 }
 
 export const api = {

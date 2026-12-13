@@ -1,30 +1,32 @@
 import type { ClientMessage, ServerMessage } from '@youxian/shared';
+import { getSession, renewSession } from './api';
 import { getWsUrl } from './serverConfig';
 
 type MsgListener = (msg: ServerMessage) => void;
-type StatusListener = (status: 'connected' | 'reconnecting' | 'disconnected') => void;
+type ConnectionStatus = 'connected' | 'reconnecting' | 'disconnected';
+type StatusListener = (status: ConnectionStatus) => void;
 
 export class GameWsClient {
   private readonly url = getWsUrl();
   private ws: WebSocket | null = null;
-  private token: string | null = null;
+  private session: ReturnType<typeof getSession> = null;
   private listeners = new Set<MsgListener>();
   private statusListeners = new Set<StatusListener>();
-  private pingTimer: number | null = null;
+  private heartbeat: number | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempts = 0;
-  private intentionalClose = false;
-  private currentStatus: 'connected' | 'reconnecting' | 'disconnected' = 'disconnected';
-  private pendingQueue: ClientMessage[] = [];
+  private currentStatus: ConnectionStatus = 'disconnected';
+  private deadline = 0;
+  private refreshed = false;
 
   get status() {
     return this.currentStatus;
   }
 
-  private setStatus(s: 'connected' | 'reconnecting' | 'disconnected') {
-    if (this.currentStatus === s) return;
-    this.currentStatus = s;
-    this.statusListeners.forEach((fn) => fn(s));
+  private setStatus(status: ConnectionStatus) {
+    if (this.currentStatus === status) return;
+    this.currentStatus = status;
+    this.statusListeners.forEach(fn => fn(status));
   }
 
   onMessage(fn: MsgListener): () => void {
@@ -37,140 +39,175 @@ export class GameWsClient {
     return () => this.statusListeners.delete(fn);
   }
 
-  connect(token: string) {
-    this.token = token;
-    this.intentionalClose = false;
-    this.clearTimers();
-
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+  connect() {
+    const session = getSession();
+    if (session && this.session === session && this.ws) return;
+    this.disconnect();
+    if (!session) {
+      this.endSession('SESSION_EXPIRED', '登录凭证不可用，请重新登录');
       return;
     }
+    this.session = session;
+    window.addEventListener('online', this.resume);
+    document.addEventListener('visibilitychange', this.resume);
+    this.open();
+  }
 
+  private open() {
+    const session = this.session;
+    if (!session || this.ws) return;
+    if (session !== getSession()) {
+      this.endSession('SESSION_CHANGED', '登录状态已变化，请重新进入');
+      return;
+    }
+    this.setStatus('reconnecting');
+    let ws: WebSocket;
     try {
-      const ws = new WebSocket(this.url);
-      this.ws = ws;
-
-      ws.onopen = () => {
-        if (this.ws !== ws) return;
-        this.reconnectAttempts = 0;
-        if (this.token) {
-          this.rawSend({ type: 'AUTH', token: this.token });
-        }
-        this.startHeartbeat();
-      };
-
-      ws.onmessage = (ev) => {
-        if (this.ws !== ws) return;
-        try {
-          const msg = JSON.parse(String(ev.data)) as ServerMessage;
-          if (msg.type === 'AUTH_OK') {
-            this.setStatus('connected');
-            // Flush queued commands
-            while (this.pendingQueue.length > 0) {
-              const next = this.pendingQueue.shift()!;
-              this.rawSend(next);
-            }
-          }
-          this.listeners.forEach((fn) => fn(msg));
-        } catch {
-          // ignore malformed frames
-        }
-      };
-
-      ws.onclose = () => {
-        if (this.ws !== ws) return;
-        this.ws = null;
-        this.stopHeartbeat();
-        // Never carry stale in-match actions across a disconnect/reconnect boundary
-        this.pendingQueue = this.pendingQueue.filter(
-          (m) => m.type !== 'GAME_ACTION' && m.type !== 'NEXT_ROUND',
-        );
-        if (!this.intentionalClose && this.token) {
-          this.setStatus('reconnecting');
-          this.scheduleReconnect();
-        } else {
-          this.setStatus('disconnected');
-        }
-      };
-
-      ws.onerror = () => {
-        // onclose will trigger reconnect
-      };
+      ws = new WebSocket(this.url);
     } catch {
-      this.setStatus('disconnected');
+      this.retry();
+      return;
+    }
+    this.ws = ws;
+    let authToken = session.token;
+    let authenticated = false;
+    this.deadline = Date.now() + 10000;
+    this.heartbeat = window.setInterval(this.probe, 3000);
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      authToken = session.token;
+      this.rawSend({ type: 'AUTH', token: authToken });
+    };
+    ws.onmessage = ev => {
+      if (this.ws !== ws) return;
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (msg.type === 'AUTH_ERROR') {
+        if (msg.code === 'UNAUTHORIZED' && !this.refreshed) {
+          this.releaseSocket();
+          void this.recoverAuth(session, authToken);
+        } else {
+          this.endSession(msg.code, msg.message);
+        }
+        return;
+      }
+      if (msg.type === 'AUTH_OK') {
+        authenticated = true;
+        this.refreshed = false;
+        this.reconnectAttempts = 0;
+        this.deadline = Date.now() + 10000;
+      }
+      // The server sends its authoritative room and hand immediately after AUTH_OK.
+      // Keep controls disabled until those snapshots have been applied.
+      const ready = authenticated && (
+        (msg.type === 'AUTH_OK' && !msg.activeRoomCode) ||
+        (msg.type === 'ROOM_STATE' && msg.room.status === 'WAITING') ||
+        msg.type === 'GAME_STATE'
+      );
+      this.listeners.forEach(fn => fn(msg));
+      if (this.ws !== ws) return;
+      if (ready) this.setStatus('connected');
+      if (this.status === 'connected') this.deadline = Date.now() + 9000;
+    };
+    ws.onclose = event => {
+      if (this.ws !== ws) return;
+      if (event.code === 4001) {
+        this.endSession('SESSION_REPLACED', '账号已在其他设备或页面登录，可在此重新进入');
+      } else if (event.code === 4003) {
+        this.endSession('USER_BANNED', '当前账号已被限制登录');
+      } else {
+        this.retry();
+      }
+    };
+  }
+
+  private async recoverAuth(session: NonNullable<ReturnType<typeof getSession>>, rejected: string) {
+    try {
+      const recovered = session.token !== rejected || await renewSession(session);
+      if (this.session !== session) return;
+      if (!recovered) {
+        this.endSession('SESSION_EXPIRED', '登录已过期，请重新登录');
+        return;
+      }
+      this.refreshed = true;
+      this.open();
+    } catch {
+      if (this.session === session) this.retry();
     }
   }
 
+  private endSession(code: string, message: string) {
+    this.disconnect();
+    this.listeners.forEach(fn => fn({ type: 'AUTH_ERROR', code, message }));
+  }
+
+  private releaseSocket() {
+    if (this.heartbeat !== null) window.clearInterval(this.heartbeat);
+    this.heartbeat = null;
+    const previous = this.ws;
+    this.ws = null;
+    previous?.close();
+  }
+
   disconnect() {
-    this.intentionalClose = true;
-    this.token = null;
-    this.pendingQueue = [];
-    this.clearTimers();
-    if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
+    this.session = null;
+    this.refreshed = false;
+    window.removeEventListener('online', this.resume);
+    document.removeEventListener('visibilitychange', this.resume);
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.reconnectAttempts = 0;
+    this.releaseSocket();
     this.setStatus('disconnected');
   }
 
   send(msg: ClientMessage) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentStatus === 'connected') {
-      this.rawSend(msg);
-    } else if (
-      msg.type !== 'PING' &&
-      msg.type !== 'GAME_ACTION' &&
-      msg.type !== 'NEXT_ROUND'
-    ) {
-      this.pendingQueue.push(msg);
-    }
+    // Votes, voice clips and hosting changes are specific to the live table too.
+    return this.status === 'connected' && this.rawSend(msg);
   }
 
   private rawSend(msg: ClientMessage) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
     try {
-      this.ws?.send(JSON.stringify(msg));
+      this.ws.send(JSON.stringify(msg));
+      return true;
     } catch {
-      // ignore
+      this.retry();
+      return false;
     }
   }
 
-  private startHeartbeat() {
-    this.stopHeartbeat();
-    this.pingTimer = window.setInterval(() => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.rawSend({ type: 'PING', ts: Date.now() });
-      }
-    }, 15000);
-  }
+  private probe = () => {
+    if (!this.ws) return;
+    if (Date.now() >= this.deadline) this.retry();
+    else if (this.status === 'connected') this.rawSend({ type: 'PING', ts: Date.now() });
+  };
 
-  private stopHeartbeat() {
-    if (this.pingTimer !== null) {
-      window.clearInterval(this.pingTimer);
-      this.pingTimer = null;
+  private resume = () => {
+    if (document.hidden || !this.session) return;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+      this.open();
+    } else {
+      this.probe();
     }
-  }
+  };
 
-  private scheduleReconnect() {
-    if (this.reconnectTimer !== null) return;
+  private retry() {
+    this.releaseSocket();
+    if (!this.session || this.reconnectTimer !== null) return;
+    this.setStatus('reconnecting');
     const delay = Math.min(8000, 800 * Math.pow(1.6, this.reconnectAttempts));
     this.reconnectAttempts++;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      if (!this.intentionalClose && this.token) {
-        this.connect(this.token);
-      }
+      this.open();
     }, delay);
-  }
-
-  private clearTimers() {
-    this.stopHeartbeat();
-    if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
   }
 }
 

@@ -342,8 +342,8 @@ export class RoomManager implements RoomApiHooks {
     const conn = this.connections.get(userId);
     if (conn) {
       conn.send({ type: 'ERROR', code: 'USER_BANNED', message: reason });
-      conn.close(4003, reason);
-      this.connections.delete(userId);
+      conn.close(4003, 'Account restricted');
+      this.unregisterConnection(userId, conn);
     }
     this.cancelQuickMatch(userId, false);
   }

@@ -416,12 +416,11 @@ export class AuthService {
       throw new HttpError(401, 'REFRESH_TOKEN_REVOKED', 'Refresh token has been revoked or expired');
     }
 
-    this.db.db
-      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?')
-      .run(tokenHash);
-
     const user = this.requireActiveUser(payload.sub);
-    return this.issueTokens(user);
+    return this.db.transaction(() => {
+      this.revokeRefreshToken(refreshToken);
+      return this.issueTokens(user);
+    });
   }
 
   public revokeRefreshToken(refreshToken: string): void {

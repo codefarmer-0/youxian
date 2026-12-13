@@ -18,7 +18,7 @@ for (const name of ['shared', 'server']) {
 }
 const require = createRequire(join(root, 'packages/server/package.json'));
 cpSync(dirname(require.resolve('ws/package.json')), join(out, 'node_modules/ws'), { recursive: true });
-for (const file of ['checks.mjs', 'offline.mjs', 'online.mjs']) {
+for (const file of ['checks.mjs', 'offline.mjs', 'online.mjs', 'reconnect.mjs']) {
   cpSync(new URL(file, import.meta.url), join(out, file));
 }
 await build({
@@ -30,6 +30,17 @@ await build({
   bundle: true, platform: 'node', format: 'esm', external: ['@youxian/shared'],
   define: { 'import.meta.env.DEV': 'false', 'process.env.NODE_ENV': '"production"' },
   outfile: join(out, 'client.mjs'),
+});
+
+await build({
+  absWorkingDir: root,
+  stdin: {
+    contents: `export * from './api'; export * from './wsClient';`,
+    resolveDir: join(root, 'packages/client/src/services'),
+  },
+  bundle: true, platform: 'node', format: 'esm',
+  define: { 'import.meta.env': '{}' },
+  outfile: join(out, 'connection.mjs'),
 });
 
 function suite(name) {
@@ -44,7 +55,7 @@ function suite(name) {
   });
 }
 
-const names = ['offline', 'online'];
+const names = ['offline', 'online', 'reconnect'];
 const results = await Promise.allSettled(names.map(suite));
 const summary = {};
 for (const [index, name] of names.entries()) {
@@ -54,7 +65,7 @@ for (const [index, name] of names.entries()) {
     process.exitCode = 1;
   } else {
     summary[name] = JSON.parse(readFileSync(join(out, name, 'stats.json')));
-    if (summary[name].rounds !== 900) process.exitCode = 1;
+    if (name !== 'reconnect' && summary[name].rounds !== 900) process.exitCode = 1;
   }
 }
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2));
