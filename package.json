@@ -11,6 +11,7 @@
     "build:server": "npm --workspace=@youxian/server run build",
     "build:client": "npm --workspace=@youxian/client run build",
     "build": "npm run build:shared && npm run build:server && npm run build:client",
+    "qa:games": "npm run build:shared && npm run build:server && node scripts/qa/run.mjs",
     "test:shared": "npm --workspace=@youxian/shared run test",
     "test:server": "npm --workspace=@youxian/server run test",
     "test": "npm run test:shared && npm run test:server",
@@ -25,6 +26,7 @@
     "node": ">=20.0.0"
   },
   "devDependencies": {
+    "esbuild": "^0.25.12",
     "typescript": "^5.8.2"
   }
 }

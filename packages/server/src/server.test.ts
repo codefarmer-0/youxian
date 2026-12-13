@@ -976,6 +976,7 @@ test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
         5000
       );
       if (msg.type === 'PLAYER_PRESENCE' && msg.seat === 0 && msg.isAutoPlay) {
+        assert.equal(msg.autoPlayReason, 'TIMEOUT');
         autoPlayTriggered = true;
       } else if (msg.type === 'ROUND_SETTLEMENT') {
         settledRound = true;
@@ -1018,6 +1019,9 @@ test('Payment webhook hardening: sandbox disabled in prod, provider mismatch, an
     assert.equal(auth.body.ok, true);
     if (!auth.body.ok) return;
     const token = auth.body.data.tokens.accessToken;
+
+    const options = await api(baseUrl, 'GET', '/api/shop/options');
+    assert.deepEqual(options.body, { ok: true, data: { sandboxPayment: false } });
 
     // Creating a sandbox order is blocked when SANDBOX_PAYMENT=false
     const blockedSandboxOrder = await api(baseUrl, 'POST', '/api/shop/orders', {
@@ -1606,6 +1610,9 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
   });
   const { baseUrl, wsUrl } = await app.start();
   try {
+    const options = await api(baseUrl, 'GET', '/api/shop/options');
+    assert.deepEqual(options.body, { ok: true, data: { sandboxPayment: true } });
+
     // 1. Unified Yuanbao shop copy (P2 #9)
     const shopRes = await api<Array<{ id: string; name: string; description: string }>>(
       baseUrl,
@@ -1642,6 +1649,13 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     const t1 = auth1.body.data.tokens.accessToken;
     const u2 = auth2.body.data.user;
     const t2 = auth2.body.data.tokens.accessToken;
+
+    const externalOrder = await api<{ orderNo: string }>(baseUrl, 'POST', '/api/shop/orders', {
+      token: t1, body: { itemId: 'prod_gold_6', channel: 'WECHAT' },
+    });
+    assert.ok(externalOrder.body.ok);
+    const wrongChannel = await api(baseUrl, 'POST', `/api/shop/orders/${externalOrder.body.data.orderNo}/sandbox-pay`, { token: t1 });
+    assert.equal(wrongChannel.status, 400);
 
     const badUrl = await api(baseUrl, 'GET', '/api/rooms/%E0%A4%A', { token: t1 });
     assert.equal(badUrl.status, 400);
@@ -3189,6 +3203,9 @@ test('v2.7.0 Round 1/5 WS: GOLD room dissolve blocked, offline human auto-agrees
     // Non-dealer sends stale PASS & PENG (never in pendingClaims) -> must NOT receive ILLEGAL_ACTION
     const nonDealerClient = r2Players[nonDealerIdx].client;
     nonDealerClient.inbox.length = 0;
+    const staleDiscard = { type: 'DISCARD' as const, tileId: -1 };
+    nonDealerClient.send({ type: 'GAME_ACTION', expectedSeq: seqBefore - 1, action: staleDiscard });
+    nonDealerClient.send({ type: 'GAME_ACTION', expectedRound: dealerInitialState.roundIndex - 1, action: staleDiscard });
     nonDealerClient.send({ type: 'GAME_ACTION', action: { type: 'PASS' } });
     nonDealerClient.send({ type: 'GAME_ACTION', action: { type: 'PENG' } });
     await new Promise((r) => setTimeout(r, 120));

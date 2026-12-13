@@ -9,6 +9,7 @@ import {
   type RoundResult,
   type SanitizedGameState,
   type SeatIndex,
+  type PlayerActionInput,
   type ServerMessage,
 } from '@youxian/shared';
 import {
@@ -65,10 +66,7 @@ import {
   userProfileToVM,
 } from './services/adapters';
 import {
-  FALLBACK_CLUBS,
-  FALLBACK_LEADERBOARD,
   FALLBACK_SHOP_ITEMS,
-  FALLBACK_SIGNIN_DAYS,
 } from './services/fallbackData';
 import {
   claimOfflineCheckIn,
@@ -350,17 +348,17 @@ export const App: React.FC = () => {
   const [joinError, setJoinError] = useState<string | null>(null);
 
   // Online Commercial Data
-  const [onlineShopItems, setOnlineShopItems] = useState<ShopItemVM[]>(FALLBACK_SHOP_ITEMS);
-  const [onlineSignInDays, setOnlineSignInDays] = useState<SignInDayVM[]>(FALLBACK_SIGNIN_DAYS);
+  const [onlineShopItems, setOnlineShopItems] = useState<ShopItemVM[]>([]);
+  const [onlineSignInDays, setOnlineSignInDays] = useState<SignInDayVM[]>([]);
   const [onlineSignInStreak, setOnlineSignInStreak] = useState(0);
-  const [onlineCanSignInToday, setOnlineCanSignInToday] = useState(true);
+  const [onlineCanSignInToday, setOnlineCanSignInToday] = useState(false);
   const [onlineReliefState, setOnlineReliefState] = useState({
-    remainingToday: 3,
-    threshold: 1000,
-    grantCoins: 2000,
+    remainingToday: 0,
+    threshold: 0,
+    grantCoins: 0,
   });
-  const [clubs, setClubs] = useState<TeahouseClubVM[]>(FALLBACK_CLUBS);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>(FALLBACK_LEADERBOARD);
+  const [clubs, setClubs] = useState<TeahouseClubVM[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>([]);
   const [onlineHistory, setOnlineHistory] = useState<MatchRecordVM[]>([]);
   const [announcementText, setAnnouncementText] = useState<string>('');
 
@@ -405,12 +403,17 @@ export const App: React.FC = () => {
     setSavedOfflineMatch(getOfflineSavedSummary());
   }, []);
 
-  // Load commercial lobby data ONLY in Online mode
+  const lobbyRequest = useRef(0);
+  const balanceRevision = useRef(0);
   const refreshOnlineLobbyData = useCallback(async () => {
+    const requestId = ++lobbyRequest.current;
+    const revision = balanceRevision.current;
+    const token = getSavedToken();
+    const isCurrent = () => requestId === lobbyRequest.current && token === getSavedToken();
     try {
       const [profile, items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
         api.getProfile(),
-        api.getShopItems(),
+        api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
         api.getCheckInStatus(),
         api.getSubsidyStatus(),
         api.getLeaderboard(),
@@ -419,34 +422,34 @@ export const App: React.FC = () => {
         api.getAnnouncements(),
       ]);
 
-      if (profile.status === 'fulfilled') {
+      if (!isCurrent()) return;
+      if (revision === balanceRevision.current && profile.status === 'fulfilled') {
         setOnlineUser(userProfileToVM(profile.value));
       }
-      if (anns.status === 'fulfilled' && anns.value.length > 0) {
+      if (anns.status === 'fulfilled') {
         setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
       }
-      if (items.status === 'fulfilled' && items.value.length > 0) {
-        setOnlineShopItems(items.value.map(shopItemToVM));
-      }
-      if (checkIn.status === 'fulfilled') {
+      const products = items.status === 'fulfilled' ? items.value.map(shopItemToVM) : [];
+      setOnlineShopItems(products);
+      if (revision === balanceRevision.current && checkIn.status === 'fulfilled') {
         setOnlineSignInDays(checkInToVM(checkIn.value));
         setOnlineSignInStreak(checkIn.value.streakDays);
         setOnlineCanSignInToday(!checkIn.value.checkedInToday);
       }
-      if (subsidy.status === 'fulfilled') {
+      if (revision === balanceRevision.current && subsidy.status === 'fulfilled') {
         setOnlineReliefState({
           remainingToday: Math.max(0, subsidy.value.dailyLimit - subsidy.value.claimedToday),
           threshold: subsidy.value.thresholdGold,
           grantCoins: subsidy.value.grantGold,
         });
       }
-      if (lb.status === 'fulfilled' && lb.value.length > 0) {
+      if (lb.status === 'fulfilled') {
         setLeaderboard(leaderboardToVM(lb.value));
       }
       if (hist.status === 'fulfilled') {
         setOnlineHistory(hist.value.map(matchHistoryToVM));
       }
-      if (myClubs.status === 'fulfilled' && myClubs.value.length > 0) {
+      if (myClubs.status === 'fulfilled') {
         const withTables = await Promise.all(
           myClubs.value.map(async (c) => {
             try {
@@ -457,7 +460,7 @@ export const App: React.FC = () => {
             }
           }),
         );
-        setClubs(withTables);
+        if (isCurrent()) setClubs(withTables);
       }
     } catch {
       // keep fallbacks silently
@@ -772,6 +775,9 @@ export const App: React.FC = () => {
           break;
         }
         case 'PLAYER_PRESENCE':
+          if (msg.autoPlayReason === 'TIMEOUT' && msg.seat === onlineGameRef.current?.viewerSeat) {
+            showToast('操作超时，已开启托管。点「取消托管」恢复手动出牌。');
+          }
           setOnlineRoom((prev) => {
             if (!prev) return prev;
             const players = prev.players.map((p, idx) =>
@@ -1012,6 +1018,16 @@ export const App: React.FC = () => {
       api.logout();
       clearTokens();
       gameWs.disconnect();
+      lobbyRequest.current++;
+      setOnlineShopItems([]);
+      setOnlineSignInDays([]);
+      setOnlineSignInStreak(0);
+      setOnlineCanSignInToday(false);
+      setOnlineReliefState({ remainingToday: 0, threshold: 0, grantCoins: 0 });
+      setLeaderboard([]);
+      setClubs([]);
+      setOnlineHistory([]);
+      setAnnouncementText('');
       setOnlineUser(null);
       setOnlineRoom(null);
       setOnlineGame(null);
@@ -1090,7 +1106,7 @@ export const App: React.FC = () => {
               connectionStatus: wsStatus,
               turnCountdownSec: turnDeadlineAt
                 ? Math.max(0, Math.ceil((turnDeadlineAt - Date.now()) / 1000))
-                : 15,
+                : 0,
               turnDeadlineAt,
               roundResult: onlineRoundRes,
               finalResult: onlineFinalRes,
@@ -1288,12 +1304,22 @@ export const App: React.FC = () => {
     return true;
   };
 
+  const sendOnlineAction = (action: Omit<PlayerActionInput, 'seat'>) => {
+    if (!onlineGame) return;
+    gameWs.send({
+      type: 'GAME_ACTION',
+      expectedRound: onlineGame.roundIndex,
+      expectedSeq: onlineGame.seq,
+      action,
+    });
+  };
+
   const handleDiscard = (tileId: number) => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.discard(tileId);
     } else {
       if (!tryAcquireOnlineActionLock('DISCARD', tileId)) return;
-      gameWs.send({ type: 'GAME_ACTION', action: { type: 'DISCARD', tileId } });
+      sendOnlineAction({ type: 'DISCARD', tileId });
     }
   };
 
@@ -1302,10 +1328,7 @@ export const App: React.FC = () => {
       offlineRef.current.actionHu();
     } else {
       if (!tryAcquireOnlineActionLock('HU', onlineGame?.activeTile?.tileId)) return;
-      gameWs.send({
-        type: 'GAME_ACTION',
-        action: { type: 'HU', tileId: onlineGame?.activeTile?.tileId },
-      });
+      sendOnlineAction({ type: 'HU', tileId: onlineGame?.activeTile?.tileId });
     }
   };
 
@@ -1314,10 +1337,7 @@ export const App: React.FC = () => {
       offlineRef.current.actionPeng();
     } else {
       if (!tryAcquireOnlineActionLock('PENG', onlineGame?.activeTile?.tileId)) return;
-      gameWs.send({
-        type: 'GAME_ACTION',
-        action: { type: 'PENG', tileId: onlineGame?.activeTile?.tileId },
-      });
+      sendOnlineAction({ type: 'PENG', tileId: onlineGame?.activeTile?.tileId });
     }
   };
 
@@ -1333,14 +1353,7 @@ export const App: React.FC = () => {
       if (!tryAcquireOnlineActionLock('CHI', `${onlineGame?.activeTile?.tileId ?? ''}:${chiOption.tiles.join('-')}`)) {
         return;
       }
-      gameWs.send({
-        type: 'GAME_ACTION',
-        action: {
-          type: 'CHI',
-          tileId: onlineGame?.activeTile?.tileId,
-          chiOption,
-        },
-      });
+      sendOnlineAction({ type: 'CHI', tileId: onlineGame?.activeTile?.tileId, chiOption });
     }
   };
 
@@ -1349,10 +1362,7 @@ export const App: React.FC = () => {
       offlineRef.current.actionAlarm();
     } else {
       if (!tryAcquireOnlineActionLock('WUFU_ALARM', onlineGame?.seq)) return;
-      gameWs.send({
-        type: 'GAME_ACTION',
-        action: { type: 'WUFU_ALARM' },
-      });
+      sendOnlineAction({ type: 'WUFU_ALARM' });
     }
   };
 
@@ -1361,7 +1371,7 @@ export const App: React.FC = () => {
       offlineRef.current.actionPass();
     } else {
       if (!tryAcquireOnlineActionLock('PASS')) return;
-      gameWs.send({ type: 'GAME_ACTION', action: { type: 'PASS' } });
+      sendOnlineAction({ type: 'PASS', tileId: onlineGame?.activeTile?.tileId });
     }
   };
 
@@ -1532,19 +1542,22 @@ export const App: React.FC = () => {
       return `已领取单机体验礼包：${item.name}（本地资产已入账）`;
     }
 
+    if (!onlineShopItems.includes(item) || !onlineUser) throw new Error('模拟兑换未开放');
     const order = await api.createOrder(item.id);
     const orderNo = order.orderNo || order.orderId;
+    if (order.userId !== onlineUser.id) throw new Error('账号已切换');
     const paid = await api.paySandboxOrder(orderNo);
+    balanceRevision.current++;
     setOnlineUser((prev) =>
-      prev
+      prev?.id === onlineUser.id
         ? {
             ...prev,
-            coins: paid.gold ?? prev.coins + (item.coins || 0),
-            roomCards: paid.roomCards ?? prev.roomCards + (item.roomCards || 0),
+            coins: paid.gold,
+            roomCards: paid.roomCards,
           }
         : prev,
     );
-    return `订单 ${orderNo.slice(0, 12)} 支付成功，资产已到账！`;
+    return '模拟兑换成功，资产已到账';
   };
 
   const handleClaimSignIn = async (): Promise<string> => {
@@ -1555,7 +1568,10 @@ export const App: React.FC = () => {
       return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
     }
 
+    const token = getSavedToken();
     const res = await api.claimCheckIn();
+    if (token !== getSavedToken()) throw new Error('账号已切换');
+    balanceRevision.current++;
     setOnlineUser((u) =>
       u
         ? {
@@ -1567,10 +1583,12 @@ export const App: React.FC = () => {
     );
     try {
       const latest = await api.getCheckInStatus();
+      if (token !== getSavedToken()) return '账号已切换';
       setOnlineSignInDays(checkInToVM(latest));
       setOnlineSignInStreak(latest.streakDays);
       setOnlineCanSignInToday(!latest.checkedInToday);
     } catch {
+      if (token !== getSavedToken()) return '账号已切换';
       setOnlineCanSignInToday(false);
       setOnlineSignInStreak(res.streakDays);
     }
@@ -1585,17 +1603,22 @@ export const App: React.FC = () => {
       return `单机破产补助已到账！+${res.grantedCoins} 金币`;
     }
 
+    const token = getSavedToken();
     const res = await api.claimSubsidy();
+    if (token !== getSavedToken()) throw new Error('账号已切换');
+    balanceRevision.current++;
     const granted = res.grantGold ?? res.grantedGold ?? onlineReliefState.grantCoins;
     setOnlineUser((u) => (u ? { ...u, coins: res.gold ?? u.coins + granted } : u));
     try {
       const latest = await api.getSubsidyStatus();
+      if (token !== getSavedToken()) return '账号已切换';
       setOnlineReliefState({
         remainingToday: Math.max(0, latest.dailyLimit - latest.claimedToday),
         threshold: latest.thresholdGold,
         grantCoins: latest.grantGold,
       });
     } catch {
+      if (token !== getSavedToken()) return '账号已切换';
       setOnlineReliefState((r) => ({ ...r, remainingToday: Math.max(0, r.remainingToday - 1) }));
     }
     return `补助发放成功！+${granted} 金币`;
@@ -1918,10 +1941,20 @@ export const App: React.FC = () => {
           onOpenShop={() => setModal('shop')}
           onOpenSignIn={() => {
             if (appMode === 'offline') setOfflineSignIn(getOfflineCheckInState());
+            else if (!onlineSignInDays.length) {
+              void refreshOnlineLobbyData();
+              showToast('正在同步签到奖励，请稍后重试');
+              return;
+            }
             setModal('signIn');
           }}
           onOpenRelief={() => {
             if (appMode === 'offline') setOfflineRelief(getOfflineSubsidyState());
+            else if (!onlineReliefState.grantCoins) {
+              void refreshOnlineLobbyData();
+              showToast('正在同步补助信息，请稍后重试');
+              return;
+            }
             setModal('relief');
           }}
           onOpenHistory={() => {
@@ -2005,6 +2038,12 @@ export const App: React.FC = () => {
 
       {modal === 'shop' && activeUser && (
         <ShopModal
+          key={activeUser.id}
+          offline={appMode === 'offline'}
+          onBalanceChange={(coins, roomCards) => {
+            balanceRevision.current++;
+            setOnlineUser(prev => prev?.id === activeUser.id ? { ...prev, coins, roomCards } : prev);
+          }}
           items={appMode === 'offline' ? FALLBACK_SHOP_ITEMS : onlineShopItems}
           coins={activeUser.coins}
           roomCards={activeUser.roomCards}
@@ -2042,10 +2081,10 @@ export const App: React.FC = () => {
           records={appMode === 'offline' ? offlineHistory : onlineHistory}
           onLoadReplay={
             appMode === 'online'
-              ? async (recordId) => {
+              ? async (recordId, mySeat) => {
                   try {
                     const rec = await api.getReplay(recordId);
-                    return replayRecordToMatchRecordVM(rec);
+                    return replayRecordToMatchRecordVM(rec, mySeat);
                   } catch {
                     return null;
                   }

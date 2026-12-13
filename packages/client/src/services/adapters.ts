@@ -231,7 +231,7 @@ export function buildActionPromptVM(state: SanitizedGameState): ActionPromptVM |
 
   const preview = huAct?.huPreview;
   const huPreviewText = preview
-    ? `${HU_TYPE_LABELS[preview.huTypes[0]] || '胡牌'} · ${preview.huTypes.includes('DIAN_PAO') ? '包付' : '每家'} ${preview.estimatedBaseScore}分`
+    ? `${HU_TYPE_LABELS[preview.huTypes[0]] || '胡牌'} · ${preview.huTypes.includes('DIAN_PAO') ? '包付' : '每家'} ${preview.estimatedBaseScore}分${state.config.xingMode === 'FAN_XING' ? '（未计翻醒）' : ''}`
     : undefined;
 
   return {
@@ -454,7 +454,7 @@ export function buildTableStateVM(params: {
     deckRemaining: game?.deckCount ?? 23,
     mySeat,
     isOwner,
-    currentTurnSeat: game?.currentTurnSeat ?? 0,
+    currentTurnSeat: game?.waitingSeats[0] ?? game?.currentTurnSeat ?? 0,
     canDiscard,
     mustDiscardTileIds: discardableIds,
     myHand: myHandIds.map((id) => tileIdToVM(id)),
@@ -493,12 +493,12 @@ export function shopItemToVM(item: ShopItem): ShopItemVM {
 }
 
 export function checkInToVM(status: DailyCheckInStatus): SignInDayVM[] {
-  const todayDay = Math.min(7, status.streakDays + (status.checkedInToday ? 0 : 1));
+  const todayDay = (status.streakDays % 7) + 1;
   return status.rewards.map((r) => ({
     day: r.day,
     rewardCoins: r.gold,
     rewardRoomCards: r.roomCards || undefined,
-    claimed: r.claimed,
+    claimed: status.checkedInToday ? r.claimed : r.day < todayDay,
     isToday: !status.checkedInToday && r.day === todayDay,
   }));
 }
@@ -544,7 +544,9 @@ export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {
   };
   const top = [...item.players].sort((a, b) => b.score - a.score)[0];
   return {
-    id: item.replayIds[0] || item.matchId,
+    id: item.matchId,
+    replayIds: item.replayIds,
+    mySeat: item.mySeat,
     roomCode: item.roomCode,
     playedAt: new Date(item.finishedAt).toLocaleString('zh-CN', { hour12: false }),
     rounds: item.roundsPlayed,
@@ -555,7 +557,7 @@ export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {
   };
 }
 
-export function replayRecordToMatchRecordVM(rec: ReplayRecord): MatchRecordVM {
+export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): MatchRecordVM {
   const playerActions: PlayerActionInput[] = rec.steps
     .map((s) => s.action)
     .filter((a): a is PlayerActionInput => a.type !== 'DRAW');
@@ -568,6 +570,7 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord): MatchRecordVM {
       dealerSeat: rec.dealerSeat,
       dealerStreak: rec.dealerStreak,
       actions: playerActions,
+      includeIntermediateFrames: true,
     });
   } catch {
     states = [];
@@ -589,7 +592,11 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord): MatchRecordVM {
       hands: st.players.map((p) => p.hand.map((id) => tileIdToVM(id))),
       melds: st.players.map((p) => p.melds.map((m) => meldToVM(m))),
       discards: st.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
-      scores: st.players.map((p) => p.totalScore),
+      scores: st.players.map(p => {
+        if (st.roundResult) return rec.result.totalScores[p.seat];
+        const prior = rec.result.totalScores[p.seat] - rec.result.roundDeltas[p.seat];
+        return prior + p.totalScore;
+      }),
     };
   });
 
@@ -601,10 +608,10 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord): MatchRecordVM {
     roomCode: rec.roomCode,
     playedAt: new Date(rec.createdAt).toLocaleString('zh-CN', { hour12: false }),
     rounds: Math.max(1, rec.roundIndex),
-    myDelta: rec.result.roundDeltas[0] ?? 0,
+    myDelta: rec.result.roundDeltas[mySeat] ?? 0,
     winnerName,
     modeLabel: '联机牌局回放',
-    players: rec.players.map((p) => ({
+    players: [...rec.players].sort((a, b) => a.seat - b.seat).map((p) => ({
       nickname: p.nickname,
       score: rec.result.totalScores[p.seat] ?? 0,
     })),

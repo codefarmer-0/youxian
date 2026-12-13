@@ -1,3 +1,5 @@
+import type { LedgerEntry, TaskItem } from '@youxian/shared';
+import { api } from '../services/api';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LeaderboardEntryVM,
@@ -97,15 +99,140 @@ const RankChaliceBadge: React.FC<{ rank: 1 | 2 | 3 }> = ({ rank }) => {
   );
 };
 
+const ledgerReasons: Record<string, string> = {
+  room_aa_fee: '约局分摊', room_create_fee: '开房费用', gold_table_fee: '金币场入场',
+  gold_match_win: '对局赢得', gold_match_loss: '对局扣除', daily_checkin: '每日签到',
+  novice_task: '新手任务', bankruptcy_relief: '救济金', shop_purchase: '商行兑换',
+  dev_max_assets: '测试补给',
+};
+
+type WalletTab = 'tasks' | 'ledger' | 'products';
+
+function WalletRecords({ tab, onBalanceChange }: {
+  tab: 'tasks' | 'ledger';
+  onBalanceChange: (coins: number, roomCards: number) => void;
+}) {
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [records, setRecords] = useState<LedgerEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [claiming, setClaiming] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    async function load() {
+      try {
+        if (tab === 'tasks') {
+          const data = await api.getNoviceTasks();
+          if (active) setTasks(data);
+        } else {
+          const data = await api.getLedger();
+          if (active) setRecords(data);
+        }
+      } catch {
+        if (active) setError(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [tab, attempt]);
+
+  async function claim(task: TaskItem) {
+    if (claiming) return;
+    setClaiming(task.id);
+    setMessage('');
+    try {
+      const result = await api.claimNoviceTask(task.id);
+      onBalanceChange(result.gold, result.roomCards);
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, claimed: true } : t));
+      setMessage(`已到账 ${result.rewardGold} 金币、${result.rewardRoomCards} 元宝`);
+      soundEngine.playAction('coin');
+    } catch {
+      setMessage('领取结果待确认，请核对任务状态和资产明细。');
+      setAttempt(n => n + 1);
+    } finally {
+      setClaiming(null);
+    }
+  }
+
+  if (loading) return <div role="status">正在读取…</div>;
+  if (error) return <div role="alert">读取失败 <button className="btn-gold" onClick={() => setAttempt(n => n + 1)}>重试</button></div>;
+  const row: React.CSSProperties = {
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    padding: '10px 12px', borderRadius: 10, background: 'rgba(25,12,4,.52)',
+    border: '1px solid rgba(236,190,82,.28)', color: '#fff3c4', fontSize: 13, lineHeight: 1.6,
+  };
+  if (tab === 'ledger') {
+    if (!records.length) return <div style={row}>暂无资产变动</div>;
+    return <>
+      <small>最近 50 笔资产变动</small>
+      {records.map(entry => {
+        const unit = entry.currency === 'GOLD' ? '金币' : '元宝';
+        return <div key={entry.id} style={row}>
+          <div>
+            <strong>{ledgerReasons[entry.reason] ?? '账户调整'}</strong>
+            <div style={{ fontSize: 11, color: '#dbc89f' }}>{new Date(entry.createdAt).toLocaleString('zh-CN', { hour12: false })}</div>
+          </div>
+          <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+            <strong style={{ color: entry.delta > 0 ? '#86efac' : '#ffad99' }}>
+              {entry.delta > 0 ? '+' : ''}{entry.delta.toLocaleString()} {unit}
+            </strong>
+            <div style={{ fontSize: 11 }}>余额 {entry.balanceAfter.toLocaleString()}</div>
+          </div>
+        </div>;
+      })}
+    </>;
+  }
+  return <>
+    {message && <div role="status" style={{ color: '#ffe099', fontSize: 13 }}>{message}</div>}
+    {!tasks.length && <div style={row}>暂无任务</div>}
+    {tasks.map(task => {
+      const ready = task.progress >= task.target;
+      return <div key={task.id} style={row}>
+        <div>
+          <strong>{task.title}</strong>
+          <div style={{ fontSize: 11, color: '#dbc89f' }}>{task.description}</div>
+          <div style={{ color: '#ffd875', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <GoldCoinSVG size={14} />{task.rewardGold.toLocaleString()} 金币
+            <YuanbaoSVG size={15} />{task.rewardRoomCards} 元宝
+          </div>
+        </div>
+        {ready && !task.claimed ? (
+          <button className="btn-gold" disabled={claiming !== null} onClick={() => claim(task)}
+            style={{ minWidth: 70, minHeight: 36, fontSize: 13 }}>
+            {claiming === task.id ? '领取中' : '领取'}
+          </button>
+        ) : (
+          <span style={{ minWidth: 70, textAlign: 'center', color: task.claimed ? '#86efac' : '#dbc89f' }}>
+            {task.claimed ? '已领取' : `${task.progress} / ${task.target}`}
+          </span>
+        )}
+      </div>;
+    })}
+  </>;
+}
+
 /* ===== 商城弹窗 (Shop Modal) ===== */
 export const ShopModal: React.FC<{
+  offline: boolean;
+  onBalanceChange: (coins: number, roomCards: number) => void;
   items: ShopItemVM[];
   coins: number;
   roomCards: number;
   onBuy: (item: ShopItemVM) => Promise<string>;
   onMaxTestAssets?: () => Promise<string>;
   onClose: () => void;
-}> = ({ items, coins, roomCards, onBuy, onMaxTestAssets, onClose }) => {
+}> = ({ items, offline, onBalanceChange, coins, roomCards, onBuy, onMaxTestAssets, onClose }) => {
+  const [page, setPage] = useState<WalletTab>(offline ? 'products' : 'tasks');
+  const tabs: [WalletTab, string][] = [['tasks', '新手任务'], ['ledger', '资产明细']];
+  if (items.length) tabs.push(['products', '模拟兑换']);
+  const currentPage = page === 'products' && !items.length ? 'tasks' : page;
   const [cat, setCat] = useState<'all' | 'coins' | 'roomCards' | 'bundle'>('all');
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [maxBusy, setMaxBusy] = useState(false);
@@ -149,13 +276,27 @@ export const ShopModal: React.FC<{
 
   return (
     <ModalShell
-      title="湘韵商行"
+      title={offline ? '单机体验礼包' : '湘韵商行'}
       subtitle={`当前余额：${formatAssetAmount(coins)} 金币 · ${formatAssetAmount(roomCards)} 元宝`}
       onClose={onClose}
       width={640}
       ornament="imperial"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: isUltraShort ? 6 : 10 }}>
+        {!offline && (
+          <div style={{ display: 'flex', gap: 6 }}>
+            {tabs.map(([key, label]) => (
+              <button key={key} type="button" className="segmented-tab-btn" aria-pressed={currentPage === key}
+                style={{ flex: 1, minHeight: 36, fontSize: 13 }} data-active={currentPage === key || undefined}
+                onClick={() => { setPage(key); setToast(null); }} disabled={buyingId !== null}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {currentPage !== 'products' ? (
+          <WalletRecords key={currentPage} tab={currentPage} onBalanceChange={onBalanceChange} />
+        ) : <>
         {/* Test Edition Max-Assets Banner (single-line compact on <=400px height so Row 1 CTAs never clip!) */}
         {onMaxTestAssets && (
           <div
@@ -428,13 +569,14 @@ export const ShopModal: React.FC<{
                       minHeight: isUltraShort || isNarrowShop ? 30 : 34,
                     }}
                   >
-                    {buyingId === item.id ? '处理中...' : `¥${item.priceCny} 立即兑换`}
+                    {buyingId === item.id ? '处理中…' : offline ? '免费领取' : '模拟兑换'}
                   </button>
                 </div>
               </div>
             );
           })}
         </div>
+        </>}
       </div>
     </ModalShell>
   );
@@ -1460,6 +1602,7 @@ export const LeaderboardModal: React.FC<{
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {entries.length === 0 && <div style={{ textAlign: 'center', padding: 16 }}>暂无排行数据</div>}
         {entries.map((e) => {
           const isTop3 = e.rank === 1 || e.rank === 2 || e.rank === 3;
           const trophySrc =

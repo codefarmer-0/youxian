@@ -7,6 +7,8 @@ import type {
   ClubTableSummary,
   DailyCheckInStatus,
   LeaderboardEntry,
+  LedgerEntry,
+  TaskItem,
   MatchHistoryItem,
   OrderRecord,
   ReplayRecord,
@@ -158,6 +160,13 @@ export const api = {
     return 'user' in res && res.user ? res.user : (res as UserProfile);
   },
 
+  getShopOptions: () => request<{ sandboxPayment: boolean }>('/api/shop/options'),
+  getNoviceTasks: () => request<TaskItem[]>('/api/rewards/tasks'),
+  claimNoviceTask: (taskId: string) =>
+    request<{ gold: number; roomCards: number; rewardGold: number; rewardRoomCards: number }>(
+      `/api/rewards/tasks/${encodeURIComponent(taskId)}/claim`, { method: 'POST' },
+    ),
+  getLedger: () => request<LedgerEntry[]>('/api/ledger'),
   getShopItems: () => request<ShopItem[]>('/api/shop/products'),
 
   createOrder: (itemId: string, idempotencyKey?: string) => {

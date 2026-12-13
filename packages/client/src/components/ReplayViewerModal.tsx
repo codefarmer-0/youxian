@@ -7,7 +7,7 @@ import { useViewport } from '../utils/fullscreen';
 
 export const ReplayViewerModal: React.FC<{
   records: MatchRecordVM[];
-  onLoadReplay?: (recordId: string) => Promise<MatchRecordVM | null>;
+  onLoadReplay?: (recordId: string, mySeat: number) => Promise<MatchRecordVM | null>;
   onClose: () => void;
 }> = ({ records, onLoadReplay, onClose }) => {
   const vp = useViewport();
@@ -18,6 +18,7 @@ export const ReplayViewerModal: React.FC<{
   const [playing, setPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState(1100);
   const [loadingReplay, setLoadingReplay] = useState(false);
+  const [replayError, setReplayError] = useState('');
 
   const frames = selected?.replayFrames || [];
   const currentFrame = frames[stepIdx] || null;
@@ -55,19 +56,27 @@ export const ReplayViewerModal: React.FC<{
     return () => window.clearInterval(timer);
   }, [playing, selected, frames.length, speedMs]);
 
-  const openRecord = async (rec: MatchRecordVM) => {
+  const openRecord = async (rec: MatchRecordVM, index = 0) => {
+    if (loadingReplay) return;
+    setReplayError('');
     soundEngine.playClick();
     setPlaying(false);
     setStepIdx(0);
-    if (rec.replayFrames && rec.replayFrames.length > 0) {
+    if (!onLoadReplay && rec.replayFrames?.length) {
       setSelected(rec);
       return;
     }
     if (onLoadReplay) {
       setLoadingReplay(true);
       try {
-        const full = await onLoadReplay(rec.id);
-        setSelected(full || rec);
+        const id = rec.replayIds?.[index];
+        const full = id ? await onLoadReplay(id, rec.mySeat ?? 0) : null;
+        if (full?.replayFrames?.length) {
+          setSelected({ ...full, replayIds: rec.replayIds, mySeat: rec.mySeat });
+        } else {
+          setSelected({ ...rec, id: id ?? rec.id, replayFrames: [] });
+          setReplayError('该局牌谱暂时无法读取，请重试。');
+        }
       } finally {
         setLoadingReplay(false);
       }
@@ -326,6 +335,7 @@ export const ReplayViewerModal: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <button
               type="button"
+              disabled={loadingReplay}
               onClick={() => {
                 setPlaying(false);
                 setSelected(null);
@@ -340,7 +350,20 @@ export const ReplayViewerModal: React.FC<{
             </div>
           </div>
 
-          {currentFrame ? (
+          {selected.replayIds && selected.replayIds.length > 1 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {selected.replayIds.map((id, index) => (
+                <button key={id} className="segmented-tab-btn" data-active={selected.id === id || undefined}
+                  aria-pressed={selected.id === id} disabled={loadingReplay}
+                  style={{ minHeight: 30, padding: '4px 9px', fontSize: 12 }}
+                  onClick={() => openRecord(selected, index)}>第 {index + 1} 局</button>
+              ))}
+            </div>
+          )}
+          {loadingReplay ? <div role="status">读取牌谱中…</div> : replayError ? (
+            <div role="alert">{replayError} <button className="btn-gold"
+              onClick={() => openRecord(selected, selected.replayIds?.indexOf(selected.id))}>重试</button></div>
+          ) : currentFrame ? (
             /* Lightweight Jade Felt Mini-Table (no double thick rosewood frame!) */
             <div
               style={{
@@ -405,6 +428,22 @@ export const ReplayViewerModal: React.FC<{
                         <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={isNarrowReplay ? 15 : 20} />
                       ))}
                     </div>
+                    {currentFrame.melds[seat]?.length > 0 && (
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
+                        {currentFrame.melds[seat].map((meld, i) => (
+                          <span key={i} style={{ display: 'inline-flex', alignItems: 'center', color: '#ffe594', fontSize: 10 }}>
+                            {meld.label}
+                            {meld.tiles.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} faceDown={t.faceDown} width={14} />)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {currentFrame.discards[seat]?.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 10, gap: 1, color: '#bde3d2' }}>
+                        牌河
+                        {currentFrame.discards[seat].map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={14} />)}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

@@ -93,7 +93,7 @@ export class OfflinePracticeSession {
   private aiTimer: number | null = null;
   private stepTimer: number | null = null;
   private isStepping = false;
-  private pendingFinalState: GameState | null = null;
+  private remainingFrames: GameState[] = [];
   private disposed = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
@@ -168,9 +168,7 @@ export class OfflinePracticeSession {
     });
 
     session.recordFrame('发牌完毕，单机牌局开始');
-    session.persistSnapshot();
-    session.emit();
-    session.scheduleLoop();
+    session.finalizeExecutedState();
     return session;
   }
 
@@ -199,8 +197,7 @@ export class OfflinePracticeSession {
       roundRecorded: Boolean(saved.roundRecorded),
     });
 
-    session.emit();
-    session.scheduleLoop();
+    session.finalizeExecutedState();
     return session;
   }
 
@@ -223,11 +220,13 @@ export class OfflinePracticeSession {
       this.unsubPrefs = null;
     }
     this.isStepping = false;
-    if (this.pendingFinalState) {
-      this.state = this.pendingFinalState;
-      this.pendingFinalState = null;
-      this.recordRoundSettlementIfNeeded();
+    // 中途退出动画也要保存已裁决的整段牌谱。
+    for (const frame of this.remainingFrames) {
+      this.state = frame;
+      this.recordFrame();
     }
+    this.remainingFrames = [];
+    this.recordRoundSettlementIfNeeded();
     if (preserveSave && !isMatchOver(this.state)) {
       this.persistSnapshot();
     } else if (isMatchOver(this.state)) {
@@ -324,8 +323,10 @@ export class OfflinePracticeSession {
     };
   }
 
-  private recordFrame(fallbackText?: string) {
-    const la = sanitizeStateForSeat(this.state, 0).lastAction;
+  private recordFrame(fallbackText?: string, passSeat?: SeatIndex) {
+    const la = passSeat === undefined
+      ? sanitizeStateForSeat(this.state, 0).lastAction
+      : { seat: passSeat, label: '过', tileId: this.state.activeTile?.tileId };
     const actorSeat = la?.seat ?? this.state.currentTurnSeat;
     const actionText = la?.label || fallbackText || '行牌';
     const tile =
@@ -365,8 +366,11 @@ export class OfflinePracticeSession {
     const info = map[la.type];
     if (info) {
       const lastScoreEv = this.state.actionScoreLog[this.state.actionScoreLog.length - 1];
-      const delta =
-        lastScoreEv && lastScoreEv.seat === la.seat ? lastScoreEv.deltas[la.seat] : undefined;
+      // 动作分事件紧接着生成同一座位的动作通知。吃、报警、胡不能沿用历史分值。
+      const delta = lastScoreEv?.seq === la.seq - 1 && lastScoreEv.seat === la.seat &&
+        (lastScoreEv.action === la.type || lastScoreEv.action.startsWith(`${la.type}_`))
+        ? lastScoreEv.deltas[la.seat]
+        : undefined;
       const fxText =
         la.label && la.label.length <= 4 ? la.label : info.text;
       this.cb.onFx({
@@ -441,13 +445,8 @@ export class OfflinePracticeSession {
     this.scheduleLoop();
   }
 
-  private execute(action: PlayerActionInput) {
+  private execute(action: PlayerActionInput, automated = false) {
     if (this.disposed || this.isStepping) return;
-    if (this.aiTimer !== null) {
-      window.clearTimeout(this.aiTimer);
-      this.aiTimer = null;
-    }
-
     const prevSeq = this.state.lastAction?.seq ?? -1;
     let trace: ReturnType<typeof applyActionWithTrace>;
     try {
@@ -456,44 +455,48 @@ export class OfflinePracticeSession {
       return;
     }
 
-    const frames = trace.frames.length > 0 ? trace.frames : [trace.finalState];
+    if (!automated && action.seat === 0) this.hosted = false;
+    if (this.aiTimer !== null) {
+      window.clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+
+    if (action.type === 'PASS') this.recordFrame(undefined, action.seat);
+    const frames = trace.frames;
     if (frames.length <= 1) {
       this.state = trace.finalState;
       this.triggerFxFromLastAction(prevSeq);
-      this.recordFrame();
+      if (this.state.lastAction?.seq !== prevSeq || this.state.roundResult) this.recordFrame();
       this.finalizeExecutedState();
       return;
     }
 
     this.isStepping = true;
-    this.pendingFinalState = trace.finalState;
+    this.remainingFrames = [...frames];
     let lastSeq = prevSeq;
 
-    const playFrame = (idx: number) => {
+    const playFrame = () => {
       if (this.disposed) return;
-      const frame = frames[idx];
-      const isLast = idx >= frames.length - 1;
-      this.state = frame;
+      this.state = this.remainingFrames.shift()!;
       this.triggerFxFromLastAction(lastSeq);
       lastSeq = this.state.lastAction?.seq ?? lastSeq;
       this.recordFrame();
 
-      if (isLast) {
+      if (!this.remainingFrames.length) {
         this.stepTimer = null;
         this.isStepping = false;
-        this.pendingFinalState = null;
         this.finalizeExecutedState();
       } else {
         this.emit();
         const stepDelayMs = computeStepDelayMs(getThemePrefs().aiThinkDelayMs);
         this.stepTimer = window.setTimeout(() => {
           this.stepTimer = null;
-          playFrame(idx + 1);
+          playFrame();
         }, stepDelayMs);
       }
     };
 
-    playFrame(0);
+    playFrame();
   }
 
   private scheduleLoop() {
@@ -525,7 +528,7 @@ export class OfflinePracticeSession {
         this.aiTimer = null;
         if (this.disposed || this.isStepping) return;
         if (scheduledAction.seat === 0 && !this.hosted) return;
-        this.execute(scheduledAction);
+        this.execute(scheduledAction, true);
       }, delayMs);
     }
   }
@@ -585,9 +588,8 @@ export class OfflinePracticeSession {
   }
 
   nextRound() {
+    if (this.disposed || this.isStepping || !isRoundOver(this.state)) return;
     this.clearTimers();
-    this.isStepping = false;
-    this.pendingFinalState = null;
     if (this.state.roundHistory.length >= this.state.totalRounds || isMatchOver(this.state)) {
       this.state = { ...this.state, phase: 'MATCH_END' };
       clearOfflineMatchSnapshot();
@@ -599,9 +601,7 @@ export class OfflinePracticeSession {
     this.replayFrames = [];
     this.roundRecorded = false;
     this.recordFrame(`第 ${Math.max(1, this.state.roundIndex)} 局发牌完毕`);
-    this.persistSnapshot();
-    this.emit();
-    this.scheduleLoop();
+    this.finalizeExecutedState();
   }
 
   private emit() {
@@ -640,7 +640,7 @@ export class OfflinePracticeSession {
       myUserId: 'offline-local',
       mode: 'offline',
       connectionStatus: 'offline',
-      turnCountdownSec: 15,
+      turnCountdownSec: 0,
       roundResult: roundRes,
       finalResult: finalRes,
     });

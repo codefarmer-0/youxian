@@ -61,7 +61,7 @@ export const NOVICE_TASKS: NoviceTaskDef[] = [
   {
     id: 'task_first_win',
     title: '初尝胡牌滋味',
-    description: '在任意模式中赢下 1 局牌局',
+    description: '在联机对局中胡牌 1 次',
     target: 1,
     rewardGold: 6000,
     rewardRoomCards: 5,
@@ -306,7 +306,7 @@ export class EconomyService {
   public getUserLedger(userId: string, limit = 50): LedgerEntry[] {
     const safeLimit = parsePositiveIntLimit(limit, 50, 100);
     const rows = this.db.db
-      .prepare('SELECT * FROM ledger_entries WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
+      .prepare('SELECT * FROM ledger_entries WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
       .all(userId, safeLimit) as Array<{
       id: string;
       user_id: string;
@@ -690,6 +690,10 @@ export class EconomyService {
 
     if (!orderRow) {
       throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order not found');
+    }
+
+    if (orderRow.provider !== 'sandbox') {
+      throw new HttpError(400, 'PROVIDER_MISMATCH', '仅沙箱订单支持模拟兑换');
     }
 
     return this.handlePaymentCallback({

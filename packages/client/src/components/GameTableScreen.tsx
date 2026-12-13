@@ -2148,6 +2148,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const bubbleForSeat = (seatIdx: number) => chatBubbles.find((b) => b.seatIndex === seatIdx);
 
   const isMyTurnDiscard = state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  // 理牌时预选的牌不能在新出牌回合被一次点击直接打出。
+  useEffect(() => {
+    if (isMyTurnDiscard) setSelectedTileId(null);
+  }, [isMyTurnDiscard]);
   const discardableSet = useMemo(
     () => (state.mustDiscardTileIds ? new Set(state.mustDiscardTileIds) : null),
     [state.mustDiscardTileIds],
@@ -2208,6 +2212,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const dragSessionRef = useRef<{
+    pointerId: number;
     tile: TileVM;
     srcColIdx: number;
     isKan: boolean;
@@ -2276,7 +2281,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   };
 
   const handleTilePointerDown = useCallback((tile: TileVM, srcColIdx: number, e: React.PointerEvent) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (dragSessionRef.current || (e.button !== 0 && e.pointerType === 'mouse')) return;
     const kanKinds = getProtectedKanKinds(columnsRef.current);
     const tileKind = (tile.isBig ? 10 : 0) + tile.value;
     const colCount = columnsRef.current.length;
@@ -2295,7 +2300,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       dragging: false,
       target: { type: 'none' as const },
     };
-    dragSessionRef.current = { ...initial, zoneRect, colRects };
+    dragSessionRef.current = { ...initial, pointerId: e.pointerId, zoneRect, colRects };
     setDragState(initial);
   }, []);
 
@@ -2369,6 +2374,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     };
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== dragSessionRef.current?.pointerId) return;
       pendingX = ev.clientX;
       pendingY = ev.clientY;
       if (!rafId) {
@@ -2376,23 +2382,29 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       }
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== dragSessionRef.current?.pointerId) return;
       if (rafId) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
       const cur = dragSessionRef.current;
+      if (ev.type === 'pointerup') {
+        pendingX = ev.clientX;
+        pendingY = ev.clientY;
+        flushFrame();
+      }
       dragSessionRef.current = null;
       setDragState(null);
-      if (!cur) return;
+      if (ev.type === 'pointercancel') return;
       if (!cur.dragging) {
         handleTileTap(cur.tile);
         return;
       }
       if (cur.target.type === 'discard') {
-        if (canPlayTile(cur.tile.id)) {
+        if (canPlayTileRef.current(cur.tile.id)) {
           soundEngine.playTileClack();
-          onDiscard(cur.tile.id);
+          onDiscardRef.current(cur.tile.id);
           setSelectedTileId(null);
         }
       } else if (cur.target.type === 'merge') {
@@ -2447,8 +2459,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (!state.spotlightTile) return '';
     const rel = (state.spotlightTile.fromSeat - state.mySeat + 4) % 4;
     const who = rel === 0 ? '我' : rel === 1 ? '下家' : rel === 2 ? '对家' : '上家';
-    return `${who}${state.spotlightTile.source === 'draw' ? '翻牌' : '出牌'}`;
-  }, [state.spotlightTile, state.mySeat]);
+    if (state.spotlightTile.source === 'draw') return `${who}摸牌`;
+    return `${who}${state.seats[state.spotlightTile.fromSeat]?.hosted ? '托管出牌' : '出牌'}`;
+  }, [state.spotlightTile, state.mySeat, state.seats]);
 
   const handleCopyRoomCode = useCallback(() => {
     soundEngine.playClick();
@@ -2545,6 +2558,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (isMyTurnDiscard) {
       return `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
     }
+    if (state.spotlightTile?.source === 'draw' && state.spotlightTile.fromSeat === state.mySeat) {
+      return `${lowDeckPrefix}牌墩明摸 · 无人接牌则落入牌河`;
+    }
+    if (state.rawSanitized?.lastAction?.type === 'CHI') {
+      const action = state.rawSanitized.lastAction;
+      const meld = state.rawSanitized.players[action.seat].melds.find(m => m.type === 'CHI' && m.tiles[0] === action.tileId);
+      if (meld && meld.fromSeat !== undefined) {
+        const who = (seat: number) => ['我', '下家', '对家', '上家'][(seat - state.mySeat + 4) % 4];
+        const origin = action.seat === meld.fromSeat ? '自己' : who(meld.fromSeat);
+        return `${lowDeckPrefix}${who(action.seat)}吃了${origin}${meld.triggerSource === 'DECK' ? '摸出' : '打出'}的牌`;
+      }
+    }
     if (isTrue3D && state.spotlightTile) {
       const rawNotice = (state.lastActionNotice || '').trim();
       if (!rawNotice) return `${lowDeckPrefix}${spotlightOriginLabel}`;
@@ -2553,6 +2578,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         rawNotice === origin ||
         rawNotice === '出牌' ||
         rawNotice === '翻牌' ||
+        rawNotice === '翻底牌' ||
         origin.endsWith(rawNotice) ||
         rawNotice.includes(origin)
       ) {
@@ -2573,6 +2599,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     isMyTurnDiscard,
     isTrue3D,
     state.spotlightTile,
+    state.mySeat,
+    state.rawSanitized,
     state.lastActionNotice,
     spotlightOriginLabel,
     state.seats,
@@ -2712,7 +2740,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   // Adaptive single-upright tile sizing (46:61 aspect) across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
   const isShortActionScreen = vp.height <= 420;
-  const handTileWidth = vp.isNarrowPortrait
+  const selfAreaRef = useRef<HTMLElement>(null);
+  const [handZoneWidth, setHandZoneWidth] = useState(0);
+  const [selfAreaHeight, setSelfAreaHeight] = useState(0);
+  useLayoutEffect(() => {
+    const zone = handZoneRef.current;
+    const area = selfAreaRef.current;
+    if (!zone || !area || isHand3D) return;
+    const measure = () => {
+      setHandZoneWidth(zone.clientWidth);
+      setSelfAreaHeight(area.offsetHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(zone);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [isHand3D, vp.width]);
+
+  const preferredTileWidth = vp.isNarrowPortrait
     ? columns.length >= 9
       ? 31
       : 35
@@ -2727,6 +2774,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         : columns.length >= 9
           ? 50
           : 56;
+  // Tighten gaps before shrinking tiles. Extra manual columns can still scroll.
+  const columnCount = Math.max(1, columns.length);
+  const availableWidth = handZoneWidth - 16;
+  const handGap = availableWidth < columnCount * preferredTileWidth + (columnCount - 1) * 6 ? 3 : 6;
+  const fittedWidth = Math.floor((availableWidth - (columnCount - 1) * handGap) / columnCount);
+  const handTileWidth = handZoneWidth ? Math.min(preferredTileWidth, Math.max(30, fittedWidth)) : preferredTileWidth;
   const handTileHeight = Math.round(handTileWidth * (61 / 46));
   const handTileStepY = Math.round(handTileHeight * 0.78);
 
@@ -2748,6 +2801,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     () => (columns.length > 0 ? Math.max(1, ...columns.map((c) => c.length)) : 1),
     [columns],
   );
+  const actionBottom = isHand3D
+    ? (isShortActionScreen ? 'clamp(92px, 24dvh, 108px)' : 'clamp(112px, 24dvh, 146px)')
+    : `calc(max(5px, var(--safe-bottom)) + ${selfAreaHeight + (vp.isNarrowPortrait ? 10 : 0)}px)`;
+  const pickerBottom = `calc(${actionBottom} + ${isShortActionScreen ? 66 : 78}px)`;
+  const drawSource = state.spotlightTile?.source === 'draw';
+  const sourceColor = drawSource ? '#a7f3d0' : '#ffe594';
   const tallColBoost =
     maxColLen >= 4
       ? (vp.isUltraShort ? 62 : vp.isShortLandscape ? 58 : 178)
@@ -2771,6 +2830,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         state.actionPrompt.canChi ||
         state.actionPrompt.canAlarm),
   );
+  const useActionPreviewOnly =
+    vp.width <= 740 && !vp.isNarrowPortrait && hasActionPrompt &&
+    state.actionPrompt?.targetTile && !state.actionPrompt.canAlarm;
 
   const tableBgUrl =
     themePrefs.tableTheme === 'mahogany'
@@ -4230,7 +4292,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </div>
 
               {/* Current Spotlight: True Double-Sided 180° 3D Flip Reveal (draw) OR Directional 3D Parabola Throw + Impact Ring (discard) */}
-              {state.spotlightTile && (() => {
+              {state.spotlightTile && !useActionPreviewOnly && (() => {
                 const spot = state.spotlightTile;
                 const spotW = isLargeTable ? 56 : vp.height <= 420 ? 36 : 48;
                 const relSeat = (spot.fromSeat - state.mySeat + 4) % 4;
@@ -4273,7 +4335,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                                 isBig={spot.tile.isBig}
                                 width={spotW}
                                 highlighted
-                                badge="翻"
+                                badge="摸"
                               />
                             </div>
                           </div>
@@ -4298,9 +4360,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         transform: 'translateX(-50%)',
                         whiteSpace: 'nowrap',
                         zIndex: 4,
-                        fontSize: vp.height <= 420 ? 9.5 : 10,
+                        fontSize: isShortActionScreen ? 11 : 12,
                         fontWeight: 700,
-                        color: '#fff4cc',
+                        color: sourceColor,
                         background: 'rgba(18, 9, 6, 0.84)',
                         border: '1px solid rgba(245,203,92,0.52)',
                         padding: '1px 7px',
@@ -4457,7 +4519,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             position: 'fixed',
             left: 0,
             right: 0,
-            bottom: vp.isNarrowPortrait && !isTrue3D ? 316 : isShortActionScreen ? 174 : 204,
+            bottom: pickerBottom,
             display: 'flex',
             justifyContent: 'center',
             pointerEvents: 'none',
@@ -4466,20 +4528,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         >
           <div
             className="wood-panel animate-pop"
+            role="group"
+            aria-label="选择吃牌组合（含下比）"
             style={{
               pointerEvents: 'auto',
-              padding: '8px 12px',
+              padding: isShortActionScreen ? 5 : '8px 12px',
               display: 'flex',
-              flexDirection: 'column',
+              flexDirection: isShortActionScreen ? 'row-reverse' : 'column',
               gap: 6,
-              maxWidth: 'min(440px, 88vw)',
+              maxWidth: isShortActionScreen ? 'min(520px, 94vw)' : 'min(440px, 88vw)',
+              maxHeight: `calc(100dvh - ${pickerBottom} - max(6px, var(--safe-top)))`,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ width: 28, flexShrink: 0 }} aria-hidden="true" />
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffe594', textAlign: 'center', flex: 1 }}>
-                请选择吃牌组合（含必填下比门子）
-              </div>
+              {!isShortActionScreen && (
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#ffe594', textAlign: 'center', flex: 1 }}>
+                  选择吃牌组合（含下比）
+                </div>
+              )}
               <button
                 type="button"
                 aria-label="收起选吃面板"
@@ -4490,10 +4556,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 }}
                 className="btn-wood"
                 style={{
-                  minWidth: 28,
-                  minHeight: 28,
-                  width: 28,
-                  height: 28,
+                  width: 40,
+                  height: 40,
                   padding: 0,
                   borderRadius: '50%',
                   display: 'inline-flex',
@@ -4508,7 +4572,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 ×
               </button>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', overflowY: 'auto', overscrollBehavior: 'contain' }}>
               {state.actionPrompt.chiOptions.map((opt) => (
                 <button
                   key={opt.id}
@@ -4581,7 +4645,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       </React.Fragment>
                     ))}
                   </div>
-                  <span style={{ fontSize: 10, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
+                  <span style={{ fontSize: 12, color: '#fef08a', fontWeight: 700 }}>{opt.label}</span>
                 </button>
               ))}
             </div>
@@ -4710,13 +4774,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         <div
           style={{
             position: 'absolute',
-            bottom:
-              vp.isNarrowPortrait && !isTrue3D
-                ? 'clamp(236px, 29.5dvh, 272px)'
-                : isShortActionScreen
-                  ? 'clamp(92px, 24dvh, 108px)'
-                  : 'clamp(112px, 24dvh, 146px)',
-            right: vp.isNarrowPortrait ? 12 : 'clamp(18px, 3.5vw, 48px)',
+            bottom: actionBottom,
+            right: 'max(12px, var(--safe-right))',
             zIndex: 42,
             display: 'flex',
             flexDirection: 'column',
@@ -4725,8 +4784,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           }}
         >
           {/* Flagship 3D Embossed Gemstone & Jade Circular Action Seals + Target Tile Micro-Preview (strict horizontal centerline alignment!) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen ? 9 : 13 }}>
-            {state.actionPrompt.targetTile && !showChiPicker && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen || vp.isNarrowPortrait ? 9 : 13 }}>
+            {state.actionPrompt.targetTile && (
               <div
                 className="action-seal-enter"
                 style={
@@ -4755,14 +4814,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 />
                 <span
                   style={{
-                    fontSize: 8.5,
+                    fontSize: isShortActionScreen ? 11 : 12,
                     fontWeight: 900,
                     lineHeight: 1.1,
                     whiteSpace: 'nowrap',
-                    color: state.actionPrompt.canHu ? '#fef08a' : '#a7f3d0',
+                    color: sourceColor,
                   }}
                 >
-                  {state.actionPrompt.canHu ? '胡此牌' : '目标牌'}
+                  {spotlightOriginLabel || (state.actionPrompt.canHu ? '胡此牌' : '目标牌')}
                 </span>
               </div>
             )}
@@ -4916,6 +4975,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   }
                 }}
                 className="game-seal-3d seal-chi animate-pulse-gold action-seal-enter"
+                aria-expanded={state.actionPrompt.chiOptions.length > 1 ? showChiPicker : undefined}
                 style={
                   {
                     '--seal-delay': '105ms',
@@ -4940,8 +5000,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 style={
                   {
                     '--seal-delay': '140ms',
-                    width: isShortActionScreen ? 42 : 46,
-                    height: isShortActionScreen ? 42 : 46,
+                    width: isShortActionScreen ? 46 : 48,
+                    height: isShortActionScreen ? 46 : 48,
                     fontSize: isShortActionScreen ? 15.5 : 18,
                   } as React.CSSProperties
                 }
@@ -4955,10 +5015,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* ===== Bottom Self Player Area (Seat + Ting Pill + Melds + Vertical Hand Columns) ===== */}
       <section
+        ref={selfAreaRef}
         style={{
           zIndex: 15,
           display: 'grid',
-          gridTemplateColumns: vp.isNarrowPortrait ? '1fr' : 'auto 1fr auto',
+          gridTemplateColumns: vp.isNarrowPortrait ? 'minmax(0, 1fr)' : 'auto minmax(0, 1fr) auto',
           alignItems: 'flex-end',
           gap: vp.isNarrowPortrait ? 4 : 8,
           paddingTop: 2,
@@ -5184,8 +5245,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             perspective: isHand3D ? undefined : '950px',
             display: 'flex',
             alignItems: 'flex-end',
-            justifyContent: 'center',
-            gap: columns.length >= 9 ? 3 : 6,
+            justifyContent: 'safe center',
+            gap: handGap,
             minHeight: vp.isUltraShort ? 96 : 114,
             paddingTop: 12,
             paddingBottom: 6,
@@ -5196,12 +5257,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           }}
         >
           {!isHand3D && columns.map((col, colIdx) => {
-            const tileH = handTileHeight;
-            const colStepY =
-              vp.height <= 420 && col.length >= 4
-                ? Math.round(handTileHeight * 0.74)
-                : handTileStepY;
-            const colHeight = tileH + (col.length - 1) * colStepY;
+            const colStepY = isShortActionScreen && col.length >= 4 ? Math.round(handTileHeight * 0.74) : handTileStepY;
+            const colHeight = handTileHeight + (col.length - 1) * colStepY;
             const isMergeHighlight =
               dragState?.dragging &&
               dragState.target.type === 'merge' &&

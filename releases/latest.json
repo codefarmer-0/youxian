@@ -1,18 +1,18 @@
 {
-  "version": "2.11.0",
-  "versionCode": 20,
+  "version": "2.11.1",
+  "versionCode": 21,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "按闲逸碰胡规则调整起手坎、起手提、过张、臭偎与双龙，修正三大四清、五福报警及包付结算。",
-    "大厅和牌桌可查完整番型与倍数，胡牌预览、听牌提示和结算明细同步更新。",
-    "优化横竖屏牌桌、暗牌展示、离线续局与低性能设备的渲染选择。"
+    "按顺位提示吃碰胡，区分明摸与弃牌，修复触控取消误出牌和托管冲突。",
+    "修正跟醒预览与单机飘分，完善存档续局、多局回放和牌河显示。",
+    "优化窄屏手牌和操作区，新增联机任务领取与资产明细。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=94a8302e2b1c",
-  "sizeBytes": 6699602,
-  "sha256": "94a8302e2b1c9d96edbb3570bb753727da64f995b05f286d3aaebd7b573946f9",
-  "builtAt": "2026-12-13T05:48:35Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=324cdb892c4f",
+  "sizeBytes": 6702731,
+  "sha256": "324cdb892c4f0187c1b3988b9a83a7450d137058f9e9bdb1c39e5c6d63d81baa",
+  "builtAt": "2026-12-13T06:28:17Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

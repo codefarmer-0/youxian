@@ -1,4 +1,5 @@
 import { ALL_SEATS, MASKED_TILE_ID } from './constants.js';
+import { getActionableClaims } from './engine.js';
 import { isConcealedWei } from './handUtils.js';
 import type {
   ActionScoreEvent,
@@ -184,10 +185,9 @@ export function sanitizeStateForSeat(
       }
     }
   } else if (state.phase === 'WAIT_CLAIM') {
-    waitingSeats = state.pendingClaims
-      .filter((c) => c.chosen === null)
-      .map((c) => c.seat);
-    const viewerEntry = state.pendingClaims.find((c) => c.seat === viewerSeat && c.chosen === null);
+    const actionable = getActionableClaims(state);
+    waitingSeats = actionable.map(c => c.seat);
+    const viewerEntry = actionable.find(c => c.seat === viewerSeat);
     if (viewerEntry) {
       availableActions = viewerEntry.options.map((o) => ({
         ...o,

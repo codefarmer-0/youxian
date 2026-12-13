@@ -18,6 +18,7 @@ import {
   clampAiThinkDelayMs,
   computeStepDelayMs,
   createMatchState,
+  getActionableClaims,
   isMatchOver,
   isRoundOver,
   sanitizeBaseScore,
@@ -178,7 +179,7 @@ function getWaitingSeats(state: GameState): SeatIndex[] {
     return [state.currentTurnSeat];
   }
   if (state.phase === 'WAIT_CLAIM') {
-    return state.pendingClaims.filter((c) => c.chosen === null).map((c) => c.seat);
+    return getActionableClaims(state).map(c => c.seat);
   }
   return [];
 }
@@ -875,7 +876,12 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
-  public handleGameAction(userId: string, action: Omit<PlayerActionInput, 'seat'>): void {
+  public handleGameAction(
+    userId: string,
+    action: Omit<PlayerActionInput, 'seat'>,
+    expectedRound?: number,
+    expectedSeq?: number,
+  ): void {
     const room = this.requireUserRoom(userId);
     if (room.status !== 'PLAYING' || !room.gameState) {
       throw new HttpError(409, 'GAME_NOT_PLAYING', 'No active game in this room');
@@ -886,6 +892,9 @@ export class RoomManager implements RoomApiHooks {
     }
 
     const state = room.gameState;
+    // 托管可能已在网络请求到达前完成动作。旧客户端仍沿用牌 ID 校验。
+    if (expectedRound !== undefined && expectedRound !== state.roundIndex) return;
+    if (expectedSeq !== undefined && expectedSeq !== state.seq) return;
     if (
       action.type === 'DISCARD' &&
       room.lastSubmittedDiscard &&
@@ -919,27 +928,15 @@ export class RoomManager implements RoomApiHooks {
         // Stale in-flight PASS/CHI/PENG/HU arrived after WAIT_CLAIM already resolved; ignore idempotently
         return;
       }
-      const pendingEntry = state.pendingClaims.find(
-        (entry) => entry.seat === seat && entry.chosen === null
-      );
+      if (action.tileId !== undefined && state.activeTile && action.tileId !== state.activeTile.tileId) return;
+      const pendingEntry = getActionableClaims(state).find(entry => entry.seat === seat);
       if (!pendingEntry) {
         // Seat already acted or is not eligible in the current WAIT_CLAIM window
         return;
       }
     }
 
-    // Manual action cancels trusteeship if player clicks actively
-    if (room.players[seat]?.isAutoPlay) {
-      room.players[seat]!.isAutoPlay = false;
-      this.broadcastToRoom(room, {
-        type: 'PLAYER_PRESENCE',
-        seat,
-        isOnline: room.players[seat]!.isOnline,
-        isAutoPlay: false,
-      });
-    }
-
-    this.applyAuthoritativeAction(room, { ...action, seat });
+    this.applyAuthoritativeAction(room, { ...action, seat }, true);
   }
 
   public handleNextRound(userId: string): void {
@@ -973,6 +970,7 @@ export class RoomManager implements RoomApiHooks {
     const room = this.requireUserRoom(userId);
     const seat = this.findUserSeat(room, userId);
     if (seat === null || !room.players[seat]) return;
+    if (room.players[seat]!.isAutoPlay === enabled) return;
     room.players[seat]!.isAutoPlay = enabled;
     this.broadcastToRoom(room, {
       type: 'PLAYER_PRESENCE',
@@ -986,6 +984,11 @@ export class RoomManager implements RoomApiHooks {
       room.aiTimerMode = null;
     }
     if (room.status === 'PLAYING' && room.gameState && !room.isStepping) {
+      // 超时或托管轮次可能没有手动计时器，接管后重新给玩家操作时间。
+      if (!enabled && !room.turnTimer && getWaitingSeats(room.gameState).includes(seat)) {
+        this.startHumanTurnTimer(room);
+        this.broadcastSanitizedGameState(room);
+      }
       this.schedulePendingAiActions(room);
     }
   }
@@ -1591,7 +1594,7 @@ export class RoomManager implements RoomApiHooks {
     this.afterStateTransition(room, null);
   }
 
-  private applyAuthoritativeAction(room: InternalRoom, action: PlayerActionInput): void {
+  private applyAuthoritativeAction(room: InternalRoom, action: PlayerActionInput, manual = false): void {
     if (!room.gameState || room.isStepping) return;
     const prevState = room.gameState;
     let finalState: GameState;
@@ -1603,6 +1606,17 @@ export class RoomManager implements RoomApiHooks {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Illegal action';
       throw new HttpError(400, 'ILLEGAL_ACTION', message);
+    }
+
+    const actor = room.players[action.seat];
+    if (manual && actor?.isAutoPlay) {
+      actor.isAutoPlay = false;
+      this.broadcastToRoom(room, {
+        type: 'PLAYER_PRESENCE',
+        seat: action.seat,
+        isOnline: actor.isOnline,
+        isAutoPlay: false,
+      });
     }
 
     if (action.type === 'DISCARD' && typeof action.tileId === 'number') {
@@ -1810,23 +1824,23 @@ export class RoomManager implements RoomApiHooks {
     }
 
     // Game still in progress: set turn deadline, broadcast sanitized state, schedule AI / timeout
+    const waiting = getWaitingSeats(state);
+    if (waiting.some(seat => {
+      const player = room.players[seat];
+      return player && !player.isAi && !player.isAutoPlay;
+    })) {
+      this.startHumanTurnTimer(room);
+    } else {
+      room.turnDeadlineAt = null;
+    }
+    this.broadcastSanitizedGameState(room);
+    this.schedulePendingAiActions(room);
+  }
+
+  private startHumanTurnTimer(room: InternalRoom): void {
     const timeoutMs = Math.min(this.config.turnTimeoutMs, room.config.turnTimeoutSec * 1000);
     room.turnDeadlineAt = Date.now() + timeoutMs;
-    this.broadcastSanitizedGameState(room);
-
-    this.schedulePendingAiActions(room);
-
-    // Start turn countdown timer for waiting human seats
-    const waiting = getWaitingSeats(state);
-    const hasHumanWaiting = waiting.some((s) => {
-      const p = room.players[s];
-      return p !== null && !p.isAi && !p.isAutoPlay;
-    });
-    if (hasHumanWaiting) {
-      room.turnTimer = setTimeout(() => {
-        this.handleTurnTimeout(room);
-      }, timeoutMs);
-    }
+    room.turnTimer = setTimeout(() => this.handleTurnTimeout(room), timeoutMs);
   }
 
   private getDefaultRoomAiDelayMs(): number {
@@ -1952,6 +1966,7 @@ export class RoomManager implements RoomApiHooks {
           type: 'PLAYER_PRESENCE',
           seat: s,
           isOnline: p.isOnline,
+          autoPlayReason: 'TIMEOUT',
           isAutoPlay: true,
         });
       }

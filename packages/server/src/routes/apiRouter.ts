@@ -410,6 +410,11 @@ export function createApiHandler(ctx: ApiContext) {
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/shop/options') {
+        sendJson(res, 200, { ok: true, data: { sandboxPayment: ctx.config.sandboxPayment } }, ctx.config.corsOrigin);
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/shop/products') {
         sendJson(
           res,

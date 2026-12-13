@@ -250,7 +250,7 @@ export function attachWebSocketServer(params: {
             ) {
               throw new HttpError(400, 'ILLEGAL_ACTION', 'Invalid action payload');
             }
-            rooms.handleGameAction(user.id, msg.action);
+            rooms.handleGameAction(user.id, msg.action, msg.expectedRound, msg.expectedSeq);
             break;
           case 'NEXT_ROUND':
             rooms.handleNextRound(user.id);

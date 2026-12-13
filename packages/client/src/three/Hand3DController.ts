@@ -747,6 +747,10 @@ export class Hand3DController {
     const prevCount = this.tileSlots.size;
     this.columns = params.columns || [];
     this.selectedTileId = params.selectedTileId;
+    if (this.canDiscard !== params.canDiscard) {
+      this.lastTapInfo = null;
+      this.cancelDrag();
+    }
     this.canDiscard = params.canDiscard;
     this.discardableSet =
       params.discardableTileIds && params.discardableTileIds.length > 0
@@ -1091,7 +1095,7 @@ export class Hand3DController {
   }
 
   private handlePointerDown(e: PointerEvent): void {
-    if (!this.enabled || this.disposed || this.tileSlots.size === 0) return;
+    if (!this.enabled || this.disposed || this.activeDrag || this.tileSlots.size === 0) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.isBlockedByOverlayUI(e.target)) return;
 
@@ -1245,6 +1249,12 @@ export class Hand3DController {
   private handlePointerUp(e: PointerEvent): void {
     const drag = this.activeDrag;
     if (!drag || e.pointerId !== drag.pointerId) return;
+    if (e.type === 'pointercancel') {
+      this.lastTapInfo = null;
+      this.cancelDrag();
+      return;
+    }
+    this.handlePointerMove(e);
     this.activeDrag = null;
 
     const { ndcX, ndcY } = this.clientToNdc(e.clientX, e.clientY);

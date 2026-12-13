@@ -28,7 +28,12 @@ export type ClientMessage =
   | { type: 'ADD_AI'; seat?: SeatIndex }
   | { type: 'REMOVE_AI'; seat: SeatIndex }
   | { type: 'SET_AI_SPEED'; aiActionDelayMs: number }
-  | { type: 'GAME_ACTION'; action: Omit<PlayerActionInput, 'seat'> }
+  | {
+      type: 'GAME_ACTION';
+      action: Omit<PlayerActionInput, 'seat'>;
+      expectedRound?: number;
+      expectedSeq?: number;
+    }
   | { type: 'NEXT_ROUND' }
   | { type: 'REQUEST_DISSOLVE' }
   | { type: 'VOTE_DISSOLVE'; agree: boolean }
@@ -89,7 +94,7 @@ export type ServerMessage =
       roomCode?: string;
       queueCount?: number;
     }
-  | { type: 'PLAYER_PRESENCE'; seat: SeatIndex; isOnline: boolean; isAutoPlay: boolean }
+  | { type: 'PLAYER_PRESENCE'; seat: SeatIndex; isOnline: boolean; isAutoPlay: boolean; autoPlayReason?: 'TIMEOUT' }
   | { type: 'ANNOUNCEMENT'; announcement: Announcement };
 
 // ============================================================

@@ -320,6 +320,8 @@ export interface MatchRecordVM {
   modeLabel: string;
   players: { nickname: string; score: number }[];
   replayFrames?: ReplayFrameVM[];
+  replayIds?: string[];
+  mySeat?: number;
 }
 
 export interface ShopItemVM {

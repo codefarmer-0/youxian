@@ -1582,7 +1582,8 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 ['过张与吃牌下比', '吃牌后手中不能留存吃的那张牌（须下比成组）；有机会吃/碰而未吃/碰为过张，过张后不能再吃、碰；过碰后又偎为臭偎。'],
                 ['对、坎与提', '相同的两张为一对，起手三张为一坎，四张为一提。'],
                 ['一句话', '同大小的连续三张，例如四五六。二七十和贰柒拾也算一句话。'],
-                ['摸牌与胡牌', '除偎牌外，摸牌先明示。可胡牌墩摸出并明示的牌，也可胡其他人打出的牌。'],
+                ['摸牌', '除偎牌外，摸出的牌先摆到桌面明示。无人接牌时，明摸牌落入摸牌者的牌河，手牌张数不变，下家继续摸。'],
+                ['胡牌', '可以胡牌墩摸出并明示的牌，也可以胡其他人打出的牌。'],
               ].map(([t, d]) => (
                 <div key={t} style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px', contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{t}</div>

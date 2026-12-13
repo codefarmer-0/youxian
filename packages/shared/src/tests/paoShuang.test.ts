@@ -6,6 +6,7 @@ import {
   MASKED_TILE_ID,
   TOTAL_TILES,
   applyAction,
+  getActionableClaims,
   applyActionWithTrace,
   assertGameInvariants,
   chooseAiAction,
@@ -297,7 +298,7 @@ describe('闲逸碰胡起手、番型、五福报警与牌面展示', () => {
     // 2. Seat 1 打出 spare[0] -> Seat 2 翻底牌 fourteens[2] 成偎进入 WAIT_DISCARD -> Seat 2 打出 fives[2] 触发 Seat 1 碰四清！
     cur = applyAction(cur, { seat: 1, type: 'DISCARD', tileId: spare[0] });
     while (cur.phase === 'WAIT_CLAIM') {
-      const pending = cur.pendingClaims.find((c) => c.chosen === null)!;
+      const pending = getActionableClaims(cur)[0]!;
       cur = applyAction(cur, { seat: pending.seat, type: 'PASS' });
     }
     assert.equal(cur.phase, 'WAIT_DISCARD');
@@ -393,7 +394,7 @@ describe('闲逸碰胡起手、番型、五福报警与牌面展示', () => {
 
     let sCur = applyAction(saoTestState, { seat: 0, type: 'DISCARD', tileId: fourteens[2] });
     while (sCur.phase === 'WAIT_CLAIM') {
-      const pending = sCur.pendingClaims.find((c) => c.chosen === null)!;
+      const pending = getActionableClaims(sCur)[0]!;
       sCur = applyAction(sCur, { seat: pending.seat, type: 'PASS' });
     }
     const chouSaoSanDaEv = sCur.actionScoreLog.find((e) => e.action === 'SAO_SAN_DA');
@@ -661,7 +662,7 @@ describe('闲逸碰胡起手、番型、五福报警与牌面展示', () => {
     const safeDiscard = state.players[0].hand.find((id) => ![1, 3, 4, 5, 6].includes(tileIdToCode(id)))!;
     let cur = applyAction(state, { seat: 0, type: 'DISCARD', tileId: safeDiscard });
     while (cur.phase === 'WAIT_CLAIM' && !cur.pendingClaims.some((c) => c.seat === 1 && c.options.some((o) => o.type === 'HU'))) {
-      const pending = cur.pendingClaims.find((c) => c.chosen === null)!;
+      const pending = getActionableClaims(cur)[0]!;
       cur = applyAction(cur, { seat: pending.seat, type: 'PASS' });
     }
     assert.equal(cur.activeTile?.tileId, fourth1);

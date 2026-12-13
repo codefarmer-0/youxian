@@ -1,4 +1,4 @@
-import { applyAction, createMatchState } from './engine.js';
+import { applyActionWithTrace, createMatchState } from './engine.js';
 import type { GameState, PlayerActionInput, RoomConfig, SeatIndex } from './types.js';
 
 /**
@@ -11,6 +11,7 @@ export function replayRoundFrames(params: {
   dealerSeat?: SeatIndex;
   dealerStreak?: number;
   actions: readonly PlayerActionInput[];
+  includeIntermediateFrames?: boolean;
 }): GameState[] {
   const initial = createMatchState({
     seed: params.seed,
@@ -26,8 +27,21 @@ export function replayRoundFrames(params: {
   let current = initial;
 
   for (const act of params.actions) {
-    current = applyAction(current, act);
-    frames.push(current);
+    const trace = applyActionWithTrace(current, act, 'replay');
+    if (params.includeIntermediateFrames) {
+      if (act.type === 'PASS') {
+        frames.push({
+          ...current,
+          lastAction: { seq: current.seq, seat: act.seat, type: 'PASS', label: '过', tileId: current.activeTile?.tileId },
+        });
+      }
+      for (const frame of trace.frames) {
+        if (frame.lastAction?.seq !== current.lastAction?.seq || frame.roundResult) frames.push(frame);
+      }
+    } else {
+      frames.push(trace.finalState);
+    }
+    current = trace.finalState;
   }
 
   return frames;

@@ -147,7 +147,43 @@ describe('攸县碰胡 - applyActionWithTrace 逐拍节奏回放与不变量守�
     assert.ok(chongPaoObserved >= 0);
   });
 
-  it('精确构造连续 3 次无人要牌链路：依次产出 DISCARD -> DRAW -> DRAW -> finalState(DRAW/WAIT_CLAIM)', () => {
+  it('上家打柒，我过后又摸柒，下家只能吃第二张，第一张仍在上家牌河', () => {
+    const initial = createMatchState({ seed: 13, dealerSeat: 3 });
+    const discard = applyAction(initial, { seat: 3, type: 'DISCARD', tileId: 65 });
+    assert.equal(discard.activeTile?.source, 'DISCARD');
+    assert.deepEqual(sanitizeStateForSeat(discard, 0).waitingSeats, [0]);
+    assert.deepEqual(sanitizeStateForSeat(discard, 1).availableActions, []);
+    const draw = applyAction(discard, { seat: 0, type: 'PASS', tileId: 65 });
+    assert.equal(draw.activeTile?.source, 'DECK');
+    assert.equal(draw.activeTile?.fromSeat, 0);
+    assert.equal(draw.activeTile?.tileId, 67);
+    assert.equal(tileIdToCode(65), tileIdToCode(67));
+    const chiOption = sanitizeStateForSeat(draw, 1).availableActions.find(a => a.type === 'CHI')?.chiOptions?.[0];
+    assert.ok(chiOption);
+    assert.throws(() => applyAction(draw, { seat: 1, type: 'CHI', tileId: 65, chiOption }));
+    const after = applyAction(draw, { seat: 1, type: 'CHI', tileId: 67, chiOption });
+    assert.deepEqual(after.players[3].discards, [65]);
+    assert.deepEqual(after.players[0].hand, initial.players[0].hand);
+    const meld = after.players[1].melds.find(m => m.tiles.includes(67));
+    assert.equal(meld?.fromSeat, 0);
+    assert.equal(meld?.triggerSource, 'DECK');
+    assertGameInvariants(after);
+  });
+
+  it('摸牌者和下家都可吃时，下家必须等摸牌者过后才能操作', () => {
+    const initial = createMatchState({ seed: 6, dealerSeat: 3 });
+    const draw = applyAction(initial, { seat: 3, type: 'DISCARD', tileId: 4 });
+    assert.equal(draw.activeTile?.fromSeat, 0);
+    assert.deepEqual(sanitizeStateForSeat(draw, 1).waitingSeats, [0]);
+    assert.equal(chooseAiAction(draw, 1, 'NORMAL'), null);
+    assert.throws(() => applyActionWithTrace(draw, { seat: 1, type: 'PASS' }));
+    const passed = applyActionWithTrace(draw, { seat: 0, type: 'PASS' }).finalState;
+    assert.deepEqual(sanitizeStateForSeat(passed, 1).waitingSeats, [1]);
+    assert.equal(passed.activeTile?.tileId, draw.activeTile?.tileId);
+    assert.ok(sanitizeStateForSeat(passed, 1).availableActions.some(a => a.type === 'CHI'));
+  });
+
+  it('明摸无人接牌时原牌落河，摸牌者手牌不变，下家继续摸牌', () => {
     const state = createMatchState({ seed: 2026, config: { autoWinSpecialHand: false } });
     assert.equal(state.phase, 'WAIT_DISCARD');
     const dealer = state.currentTurnSeat;
@@ -177,6 +213,65 @@ describe('攸县碰胡 - applyActionWithTrace 逐拍节奏回放与不变量守�
     assert.ok(traced.frames.length >= 2, '无人要牌时至少应拆出 DISCARD 中间帧与后续翻牌帧');
     assert.equal(traced.frames[0].lastAction?.type, 'DISCARD');
     assert.equal(traced.frames[0].activeTile?.tileId, discardTile);
+    for (const seat of [1, 2] as const) {
+      const draw = traced.frames[seat];
+      const next = traced.frames[seat + 1];
+      assert.equal(draw.activeTile?.source, 'DECK');
+      assert.equal(draw.activeTile?.fromSeat, seat);
+      assert.deepEqual(next.players[seat].discards, [state.deck[seat - 1]]);
+      assert.deepEqual(next.players[seat].hand, state.players[seat].hand);
+      assert.equal(next.lastAction?.seat, seat + 1);
+    }
     assertIntermediateFrameSafe(traced.frames[0]);
   });
+});
+
+it('多人可胡时只有最高顺位能响应，过后再提示下一家', () => {
+  const state = createMatchState({ seed: 13, dealerSeat: 3, config: { mustHu: false } });
+  const offered = applyAction(state, { type: 'DISCARD', seat: 3, tileId: 65 });
+  offered.pendingClaims = [
+    { seat: 0, options: [{ type: 'HU' }, { type: 'PASS' }], chosen: null },
+    { seat: 1, options: [{ type: 'HU' }, { type: 'PASS' }], chosen: null },
+  ];
+  assert.deepEqual(sanitizeStateForSeat(offered, 1).availableActions, []);
+  assert.throws(() => applyAction(offered, { type: 'HU', seat: 1 }), /no pending claim/);
+  const passed = applyAction(offered, { type: 'PASS', seat: 0, tileId: 65 });
+  assert.deepEqual(sanitizeStateForSeat(passed, 1).waitingSeats, [1]);
+  assert.equal(sanitizeStateForSeat(passed, 1).availableActions[0].type, 'HU');
+});
+
+it('跟醒预览与普通胡和天胡的每家结算一致', () => {
+  const config = { xingMode: 'GEN_XING' } as const;
+  const start = createMatchState({ seed: 3303987396, dealerSeat: 0, config });
+  const normal = applyAction(start, { type: 'DISCARD', seat: 0, tileId: 33 });
+  const opening = createMatchState({ seed: 1398249382, dealerSeat: 1, config });
+  for (const state of [normal, opening]) {
+    const seat = state.dealerSeat;
+    const preview = sanitizeStateForSeat(state, seat).availableActions[0].huPreview;
+    assert.ok(preview);
+    assert.ok(preview.huTypes.includes('GEN_XING'));
+    const won = applyAction(state, { type: 'HU', seat });
+    assert.equal(preview.estimatedBaseScore, won.roundResult?.perOpponentHuScore);
+  }
+});
+
+it('摸牌者可吃时，下家兼有碰吃只能先碰或过，过张后不能再吃', () => {
+  const start = createMatchState({ seed: 18057825, dealerSeat: 2 });
+  const discard = applyAction(start, { type: 'DISCARD', seat: 2, tileId: 20 });
+  const drawn = applyAction(discard, { type: 'PASS', seat: 3 });
+  assert.equal(drawn.activeTile?.tileId, 31);
+  const options = (state: GameState, seat: SeatIndex) =>
+    sanitizeStateForSeat(state, seat).availableActions.map(option => option.type);
+  assert.deepEqual(options(drawn, 0), ['PENG', 'PASS']);
+  assert.deepEqual(options(drawn, 3), []);
+  const earlyChi = drawn.pendingClaims.find(c => c.seat === 0)?.options.find(o => o.type === 'CHI');
+  const chiOption = earlyChi?.chiOptions?.[0];
+  assert.ok(chiOption);
+  assert.throws(() => applyAction(drawn, { type: 'CHI', seat: 0, tileId: 31, chiOption }), /not allowed/);
+  const passed = applyAction(drawn, { type: 'PASS', seat: 0, tileId: 31 });
+  assert.deepEqual(options(passed, 3), ['CHI', 'PASS']);
+  assert.deepEqual(options(passed, 0), []);
+  const next = applyAction(passed, { type: 'PASS', seat: 3, tileId: 31 });
+  assert.ok(next.players[3].discards.includes(31));
+  assert.ok(next.players[0].passedChi.includes(tileIdToCode(31)));
 });

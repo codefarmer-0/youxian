@@ -47,7 +47,10 @@ npm run build
 ```bash
 npm run typecheck
 npm test
+npm run qa:games
 ```
+
+每轮修改完成后，测试工程师用 `npm run qa:games` 分别完成 900 局单机和 900 局本机四人联机对局。UI 工程师负责检查和改进实际界面，覆盖横屏、竖屏及触控操作。合入修复后重新跑两组对局，发布前核对逐局记录和结算。
 
 ### 启动服务端与客户端
 ```bash

@@ -324,15 +324,14 @@ export function loadOfflineHistory(): MatchRecordVM[] {
 export function saveOfflineHistoryRecord(rec: MatchRecordVM): MatchRecordVM[] {
   const existing = loadOfflineHistory();
   const updated = [rec, ...existing.filter((x) => x.id !== rec.id)].slice(0, 25);
-  try {
-    localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(updated));
-  } catch {
-    // If quota exceeded due to replay frames, keep frames only for newest 8 records
-    const trimmed = updated.map((r, idx) => (idx < 8 ? r : { ...r, replayFrames: undefined }));
+  // 空间不足时逐步释放旧牌谱，优先保留最新战绩和当前对局。
+  for (const keep of [25, 8, 4, 1, 0]) {
+    const records = updated.map((r, i) => i < keep ? r : { ...r, replayFrames: undefined });
     try {
-      localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(records));
+      return records;
     } catch {
-      // ignore
+      // Retry with fewer full replays.
     }
   }
   return updated;
@@ -360,19 +359,15 @@ export interface PersistedOfflineMatch {
 }
 
 export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch) {
-  try {
-    localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify(snap));
-  } catch {
-    // Fallback without replayFrames if localStorage is tight
+  for (const replayFrames of [snap.replayFrames, snap.replayFrames.slice(-25), []]) {
     try {
-      localStorage.setItem(
-        OFFLINE_SAVED_MATCH_KEY,
-        JSON.stringify({ ...snap, replayFrames: snap.replayFrames.slice(-25) }),
-      );
+      localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify({ ...snap, replayFrames }));
+      return;
     } catch {
-      // ignore
+      // Retry with a smaller replay, keeping the full game state.
     }
   }
+  clearOfflineMatchSnapshot();
 }
 
 export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {

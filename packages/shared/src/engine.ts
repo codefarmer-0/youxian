@@ -332,7 +332,7 @@ export function startNextRound(prevState: GameState): GameState {
       dealerStreak: state.dealerStreak,
       winSource: 'OPENING',
       loserSeat: null,
-      xingTileId: null,
+      xingTileId: state.config.xingMode === 'GEN_XING' ? dealer.hand[0] ?? null : null,
       config: state.config,
       isTianHu: true,
     });
@@ -439,6 +439,20 @@ export function getDiscardableTiles(hand: readonly TileId[]): TileId[] {
   return nonKan.length > 0 ? nonKan : [...hand];
 }
 
+/** 候选已按摸牌者、下家及后续座位排序。碰优先于吃，同一时刻只提示当前顺位。 */
+export function getActionableClaims(state: GameState): PendingClaimEntry[] {
+  const pending = state.pendingClaims.filter(entry => entry.chosen === null);
+  const peng = pending.find(entry => entry.options.some(o => o.type === 'PENG'));
+  if (!peng) return pending.slice(0, 1);
+  const drawerCanChi = pending.some(entry => entry.seat === state.activeTile?.fromSeat &&
+    entry.options.some(option => option.type === 'CHI'));
+  // 下家同时可碰、可吃，摸牌者尚可吃时仅能碰或过。过张后本牌不能再吃。
+  if (drawerCanChi && peng.options.some(option => option.type === 'CHI')) {
+    return [{ ...peng, options: peng.options.filter(option => option.type !== 'CHI') }];
+  }
+  return [peng];
+}
+
 /** 获取指定座位当前全部可用动作 */
 export function getAvailableActions(state: GameState, seat: SeatIndex): AvailableAction[] {
   if (state.phase === 'WAIT_DISCARD') {
@@ -448,7 +462,7 @@ export function getAvailableActions(state: GameState, seat: SeatIndex): Availabl
     return [];
   }
   if (state.phase === 'WAIT_CLAIM') {
-    const entry = state.pendingClaims.find((c) => c.seat === seat && c.chosen === null);
+    const entry = getActionableClaims(state).find(c => c.seat === seat);
     return entry ? entry.options : [];
   }
   return [];
@@ -485,11 +499,12 @@ export function applyAction(prevState: GameState, action: PlayerActionInput): Ga
 export function applyActionWithTrace(
   prevState: GameState,
   action: PlayerActionInput,
+  mode: 'live' | 'replay' = 'live',
 ): ActionTraceResult {
   const rawFrames: GameState[] = [];
   const finalState = applyActionInternal(prevState, action, (snap) => {
     rawFrames.push(snap);
-  });
+  }, mode);
 
   const frameKey = (s: GameState): string =>
     `${s.lastAction?.seq ?? -1}|${s.activeTile?.seq ?? -1}`;
@@ -533,6 +548,7 @@ function applyActionInternal(
   prevState: GameState,
   action: PlayerActionInput,
   trace?: TraceCollector,
+  mode: 'live' | 'replay' = 'live',
 ): GameState {
   const state = cloneGameState(prevState);
 
@@ -577,12 +593,18 @@ function applyActionInternal(
   }
 
   if (state.phase === 'WAIT_CLAIM') {
-    const entry = state.pendingClaims.find((c) => c.seat === action.seat && c.chosen === null);
-    if (!entry) {
+    // 旧牌谱中多家可能同时应答，按记录顺序恢复，再由裁决逻辑执行优先级。
+    const claims = mode === 'replay' ? state.pendingClaims : getActionableClaims(state);
+    const offered = claims.find(c => c.seat === action.seat && c.chosen === null);
+    const entry = state.pendingClaims.find(c => c.seat === action.seat);
+    if (!offered || !entry) {
       throw new Error(`Seat ${action.seat} has no pending claim`);
     }
 
-    const allowed = entry.options.find((o) => o.type === action.type);
+    if (action.tileId !== undefined && state.activeTile && action.tileId !== state.activeTile.tileId) {
+      throw new Error('活动牌已变化，请重新选择');
+    }
+    const allowed = offered.options.find((o) => o.type === action.type);
     if (!allowed) {
       throw new Error(`Action ${action.type} is not allowed for seat ${action.seat}`);
     }
@@ -803,7 +825,7 @@ function evaluateActiveTileClaims(
           dealerStreak: state.dealerStreak,
           winSource: source,
           loserSeat: source === 'DISCARD' ? fromSeat : null,
-          xingTileId: null,
+          xingTileId: state.config.xingMode === 'GEN_XING' ? tileId : null,
           config: state.config,
           isDiHu,
         });
@@ -1357,7 +1379,7 @@ function executeChi(state: GameState, seat: SeatIndex, chiOption: ChiOption): vo
     type: 'CHI',
     tileId: active.tileId,
     tiles: mainMeldTiles,
-    label: chiOption.biGroups.length > 0 ? '吃并下比' : '吃',
+    label: `${active.source === 'DISCARD' ? '吃上家弃牌' : active.fromSeat === seat ? '吃自己明摸' : '吃上家明摸'}${chiOption.biGroups.length ? '并下比' : ''}`,
   };
 }
 
