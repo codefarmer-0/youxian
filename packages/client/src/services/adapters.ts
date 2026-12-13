@@ -11,7 +11,8 @@ import {
   type ActionScoreEvent,
   type ChiOption,
   type ClubInfo,
-  type ClubTableSummary,
+  type ClubOverview,
+  roomCardCostForRounds,
   type DailyCheckInStatus,
   type DissolveVoteState,
   type GoldTier,
@@ -504,8 +505,17 @@ export function checkInToVM(status: DailyCheckInStatus): SignInDayVM[] {
   }));
 }
 
-export function clubToVM(club: ClubInfo, tables: ClubTableSummary[] = []): TeahouseClubVM {
+export function clubToVM(club: ClubInfo & Partial<ClubOverview>): TeahouseClubVM {
+  const tables = club.tables ?? [];
+  const rounds = club.defaultConfig.totalRounds === 16 ? 16 : club.defaultConfig.totalRounds === 4 ? 4 : 8;
+  const fee = club.defaultConfig.payMode === 'aa'
+    ? `AA 每人 1 元宝${rounds === 16 ? '，单人配 AI 时 2 元宝' : ''}`
+    : `房主付 ${roomCardCostForRounds(rounds)} 元宝`;
   return {
+    myRole: club.myRole ?? 'MEMBER',
+    myStatus: club.myStatus ?? 'PENDING',
+    applications: club.applications ?? [],
+    feeLabel: `${rounds} 局 · 开局${fee}`,
     id: club.id,
     code: club.clubCode,
     name: club.name,
@@ -519,6 +529,7 @@ export function clubToVM(club: ClubInfo, tables: ClubTableSummary[] = []): Teaho
       players: t.playerCount,
       maxPlayers: t.maxPlayers,
       rounds: t.totalRounds,
+      rulesLabel: `${t.config.xingMode === 'GEN_XING' ? '跟醒' : t.config.xingMode === 'FAN_XING' ? '翻醒' : '无醒'} · ${t.config.payMode === 'aa' ? 'AA' : '房主付'}`,
       status: t.status === 'PLAYING' ? 'playing' : 'waiting',
     })),
   };

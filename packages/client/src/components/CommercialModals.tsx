@@ -984,8 +984,11 @@ export const ReliefModal: React.FC<{
 export const TeahouseModal: React.FC<{
   clubs: TeahouseClubVM[];
   currentUserId?: string;
-  onCreateClub: (name: string) => Promise<void>;
-  onJoinClub: (code: string) => Promise<void>;
+  onCreateClub: (name: string) => Promise<TeahouseClubVM>;
+  onJoinClub: (code: string) => Promise<TeahouseClubVM>;
+  onReview: (clubId: string, userId: string, approve: boolean, joinedAt: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
+  refreshError: string | null;
   onLeaveClub?: (clubId: string) => Promise<void>;
   onDissolveClub?: (clubId: string) => Promise<void>;
   onQuickStartTable: (club: TeahouseClubVM) => void;
@@ -996,6 +999,9 @@ export const TeahouseModal: React.FC<{
   currentUserId,
   onCreateClub,
   onJoinClub,
+  onReview,
+  onRefresh,
+  refreshError,
   onLeaveClub,
   onDissolveClub,
   onQuickStartTable,
@@ -1005,61 +1011,94 @@ export const TeahouseModal: React.FC<{
   const vp = useViewport();
   const isStacked = vp.width <= 540;
   const [selectedId, setSelectedId] = useState<string>(clubs[0]?.id || '');
-  const pendingSelectNewestRef = useRef(false);
+  const selectedButton = useRef<HTMLButtonElement>(null);
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState('');
-  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const busy = pending !== null;
   const [msg, setMsg] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<null | { type: 'leave' | 'dissolve'; clubId: string; clubName: string }>(null);
+  const [confirmClubId, setConfirmClubId] = useState<string | null>(null);
+  const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
+  const activeClub = clubs.find((c) => c.id === selectedId) || clubs[0];
+  const approved = activeClub?.myStatus === 'APPROVED';
+  const isClubOwner = approved && activeClub.myRole === 'OWNER';
+  const canReview = approved && (isClubOwner || activeClub.myRole === 'ADMIN');
+  const pendingApplications = (club: TeahouseClubVM) => club.applications.filter((a) =>
+    a.userId !== currentUserId && !reviewed.has(JSON.stringify([club.id, a.userId, a.joinedAt])),
+  );
+  const applications = canReview ? pendingApplications(activeClub) : [];
+  const removeClub = isClubOwner ? onDissolveClub : onLeaveClub;
+  const removeLabel = isClubOwner ? '解散茶楼' : approved ? '退出茶楼'
+    : activeClub?.myStatus === 'PENDING' ? '撤回申请' : '移除记录';
+  const statusLabels = { PENDING: '待审核', REJECTED: '已拒绝', APPROVED: '已加入' };
+  const roleLabels = { OWNER: '馆主', ADMIN: '管理员', MEMBER: '成员' };
+  const actionStyle: React.CSSProperties = { minHeight: 40, padding: '5px 12px', fontSize: 13, whiteSpace: 'nowrap' };
 
   useEffect(() => {
-    if (pendingSelectNewestRef.current && clubs.length > 0) {
-      setSelectedId(clubs[0].id);
-      pendingSelectNewestRef.current = false;
-    }
-  }, [clubs]);
-
-  const activeClub = clubs.find((c) => c.id === selectedId) || clubs[0];
-  const isClubOwner = Boolean(activeClub && currentUserId && activeClub.ownerUserId === currentUserId);
-
-  const handleCreateClub = async () => {
-    const trimmed = newName.trim();
-    if (busy || !trimmed) return;
-    setBusy(true);
+    setConfirmClubId(null);
     setMsg(null);
+  }, [activeClub?.id, activeClub?.myStatus, activeClub?.myRole]);
+
+  useEffect(() => {
+    if (isStacked && selectedButton.current) {
+      const button = selectedButton.current;
+      const strip = button.parentElement;
+      if (strip) strip.scrollLeft += button.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    }
+  }, [activeClub?.id, isStacked]);
+
+  const run = async (action: string, operation: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(action);
+    setMsg(null);
+    setConfirmClubId(null);
     try {
-      pendingSelectNewestRef.current = true;
-      await onCreateClub(trimmed);
-      setNewName('');
-      setMsg('茶楼创建成功！');
+      await operation();
     } catch (e) {
-      pendingSelectNewestRef.current = false;
-      setMsg(e instanceof Error ? e.message : '创建失败');
+      setMsg(e instanceof Error ? e.message : '操作失败，请重试');
     } finally {
-      setBusy(false);
+      inFlight.current = false;
+      setPending(null);
     }
   };
 
-  const handleJoinClub = async () => {
-    const trimmed = joinCode.trim();
-    if (busy || !trimmed) return;
-    setBusy(true);
-    setMsg(null);
-    try {
-      pendingSelectNewestRef.current = true;
-      await onJoinClub(trimmed);
-      setJoinCode('');
-      setMsg('已加入茶楼！');
-    } catch (e) {
-      pendingSelectNewestRef.current = false;
-      setMsg(e instanceof Error ? e.message : '加入失败');
-    } finally {
-      setBusy(false);
-    }
+  const handleCreateClub = () => {
+    if (!newName.trim()) return;
+    return run('create', async () => {
+      const club = await onCreateClub(newName.trim());
+      setSelectedId(club.id);
+      setNewName('');
+    });
+  };
+
+  const handleJoinClub = (code: string) => {
+    if (!code.trim()) return;
+    return run('join', async () => {
+      const club = await onJoinClub(code.trim());
+      setSelectedId(club.id);
+      if (code === joinCode) setJoinCode('');
+    });
   };
 
   return (
-    <ModalShell title="亲友圈 · 湘韵茶楼" subtitle="熟人约局专属茶社，开桌战绩自动留存" onClose={onClose} width={660}>
+    <ModalShell
+      title="亲友圈 · 湘韵茶楼"
+      onClose={onClose}
+      width={660}
+      footer={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: 12, lineHeight: 1.45, maxHeight: '15dvh', overflowY: 'auto' }}>
+            <div role="status" style={{ color: '#ffe594' }}>{msg}</div>
+            {refreshError && refreshError !== msg && <div role="alert" style={{ color: '#fecaca' }}>{refreshError}</div>}
+          </div>
+          <button type="button" className="btn-wood" style={actionStyle} disabled={busy} onClick={() => run('refresh', onRefresh)}>
+            {pending === 'refresh' ? '刷新中…' : '刷新'}
+          </button>
+        </div>
+      }
+    >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* Create / Join strip */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1068,16 +1107,19 @@ export const TeahouseModal: React.FC<{
               e.preventDefault();
               void handleCreateClub();
             }}
-            style={{ display: 'flex', gap: 6, flex: 1, minWidth: 210 }}
+            style={{ display: 'flex', gap: 6, flex: '1 1 210px', minWidth: 0 }}
           >
             <input
               type="text"
               placeholder="输入茶楼名称创建"
+              aria-label="茶楼名称"
+              disabled={busy}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               style={{
                 flex: 1,
-                height: 34,
+                minWidth: 0,
+                height: 40,
                 borderRadius: 8,
                 border: '1px solid rgba(230,182,71,0.45)',
                 background: 'rgba(0,0,0,0.4)',
@@ -1090,26 +1132,29 @@ export const TeahouseModal: React.FC<{
               type="submit"
               disabled={busy || !newName.trim()}
               className="btn-gold"
-              style={{ padding: '0 14px', fontSize: 12 }}
+              style={actionStyle}
             >
-              建茶楼
+              {pending === 'create' ? '创建中…' : '建茶楼'}
             </button>
           </form>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void handleJoinClub();
+              void handleJoinClub(joinCode);
             }}
-            style={{ display: 'flex', gap: 6, flex: 1, minWidth: 200 }}
+            style={{ display: 'flex', gap: 6, flex: '1 1 210px', minWidth: 0 }}
           >
             <input
               type="text"
               placeholder="输入茶楼邀请码加入"
+              aria-label="茶楼邀请码"
+              disabled={busy}
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value)}
               style={{
                 flex: 1,
-                height: 34,
+                minWidth: 0,
+                height: 40,
                 borderRadius: 8,
                 border: '1px solid rgba(230,182,71,0.45)',
                 background: 'rgba(0,0,0,0.4)',
@@ -1122,20 +1167,18 @@ export const TeahouseModal: React.FC<{
               type="submit"
               disabled={busy || !joinCode.trim()}
               className="btn-jade"
-              style={{ padding: '0 14px', fontSize: 12 }}
+              style={actionStyle}
             >
-              加入
+              {pending === 'join' ? '申请中…' : '申请加入'}
             </button>
           </form>
         </div>
-
-        {msg && <div style={{ fontSize: 12, color: '#fde68a' }}>{msg}</div>}
 
         <div
           style={
             isStacked
               ? { display: 'flex', flexDirection: 'column', gap: 10, minHeight: 190 }
-              : { display: 'grid', gridTemplateColumns: '180px 1fr', gap: 10, minHeight: 190 }
+              : { display: 'grid', gridTemplateColumns: 'minmax(142px, 28%) minmax(0, 1fr)', gap: 10, minHeight: 190 }
           }
         >
           {/* Club list (Horizontal scrollable capsule strip on <=540px portrait, sidebar on landscape/desktop) */}
@@ -1166,19 +1209,24 @@ export const TeahouseModal: React.FC<{
               clubs.map((c) => (
                 <button
                   key={c.id}
+                  ref={activeClub?.id === c.id ? selectedButton : undefined}
+                  aria-pressed={activeClub?.id === c.id}
+                  disabled={busy}
                   type="button"
                   className="tactile-pill"
                   onClick={() => {
                     soundEngine.playClick();
                     setSelectedId(c.id);
-                    setConfirmAction(null);
+                    setConfirmClubId(null);
+                    setMsg(null);
                   }}
                   style={{
                     textAlign: 'left',
                     padding: isStacked ? '6px 11px' : '8px 10px',
                     borderRadius: 9,
                     flexShrink: 0,
-                    minWidth: isStacked ? 128 : 0,
+                    minWidth: 0,
+                    width: isStacked ? 158 : '100%',
                     overflow: 'hidden',
                     border: activeClub?.id === c.id ? '1.5px solid #f5cb5c' : '1px solid rgba(230,182,71,0.22)',
                     background: activeClub?.id === c.id ? 'rgba(180,115,22,0.34)' : 'rgba(0,0,0,0.25)',
@@ -1197,9 +1245,12 @@ export const TeahouseModal: React.FC<{
                   >
                     {c.name}
                   </div>
-                  <div style={{ fontSize: 10, color: '#cbb78e', whiteSpace: 'nowrap' }}>
-                    ID:{c.code} · {c.memberCount}人 · {c.activeTables}桌
+                  <div style={{ fontSize: 11.5, color: '#e6d3ad', overflowWrap: 'anywhere' }}>
+                    {c.code} · {c.myStatus === 'APPROVED' ? `${c.memberCount}人 · ${c.activeTables}桌` : statusLabels[c.myStatus]}
                   </div>
+                  {c.myStatus === 'APPROVED' && c.myRole !== 'MEMBER' && pendingApplications(c).length > 0 && (
+                    <div style={{ fontSize: 12, color: '#a7f3d0' }}>待审 {pendingApplications(c).length} 人</div>
+                  )}
                 </button>
               ))
             )}
@@ -1225,11 +1276,16 @@ export const TeahouseModal: React.FC<{
                     }}
                   />
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: isStacked ? 14 : 15, fontWeight: 800, color: '#fff4cc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: isStacked ? 14 : 15, fontWeight: 800, color: '#fff4cc', overflowWrap: 'anywhere' }}>
                       {activeClub.name}
                     </div>
-                    <div style={{ fontSize: 10.5, color: '#cbb78e', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 12, color: '#e6d3ad', overflowWrap: 'anywhere' }}>
                       茶楼号：{activeClub.code} · 馆主：{activeClub.ownerName}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: approved ? '#a7f3d0' : '#ffe594', overflowWrap: 'anywhere' }}>
+                      {statusLabels[activeClub.myStatus]}
+                      {approved && ` · ${roleLabels[activeClub.myRole]}`}
+                      {activeClub.feeLabel && ` · 开桌费用：${activeClub.feeLabel}`}
                     </div>
                     {activeClub.announcement && (
                       <div
@@ -1247,123 +1303,127 @@ export const TeahouseModal: React.FC<{
                     )}
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      onQuickStartTable(activeClub);
-                    }}
-                    className="btn-gold"
-                    style={{ padding: '6px 14px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
-                  >
-                    + 茶楼开桌
-                  </button>
-                  {isClubOwner && onDissolveClub ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {approved && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => {
                         soundEngine.playClick();
-                        setConfirmAction({ type: 'dissolve', clubId: activeClub.id, clubName: activeClub.name });
+                        onQuickStartTable(activeClub);
                       }}
-                      className="btn-wood"
-                      style={{
-                        padding: '5px 10px',
-                        fontSize: 11,
-                        color: '#fca5a5',
-                        borderColor: 'rgba(248, 113, 113, 0.45)',
-                        whiteSpace: 'nowrap',
-                      }}
+                      className="btn-gold"
+                      style={actionStyle}
                     >
-                      解散茶楼
+                      + 茶楼开桌
                     </button>
-                  ) : !isClubOwner && onLeaveClub ? (
+                  )}
+                  {activeClub.myStatus === 'REJECTED' && (
                     <button
                       type="button"
                       disabled={busy}
+                      className="btn-jade"
+                      style={actionStyle}
+                      onClick={() => handleJoinClub(activeClub.code)}
+                    >
+                      重新申请
+                    </button>
+                  )}
+                  {removeClub && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="btn-wood"
+                      style={{ ...actionStyle, color: isClubOwner ? '#fca5a5' : '#fcd34d' }}
                       onClick={() => {
                         soundEngine.playClick();
-                        setConfirmAction({ type: 'leave', clubId: activeClub.id, clubName: activeClub.name });
-                      }}
-                      className="btn-wood"
-                      style={{
-                        padding: '5px 10px',
-                        fontSize: 11,
-                        color: '#fcd34d',
-                        whiteSpace: 'nowrap',
+                        setConfirmClubId(activeClub.id);
                       }}
                     >
-                      退出茶楼
+                      {removeLabel}
                     </button>
-                  ) : null}
+                  )}
                 </div>
               </div>
 
-              {confirmAction && confirmAction.clubId === activeClub.id && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    padding: '7px 10px',
-                    borderRadius: 9,
-                    background: 'rgba(127, 29, 29, 0.36)',
-                    border: '1px solid rgba(248, 113, 113, 0.55)',
-                    fontSize: 11.5,
-                    color: '#fee2e2',
-                  }}
-                >
-                  <span>
-                    {confirmAction.type === 'dissolve'
-                      ? `确认永久解散茶楼「${confirmAction.clubName}」？`
-                      : `确认退出茶楼「${confirmAction.clubName}」？`}
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmAction(null)}
-                      className="btn-wood"
-                      style={{ padding: '3px 10px', fontSize: 11 }}
-                    >
+              {confirmClubId === activeClub.id && removeClub && (
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                  flexWrap: 'wrap', padding: '7px 10px', borderRadius: 8,
+                  background: 'rgba(127, 29, 29, 0.36)', border: '1px solid rgba(248, 113, 113, 0.55)',
+                  fontSize: 13, color: '#fee2e2', overflowWrap: 'anywhere',
+                }}>
+                  <span>确认{isClubOwner ? '永久解散茶楼' : removeLabel}「{activeClub.name}」？</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="btn-wood" style={actionStyle} onClick={() => setConfirmClubId(null)}>
                       取消
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        setMsg(null);
-                        try {
-                          if (confirmAction.type === 'dissolve' && onDissolveClub) {
-                            await onDissolveClub(confirmAction.clubId);
-                            setMsg(`已解散茶楼「${confirmAction.clubName}」`);
-                          } else if (confirmAction.type === 'leave' && onLeaveClub) {
-                            await onLeaveClub(confirmAction.clubId);
-                            setMsg(`已退出茶楼「${confirmAction.clubName}」`);
-                          }
-                          setConfirmAction(null);
-                        } catch (e) {
-                          setMsg(e instanceof Error ? e.message : '操作失败');
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
                       className="btn-red"
-                      style={{ padding: '3px 12px', fontSize: 11 }}
+                      style={actionStyle}
+                      onClick={() => run('remove', async () => {
+                        await removeClub(activeClub.id);
+                        setSelectedId('');
+                        setMsg('已' + removeLabel + '「' + activeClub.name + '」');
+                      })}
                     >
-                      {busy ? '处理中...' : confirmAction.type === 'dissolve' ? '确认解散' : '确认退出'}
+                      确认{removeLabel.slice(0, 2)}
                     </button>
                   </div>
                 </div>
               )}
 
+              {canReview && (
+                <section aria-label="入楼申请" style={{ borderTop: '1px solid rgba(230,182,71,0.3)', paddingTop: 8 }}>
+                  <strong style={{ fontSize: 13, color: '#ffe594' }}>待审申请（{applications.length}）</strong>
+                  {applications.map(({ userId, nickname, joinedAt }) => {
+                    const key = JSON.stringify([activeClub.id, userId, joinedAt]);
+                    const review = (approve: boolean) => run(key, async () => {
+                      await onReview(activeClub.id, userId, approve, joinedAt);
+                      setReviewed((prev) => new Set(prev).add(key));
+                      setMsg((approve ? '已同意' : '已拒绝') + '「' + nickname + '」的申请');
+                    });
+                    return (
+                      <div
+                        key={key}
+                        style={{
+                          display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
+                          padding: '8px 0', borderBottom: '1px solid rgba(230,182,71,0.18)',
+                        }}
+                      >
+                        <div style={{ flex: '1 1 142px', minWidth: 0, fontSize: 13, color: '#fff4cc', overflowWrap: 'anywhere' }}>
+                          <strong>{nickname}</strong>
+                          <div style={{ fontSize: 11.5, color: '#e6d3ad' }}>
+                            <time dateTime={joinedAt}>{new Date(joinedAt).toLocaleString('zh-CN', { hour12: false })}</time>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 10, marginLeft: 'auto' }}>
+                          {pending === key ? (
+                            <span role="status" style={{ lineHeight: '40px', color: '#ffe594' }}>处理中…</span>
+                          ) : (
+                            <>
+                              <button type="button" disabled={busy} className="btn-wood" style={actionStyle} onClick={() => review(false)}>
+                                拒绝
+                              </button>
+                              <button type="button" disabled={busy} className="btn-jade" style={actionStyle} onClick={() => review(true)}>
+                                同意
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
+
+              {approved && (
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: isStacked ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))',
+                  gridTemplateColumns: isStacked ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(160px, 1fr))',
                   gap: 8,
                 }}
               >
@@ -1402,12 +1462,13 @@ export const TeahouseModal: React.FC<{
                     </div>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         soundEngine.playClick();
                         onQuickStartTable(activeClub);
                       }}
                       className="btn-gold"
-                      style={{ padding: '5px 18px', fontSize: 12 }}
+                      style={actionStyle}
                     >
                       立即开设茶楼首桌
                     </button>
@@ -1455,35 +1516,37 @@ export const TeahouseModal: React.FC<{
                           {tb.players}/{tb.maxPlayers}人
                         </span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10.5, color: '#d1fae5' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 12, color: '#d1fae5' }}>
                         <span>{tb.rounds}局 · {isPlaying ? '激战中' : '等待入座'}</span>
                         <span
                           style={{
-                            fontSize: 9,
-                            padding: '0 5px',
-                            borderRadius: 999,
+                            fontSize: 11.5,
+                            overflowWrap: 'anywhere',
+                            padding: '2px 6px',
+                            borderRadius: 8,
                             background: 'rgba(18, 6, 4, 0.56)',
                             border: '1px solid rgba(245, 203, 92, 0.36)',
                             color: '#fde68a',
                           }}
                         >
-                          翻醒·连中
+                          {tb.rulesLabel}
                         </span>
                       </div>
                       <button
                         type="button"
-                        disabled={isPlaying}
+                        disabled={busy || isPlaying || tb.players >= tb.maxPlayers}
                         onClick={() => onJoinTable(tb.roomCode)}
                         className="btn-jade"
-                        style={{ padding: '5px 0', minHeight: 28, fontSize: 11.5 }}
+                        style={actionStyle}
                       >
-                        {isPlaying ? '对局中' : '立即入座'}
+                        {isPlaying ? '对局中' : tb.players >= tb.maxPlayers ? '已满座' : '立即入座'}
                       </button>
                     </div>
                     );
                   })
                 )}
               </div>
+              )}
             </div>
           ) : (
             <div style={{ fontSize: 12, color: '#cbb78e', padding: 12 }}>请先创建或加入一个亲友茶楼。</div>

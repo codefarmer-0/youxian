@@ -242,6 +242,9 @@ export class AppDatabase {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
 
+      CREATE INDEX IF NOT EXISTS idx_club_members_user ON club_members(user_id, status);
+      CREATE INDEX IF NOT EXISTS idx_club_members_status ON club_members(club_id, status, joined_at);
+
       CREATE TABLE IF NOT EXISTS club_tables (
         id TEXT PRIMARY KEY,
         club_id TEXT NOT NULL,

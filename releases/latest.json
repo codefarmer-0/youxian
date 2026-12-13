@@ -1,18 +1,17 @@
 {
-  "version": "2.11.4",
-  "versionCode": 24,
+  "version": "2.11.5",
+  "versionCode": 25,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "AA 房间显示开局费用，入座后手动准备。等待房离线满两分钟后释放座位。",
-    "结算页保留等待状态，重连恢复准备进度，优化小屏分数和按钮布局。",
-    "茶楼再开一桌保留原茶楼与房规，修复开局扣费失败后的状态。"
+    "茶楼支持馆主和管理员审核入会申请，申请人可撤回、查看结果或重新申请。",
+    "茶楼自动刷新审批与桌况，按实际房规显示醒牌和费用，优化横竖屏操作。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=d79a18e93c33",
-  "sizeBytes": 6706981,
-  "sha256": "d79a18e93c33754783810307d2cfbf63f4abc571d1bada85f2899c0b9dd61ae6",
-  "builtAt": "2026-12-13T07:21:02Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=49f58334fa3e",
+  "sizeBytes": 6708679,
+  "sha256": "49f58334fa3e72b645e869cc2642a4ea096221bd9e9615227d23cc914591ad55",
+  "builtAt": "2026-12-13T07:33:37Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

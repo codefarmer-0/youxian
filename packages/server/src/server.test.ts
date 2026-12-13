@@ -15,6 +15,7 @@ import {
   computeStepDelayMs,
   replayRoundFrames,
   type ClientMessage,
+  type ClubOverview,
   type MatchHistoryItem,
   type MatchSummary,
   type PlayerActionInput,
@@ -576,6 +577,37 @@ test('Clubs (create, apply, approve, open table) and Admin operations (ban/unban
     });
     assert.equal(deniedTable.status, 403);
 
+    const overview = async (token: string) => {
+      const response = await api<ClubOverview[]>(baseUrl, 'GET', '/api/clubs?overview=1', { token });
+      assert.ok(response.body.ok);
+      return response.body.data;
+    };
+    const review = (approve: boolean, joinedAt: string) => api(
+      baseUrl, 'POST', `/api/clubs/${clubId}/members/${memberId}/review`,
+      { token: ownerToken, body: { approve, joinedAt } },
+    );
+    const pending = (await overview(memberToken))[0];
+    assert.equal(pending.myStatus, 'PENDING');
+    assert.deepEqual(pending.tables, []);
+    assert.deepEqual(pending.applications, []);
+    const first = (await overview(ownerToken))[0].applications[0];
+    assert.equal(first.userId, memberId);
+    assert.equal((await review(false, first.joinedAt)).status, 200);
+    assert.equal((await overview(memberToken))[0].myStatus, 'REJECTED');
+    assert.equal((await review(true, first.joinedAt)).status, 409);
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: memberToken });
+    assert.equal((await review(true, first.joinedAt)).status, 409);
+    const second = (await overview(ownerToken))[0].applications[0];
+    assert.notEqual(first.joinedAt, second.joinedAt);
+    assert.equal((await review(false, second.joinedAt)).status, 200);
+    assert.equal((await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, { token: memberToken })).status, 200);
+    assert.deepEqual(await overview(memberToken), []);
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: memberToken });
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, { token: memberToken });
+    assert.deepEqual((await overview(ownerToken))[0].applications, []);
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: memberToken });
+    const latest = (await overview(ownerToken))[0].applications[0];
+
     // Owner approves member
     const approve = await api<{ status: string }>(
       baseUrl,
@@ -586,6 +618,24 @@ test('Clubs (create, apply, approve, open table) and Admin operations (ban/unban
     assert.equal(approve.status, 200);
     if (approve.body.ok) assert.equal(approve.body.data.status, 'APPROVED');
 
+    assert.equal((await review(true, latest.joinedAt)).status, 200);
+    assert.equal((await review(false, latest.joinedAt)).status, 409);
+    const staleWithdrawal = await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, {
+      token: memberToken, body: { expectedStatus: 'PENDING' },
+    });
+    assert.equal(staleWithdrawal.status, 409);
+    assert.equal((await overview(memberToken))[0].myStatus, 'APPROVED');
+    assert.equal((await overview(ownerToken))[0].memberCount, 2);
+    const other = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', { body: {} });
+    assert.ok(other.body.ok);
+    const otherToken = other.body.data.tokens.accessToken;
+    await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: otherToken });
+    assert.equal((await overview(ownerToken))[0].applications.length, 1);
+    assert.deepEqual((await overview(memberToken))[0].applications, []);
+    const details = await api<{ members: { status: string }[] }>(baseUrl, 'GET', `/api/clubs/${clubId}`, { token: memberToken });
+    assert.ok(details.body.ok);
+    assert.deepEqual(details.body.data.members.map(m => m.status), ['APPROVED', 'APPROVED']);
+
     // Approved member opens club table
     const table = await api<{ roomCode: string }>(baseUrl, 'POST', `/api/clubs/${clubId}/tables`, {
       token: memberToken,
@@ -593,6 +643,10 @@ test('Clubs (create, apply, approve, open table) and Admin operations (ban/unban
     });
     assert.equal(table.status, 201);
     assert.equal(table.body.ok, true);
+
+    assert.equal((await overview(ownerToken))[0].tables.length, 1);
+    assert.deepEqual((await overview(otherToken))[0].tables, []);
+    assert.equal((await api(baseUrl, 'POST', `/api/clubs/${clubId}/leave`, { token: memberToken })).status, 409);
 
     // Admin announcement + stats + ban/unban
     const noKeyStats = await api(baseUrl, 'GET', '/api/admin/stats');

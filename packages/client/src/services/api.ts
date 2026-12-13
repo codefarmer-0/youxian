@@ -4,7 +4,8 @@ import type {
   AuthResponse,
   BankruptcySubsidyStatus,
   ClubInfo,
-  ClubTableSummary,
+  ClubOverview,
+  ClubMember,
   DailyCheckInStatus,
   LeaderboardEntry,
   LedgerEntry,
@@ -319,7 +320,18 @@ export const api = {
     request<LeaderboardEntry[]>(`/api/leaderboard?type=${type}`),
 
   // ---- Clubs / Teahouse ----
-  getMyClubs: () => request<ClubInfo[]>('/api/clubs'),
+  getMyClubs: async (signal: AbortSignal) => {
+    const clubs = await request<ClubOverview[]>('/api/clubs?overview=1', { signal });
+    // Older servers return the membership list without the live table snapshot.
+    return Promise.all(clubs.map(async club => {
+      if (club.tables || club.myStatus !== 'APPROVED') return club;
+      const details = await request<ClubOverview & { members: ClubMember[] }>(
+        `/api/clubs/${encodeURIComponent(club.id)}`, { signal },
+      );
+      const reviewer = club.myRole === 'OWNER' || club.myRole === 'ADMIN';
+      return { ...details, applications: reviewer ? details.members.filter(m => m.status === 'PENDING') : [] };
+    }));
+  },
 
   createClub: (name: string) =>
     request<ClubInfo>('/api/clubs', {
@@ -328,21 +340,25 @@ export const api = {
     }),
 
   joinClubByCode: async (clubCode: string): Promise<ClubInfo> => {
-    const found = await request<ClubInfo>(`/api/clubs/by-code/${encodeURIComponent(clubCode)}`);
-    await request(`/api/clubs/${encodeURIComponent(found.id)}/join`, {
-      method: 'POST',
-      body: JSON.stringify({}),
+    if (!/^\d{6}$/.test(clubCode)) throw new Error('请输入 6 位数字邀请码');
+    const session = getSession();
+    const found = await request<ClubInfo>(`/api/clubs/by-code/${clubCode}`);
+    if (session !== getSession()) throw new Error('账号已切换');
+    const result = await request<{ status: ClubMember['status'] }>(`/api/clubs/${encodeURIComponent(found.id)}/join`, {
+      method: 'POST', body: JSON.stringify({}),
     });
-    return found;
+    return { ...found, myStatus: result.status };
   },
 
-  getClubTables: (clubId: string) =>
-    request<ClubTableSummary[]>(`/api/clubs/${encodeURIComponent(clubId)}/tables`),
+  reviewMember: (clubId: string, userId: string, approve: boolean, joinedAt: string) =>
+    request(`/api/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}/review`, {
+      method: 'POST', body: JSON.stringify({ approve, joinedAt }),
+    }),
 
-  leaveClub: (clubId: string) =>
+  leaveClub: (clubId: string, expectedStatus: ClubMember['status']) =>
     request<{ left?: boolean; clubId?: string }>(`/api/clubs/${encodeURIComponent(clubId)}/leave`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ expectedStatus }),
     }),
 
   dissolveClub: (clubId: string) =>

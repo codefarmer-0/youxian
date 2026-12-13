@@ -345,6 +345,10 @@ export interface SignInDayVM {
 }
 
 export interface TeahouseClubVM {
+  myRole: 'OWNER' | 'ADMIN' | 'MEMBER';
+  myStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  applications: { userId: string; nickname: string; joinedAt: string }[];
+  feeLabel: string;
   id: string;
   code: string;
   name: string;
@@ -358,6 +362,7 @@ export interface TeahouseClubVM {
     players: number;
     maxPlayers: number;
     rounds: number;
+    rulesLabel: string;
     status: 'waiting' | 'playing';
   }[];
 }

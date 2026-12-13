@@ -482,7 +482,14 @@ export interface LedgerEntry {
   createdAt: string;
 }
 
+export interface ClubOverview extends ClubInfo {
+  tables: ClubTableSummary[];
+  applications: Pick<ClubMember, 'userId' | 'nickname' | 'joinedAt'>[];
+}
+
 export interface ClubInfo {
+  myRole?: ClubMember['role'];
+  myStatus?: ClubMember['status'];
   id: string;
   clubCode: string;
   name: string;

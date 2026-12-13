@@ -359,6 +359,8 @@ export const App: React.FC = () => {
     grantCoins: 0,
   });
   const [clubs, setClubs] = useState<TeahouseClubVM[]>([]);
+  const [clubError, setClubError] = useState<string | null>(null);
+  const clubRequest = useRef<AbortController | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>([]);
   const [onlineHistory, setOnlineHistory] = useState<MatchRecordVM[]>([]);
   const [announcementText, setAnnouncementText] = useState<string>('');
@@ -412,14 +414,13 @@ export const App: React.FC = () => {
     const session = getSession();
     const isCurrent = () => requestId === lobbyRequest.current && session === getSession();
     try {
-      const [profile, items, checkIn, subsidy, lb, hist, myClubs, anns] = await Promise.allSettled([
+      const [profile, items, checkIn, subsidy, lb, hist, anns] = await Promise.allSettled([
         api.getProfile(),
         api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
         api.getCheckInStatus(),
         api.getSubsidyStatus(),
         api.getLeaderboard(),
         api.getMatchHistory(),
-        api.getMyClubs(),
         api.getAnnouncements(),
       ]);
 
@@ -449,19 +450,6 @@ export const App: React.FC = () => {
       }
       if (hist.status === 'fulfilled') {
         setOnlineHistory(hist.value.map(matchHistoryToVM));
-      }
-      if (myClubs.status === 'fulfilled') {
-        const withTables = await Promise.all(
-          myClubs.value.map(async (c) => {
-            try {
-              const tbs = await api.getClubTables(c.id);
-              return clubToVM(c, tbs);
-            } catch {
-              return clubToVM(c, []);
-            }
-          }),
-        );
-        if (isCurrent()) setClubs(withTables);
       }
     } catch {
       // keep fallbacks silently
@@ -536,6 +524,7 @@ export const App: React.FC = () => {
     setOnlineReliefState({ remainingToday: 0, threshold: 0, grantCoins: 0 });
     setLeaderboard([]);
     setClubs([]);
+    setClubError(null);
     setOnlineHistory([]);
     setAnnouncementText('');
     setOnlineUser(null);
@@ -1124,6 +1113,7 @@ export const App: React.FC = () => {
   const handleJoinRoom = (code: string) => {
     if (appMode !== 'online' || wsStatus !== 'connected') {
       setJoinError('当前未连接联机服务器');
+      if (modal === 'teahouse') showToast('当前未连接联机服务器');
       return;
     }
     setJoinError(null);
@@ -1676,24 +1666,73 @@ export const App: React.FC = () => {
     return `补助发放成功！+${granted} 金币`;
   };
 
-  const handleCreateClub = async (name: string) => {
-    const created = await api.createClub(name);
-    setClubs((prev) => [clubToVM(created, []), ...prev]);
+  const refreshClubs = useCallback(async () => {
+    const session = getSession();
+    if (!session) return;
+    clubRequest.current?.abort();
+    const controller = new AbortController();
+    clubRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const list = await api.getMyClubs(controller.signal);
+      if (session !== getSession() || clubRequest.current !== controller) return;
+      setClubs(list.map(clubToVM));
+      setClubError(null);
+    } catch {
+      if (session === getSession() && clubRequest.current === controller) {
+        setClubError('茶楼状态更新失败，请检查网络后刷新');
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if (clubRequest.current === controller) clubRequest.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (modal !== 'teahouse' || appMode !== 'online') return;
+    const sync = () => {
+      if (!document.hidden && !clubRequest.current) void refreshClubs();
+    };
+    sync();
+    const timer = window.setInterval(sync, 8000);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      clubRequest.current?.abort();
+      clubRequest.current = null;
+    };
+  }, [appMode, modal, refreshClubs]);
+
+  const addClub = async (operation: ReturnType<typeof api.createClub>) => {
+    const session = getSession();
+    const club = clubToVM(await operation);
+    if (session !== getSession()) throw new Error('账号已切换');
+    setClubs(prev => [club, ...prev.filter(c => c.id !== club.id)]);
+    void refreshClubs();
+    return club;
   };
 
-  const handleJoinClub = async (code: string) => {
-    const joined = await api.joinClubByCode(code);
-    setClubs((prev) => [clubToVM(joined, []), ...prev.filter((c) => c.id !== joined.id)]);
+  const removeClub = async (clubId: string, dissolve: boolean) => {
+    const session = getSession();
+    if (dissolve) await api.dissolveClub(clubId);
+    else {
+      const club = clubs.find(item => item.id === clubId);
+      if (!club) return;
+      await api.leaveClub(clubId, club.myStatus);
+    }
+    if (session !== getSession()) return;
+    setClubs(prev => prev.filter(c => c.id !== clubId));
+    void refreshClubs();
   };
 
-  const handleLeaveClub = async (clubId: string) => {
-    await api.leaveClub(clubId);
-    setClubs((prev) => prev.filter((c) => c.id !== clubId));
-  };
-
-  const handleDissolveClub = async (clubId: string) => {
-    await api.dissolveClub(clubId);
-    setClubs((prev) => prev.filter((c) => c.id !== clubId));
+  const handleReview = async (clubId: string, userId: string, approve: boolean, joinedAt: string) => {
+    const session = getSession();
+    try {
+      await api.reviewMember(clubId, userId, approve, joinedAt);
+    } finally {
+      if (session === getSession()) await refreshClubs();
+    }
   };
 
   const handleRealName = async (realName: string, idNumber: string) => {
@@ -2078,11 +2117,18 @@ export const App: React.FC = () => {
         <TeahouseModal
           clubs={clubs}
           currentUserId={activeUser?.id}
-          onCreateClub={handleCreateClub}
-          onJoinClub={handleJoinClub}
-          onLeaveClub={handleLeaveClub}
-          onDissolveClub={handleDissolveClub}
+          onCreateClub={name => addClub(api.createClub(name))}
+          onJoinClub={code => addClub(api.joinClubByCode(code))}
+          onLeaveClub={id => removeClub(id, false)}
+          onDissolveClub={id => removeClub(id, true)}
+          onReview={handleReview}
+          onRefresh={refreshClubs}
+          refreshError={clubError}
           onQuickStartTable={(club) => {
+            if (club.myStatus !== 'APPROVED' || gameWs.status !== 'connected') {
+              showToast('请确认入会状态和网络连接');
+              return;
+            }
             gameWs.send({
               type: 'CREATE_ROOM',
               clubId: club.id,

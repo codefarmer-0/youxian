@@ -29,6 +29,7 @@ export interface RoomApiHooks {
     options: { config?: Partial<RoomConfig>; clubId?: string }
   ): unknown;
   getRoomInfo(roomCode: string): unknown;
+  isSeatedInClub(userId: string, clubId: string): boolean;
   listLiveClubTables(clubId: string): ClubTableSummary[];
   getRuntimeStats(): {
     onlineConnections: number;
@@ -659,7 +660,12 @@ export function createApiHandler(ctx: ApiContext) {
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.clubs.listUserClubs(user.id) },
+          {
+            ok: true,
+            data: urlObj.searchParams.get('overview') === '1'
+              ? ctx.clubs.listOverview(user.id, id => ctx.rooms.listLiveClubTables(id))
+              : ctx.clubs.listUserClubs(user.id),
+          },
           ctx.config.corsOrigin
         );
         return;
@@ -716,10 +722,15 @@ export function createApiHandler(ctx: ApiContext) {
       const clubLeaveMatch = matchRoute('/api/clubs/:clubId/leave', pathname);
       if (method === 'POST' && clubLeaveMatch) {
         const user = requireAuth(req);
+        const { clubId } = clubLeaveMatch.params;
+        const body = await readJsonBody<{ expectedStatus?: string }>(req);
+        if (ctx.rooms.isSeatedInClub(user.id, clubId)) {
+          throw new HttpError(409, 'SEATED_IN_CLUB', '请先离开牌桌再退出茶楼');
+        }
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.clubs.leaveClub(clubLeaveMatch.params.clubId, user.id) },
+          { ok: true, data: ctx.clubs.leaveClub(clubId, user.id, body.expectedStatus) },
           ctx.config.corsOrigin
         );
         return;
@@ -728,7 +739,10 @@ export function createApiHandler(ctx: ApiContext) {
       const clubReviewMatch = matchRoute('/api/clubs/:clubId/members/:userId/review', pathname);
       if (method === 'POST' && clubReviewMatch) {
         const user = requireAuth(req);
-        const body = await readJsonBody<{ approve?: unknown }>(req);
+        const body = await readJsonBody<{ approve?: unknown; joinedAt?: string }>(req);
+        if (body.joinedAt !== undefined && typeof body.joinedAt !== 'string') {
+          throw new HttpError(400, 'INVALID_APPLICATION', '申请时间格式错误');
+        }
         if (typeof body.approve !== 'boolean') {
           throw new HttpError(400, 'INVALID_APPROVE', 'approve must be a boolean');
         }
@@ -736,7 +750,8 @@ export function createApiHandler(ctx: ApiContext) {
           clubReviewMatch.params.clubId,
           user.id,
           clubReviewMatch.params.userId,
-          body.approve
+          body.approve,
+          body.joinedAt
         );
         sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
         return;

@@ -361,6 +361,12 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
+  public isSeatedInClub(userId: string, clubId: string): boolean {
+    const code = this.userRoomCode.get(userId);
+    const room = code ? this.roomsByCode.get(code) : undefined;
+    return room?.config.clubId === clubId && room.status !== 'FINISHED';
+  }
+
   public listLiveClubTables(clubId: string): ClubTableSummary[] {
     const list: ClubTableSummary[] = [];
     for (const room of this.roomsByCode.values()) {
@@ -400,7 +406,9 @@ export class RoomManager implements RoomApiHooks {
       this.userRoomCode.delete(user.id);
     }
 
-    const rawCfg = options.config ?? {};
+    const rawCfg = options.clubId
+      ? { ...this.clubs.getClubSummary(options.clubId, user.id).defaultConfig, ...options.config }
+      : options.config ?? {};
     const sanitizedTotalRounds: 4 | 8 | 16 =
       rawCfg.totalRounds === 4 || rawCfg.totalRounds === 16 ? rawCfg.totalRounds : 8;
     const sanitizedBaseScore = sanitizeBaseScore(rawCfg.baseScore, 1);
