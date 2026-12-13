@@ -215,7 +215,54 @@ function cardBalances(app, clients) {
   return clients.map(c => app.auth.getUserById(c.userId).diamonds);
 }
 
-async function play(log, app, { baseUrl, wsUrl }, clients, tokens, goldCase) {
+const boardOrder = {
+  gold: ['gold', 'totalWins'],
+  score: ['totalScore', 'totalWins'],
+  wins: ['totalWins', 'totalScore'],
+};
+
+async function checkLeaderboards(log, api, clients, standings) {
+  // Count one game per completed match, including every seat tied for first.
+  const scores = log.replays.at(-1).result.totalScores;
+  const highest = Math.max(...scores);
+  for (const { seat, userId } of clients) {
+    const player = standings.get(userId);
+    player.totalGames++;
+    player.totalScore += scores[seat];
+    if (scores[seat] === highest) player.totalWins++;
+    player.winRate = Number((100 * player.totalWins / player.totalGames).toFixed(1));
+    if (log.gold) player.gold = log.gold.accounts[seat].balance;
+  }
+
+  log.leaderboards = {};
+  for (const [type, [primary, secondary]] of Object.entries(boardOrder)) {
+    const expected = [...standings.values()]
+      .filter(p => type === 'gold' || p.totalGames > 0)
+      .sort((a, b) => b[primary] - a[primary] || b[secondary] - a[secondary] || Buffer.compare(Buffer.from(a.userId), Buffer.from(b.userId)))
+      .map((player, index) => ({ ...player, rank: index + 1 }));
+    const board = { expected, self: [] };
+    log.leaderboards[type] = board;
+    for (const { seat, userId } of clients) {
+      const { entries, self } = await api(seat, `/leaderboard/me?type=${type}`);
+      board.entries ??= entries;
+      board.self.push(self);
+      assert.deepEqual(entries, board.entries, `${type} entries differ for seat ${seat}`);
+      assert.equal(entries.length, expected.length, `${type} eligible players`);
+      const index = expected.findIndex(p => p.userId === userId);
+      assert.deepEqual(self, entries[index], `${type} self for seat ${seat}`);
+      if (seat === 0) {
+        for (const [i, player] of expected.entries()) {
+          for (const [key, value] of Object.entries(player)) {
+            assert.equal(entries[i][key], value, `${type} rank ${i + 1} ${key}`);
+          }
+        }
+      }
+      count('leaderboardsChecked');
+    }
+  }
+}
+
+async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase) {
   events = log.events;
   const n = stats.matches;
   async function api(seat, path, body) {
@@ -364,6 +411,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, goldCase) {
     count('clubCleared');
   }
   await checkHistory(log, api, room, clients);
+  await checkLeaderboards(log, api, clients, standings);
 }
 
 // Keep each guest below the server's play-time cap.
@@ -372,7 +420,7 @@ const target = gold ? goldCases.length : 225;
 while (stats.matches < target) {
   const app = createServerApp({
     host: '127.0.0.1', port: 0, dbPath: ':memory:', nodeEnv: 'test', testMaxAssets: !gold,
-    matchmakingAiFillMs: 30000,
+    matchmakingAiFillMs: 30000, httpRateLimitPerMin: 360,
     aiActionDelayMs: 75, turnTimeoutMs: 1500, wsRateLimitPerSec: 10000,
   });
   const clients = [], tokens = [];
@@ -388,14 +436,21 @@ while (stats.matches < target) {
       tokens.push(token);
       clients.push(await connect(wsUrl, seat, token));
     }
+    // Include the seeded zero-game player. Derive all subsequent totals from play.
+    const standings = new Map();
+    const players = app.db.db.prepare("SELECT id, gold FROM users WHERE role = 'player'").all();
+    for (const { id, gold } of players) {
+      standings.set(id, { userId: id, gold, totalGames: 0, totalWins: 0, totalScore: 0, winRate: 0 });
+    }
     for (let i = 0; i < (gold ? 1 : 8) && stats.matches < target; i++) {
       const goldCase = gold ? goldCases[stats.matches] : undefined;
-      await match(gold ? 'gold' : 'online', log => play(log, app, { baseUrl, wsUrl }, clients, tokens, goldCase));
+      await match(gold ? 'gold' : 'online', log => play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, goldCase));
     }
   } finally {
     await app.stop();
   }
 }
+assert.equal(stats.leaderboardsChecked, target * seats.length * Object.keys(boardOrder).length);
 if (gold) {
   assert.equal(stats.matches, 3);
   assert.equal(stats.rounds, 12);

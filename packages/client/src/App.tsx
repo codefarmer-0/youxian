@@ -4,6 +4,7 @@ import {
   INTERACTIVE_PROPS,
   type ChiOption,
   type GoldTier,
+  type LeaderboardType,
   type MatchSummary,
   type RoomSnapshot,
   type RoundResult,
@@ -113,7 +114,68 @@ const FinalResultModal = lazy(() => loadSettlementModalsModule().then((m) => ({ 
 const WinCelebration3D = lazy(() => import('./components/WinCelebration3D').then((m) => ({ default: m.WinCelebration3D })));
 const ReplayViewerModal = lazy(() => import('./components/ReplayViewerModal').then((m) => ({ default: m.ReplayViewerModal })));
 
-/** Isolated Matchmaking Elapsed Timer (eliminates root <App /> 500ms re-render storm!) */
+function OnlineLeaderboard({ onClose }: { onClose: () => void }) {
+  const [type, setType] = useState<LeaderboardType>('gold');
+  const [refresh, setRefresh] = useState(0);
+  const [board, setBoard] = useState<{
+    type: LeaderboardType;
+    entries: LeaderboardEntryVM[];
+    self: LeaderboardEntryVM | null;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const session = getSession();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    setLoading(true);
+    setError(null);
+    async function load() {
+      try {
+        const result = await api.getLeaderboard(type, controller.signal);
+        if (!active || session !== getSession()) return;
+        setBoard({
+          type,
+          entries: result.entries.map(leaderboardToVM),
+          self: result.self ? leaderboardToVM(result.self) : null,
+        });
+      } catch {
+        if (active) setError('排行榜加载失败，请检查网络后重试');
+      } finally {
+        window.clearTimeout(timer);
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [type, refresh]);
+
+  const current = board?.type === type ? board : null;
+  return (
+    <LeaderboardModal
+      type={type}
+      entries={current?.entries ?? []}
+      self={current?.self ?? null}
+      loading={loading}
+      error={error}
+      onTypeChange={next => {
+        if (next === type) return;
+        setError(null);
+        setLoading(true);
+        setType(next);
+      }}
+      onRefresh={() => setRefresh(value => value + 1)}
+      onClose={onClose}
+    />
+  );
+}
+
 const MatchElapsedClock: React.FC<{
   startedAt: number;
   aiFillAt?: number;
@@ -361,7 +423,6 @@ export const App: React.FC = () => {
   const [clubs, setClubs] = useState<TeahouseClubVM[]>([]);
   const [clubError, setClubError] = useState<string | null>(null);
   const clubRequest = useRef<AbortController | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>([]);
   const [onlineHistory, setOnlineHistory] = useState<MatchRecordVM[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -446,9 +507,8 @@ export const App: React.FC = () => {
     const requestId = ++lobbyRequest.current;
     const session = getSession();
     void refreshRewards();
-    const [items, lb, anns] = await Promise.allSettled([
+    const [items, anns] = await Promise.allSettled([
       api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
-      api.getLeaderboard(),
       api.getAnnouncements(),
     ]);
     if (requestId !== lobbyRequest.current || session !== getSession()) return;
@@ -456,7 +516,6 @@ export const App: React.FC = () => {
       setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
     }
     setOnlineShopItems(items.status === 'fulfilled' ? items.value.map(shopItemToVM) : []);
-    if (lb.status === 'fulfilled') setLeaderboard(leaderboardToVM(lb.value));
   }, [refreshRewards]);
 
   // Keep existing reward calendars: online uses UTC, offline uses device-local dates.
@@ -557,7 +616,6 @@ export const App: React.FC = () => {
     setOnlineSignInStreak(0);
     setOnlineCanSignInToday(false);
     setOnlineReliefState({ remainingToday: 0, threshold: 0, grantCoins: 0 });
-    setLeaderboard([]);
     setClubs([]);
     setClubError(null);
     setOnlineHistory([]);
@@ -2331,12 +2389,7 @@ export const App: React.FC = () => {
       )}
 
       {modal === 'leaderboard' && appMode === 'online' && (
-        <LeaderboardModal
-          entries={leaderboard}
-          currentUserId={activeUser?.id}
-          currentNickname={activeUser?.nickname}
-          onClose={() => setModal(null)}
-        />
+        <OnlineLeaderboard key={activeUser?.id} onClose={() => setModal(null)} />
       )}
 
       {modal === 'rules' && <RulesModal onClose={() => setModal(null)} />}

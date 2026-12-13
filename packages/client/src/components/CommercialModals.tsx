@@ -1333,311 +1333,110 @@ export const TeahouseModal: React.FC<{
 };
 
 /* ===== 排行榜弹窗 (Leaderboard) ===== */
-const LEADERBOARD_ALT_PORTRAITS = [
-  'portrait-lady',
-  'portrait-scholar',
-  'portrait-laotang',
-  'portrait-ajiao',
-  'portrait-qinzai',
-] as const;
+const leaderboardTabs = { gold: '金币榜', wins: '胜场榜', score: '总分榜' } as const;
+type LeaderboardType = keyof typeof leaderboardTabs;
 
-function hashLeaderboardKey(input: string): number {
-  let h = 0;
-  for (let i = 0; i < input.length; i++) {
-    h = (h * 31 + input.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h);
+function leaderboardValue(entry: LeaderboardEntryVM, type: LeaderboardType) {
+  const unit = type === 'gold' ? '金币' : type === 'wins' ? '胜' : '分';
+  return `${entry[type].toLocaleString('zh-CN')} ${unit}`;
 }
 
 export const LeaderboardModal: React.FC<{
   entries: LeaderboardEntryVM[];
-  currentUserId?: string;
-  currentNickname?: string;
+  self: LeaderboardEntryVM | null;
+  type: LeaderboardType;
+  onTypeChange: (type: LeaderboardType) => void;
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => void;
   onClose: () => void;
-}> = ({ entries, currentUserId, currentNickname, onClose }) => {
-  const vp = useViewport();
-  const isPortrait = vp.isNarrowPortrait;
-  const myEntry = entries.find(
-    (e) =>
-      (currentUserId && e.userId === currentUserId) ||
-      (!currentUserId && currentNickname && e.nickname === currentNickname),
-  );
+}> = ({ entries, self, type, onTypeChange, loading, error, onRefresh, onClose }) => {
+  const { width, height } = useViewport();
+  const short = height <= 430;
+  const narrow = width < 460;
+  const controls = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const body = controls.current?.closest('[data-modal-scroll]');
+    if (body) body.scrollTop = 0;
+  }, [type]);
 
-  // Deduplicate default 'portrait-player' avatars across leaderboard rows so top 3+ never share faces,
-  // while keeping the logged-in user's own row 100% faithful to their chosen avatar.
-  const resolvedSeeds = React.useMemo(() => {
-    const used = new Set<string>();
-    const map = new Map<string, string>();
-    // Reserve current logged-in player's exact avatar first
-    for (const e of entries) {
-      const isMe =
-        (currentUserId && e.userId === currentUserId) ||
-        (!currentUserId && currentNickname && e.nickname === currentNickname);
-      if (isMe) {
-        const selfSeed = e.avatar || e.userId;
-        map.set(e.userId, selfSeed);
-        used.add(selfSeed);
-      }
-    }
-    // Assign remaining rows cleanly without face collisions
-    for (const e of entries) {
-      if (map.has(e.userId)) continue;
-      const raw = (e.avatar || '').trim();
-      const isDefaultOrEmpty = !raw || raw === 'portrait-player';
-      if (!isDefaultOrEmpty && !used.has(raw)) {
-        map.set(e.userId, raw);
-        used.add(raw);
-        continue;
-      }
-      const startIdx = hashLeaderboardKey(`${e.userId}|${e.nickname}`) % LEADERBOARD_ALT_PORTRAITS.length;
-      let chosen: string = LEADERBOARD_ALT_PORTRAITS[startIdx];
-      for (let step = 0; step < LEADERBOARD_ALT_PORTRAITS.length; step++) {
-        const cand = LEADERBOARD_ALT_PORTRAITS[(startIdx + step) % LEADERBOARD_ALT_PORTRAITS.length];
-        if (!used.has(cand)) {
-          chosen = cand;
-          break;
-        }
-      }
-      map.set(e.userId, chosen);
-      used.add(chosen);
-    }
-    return map;
-  }, [entries, currentUserId, currentNickname]);
+  const buttonStyle: React.CSSProperties = { minHeight: 44, padding: '4px 0', fontSize: narrow ? 13 : 14 };
+  const numberStyle: React.CSSProperties = { fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', color: '#ffe580' };
+  const rule = type === 'gold' ? '全服金币余额 · 前 50 名' : '全服按整场累计 · 前 50 名 · 需完成联机 1 场';
+
   return (
-    <ModalShell
-      title="攸县牌神排行榜"
-      subtitle="本周实力荣耀榜 · 每日 00:00 更新"
-      onClose={onClose}
-      width={540}
-      ornament="imperial"
+    <ModalShell title="攸县牌神排行榜" onClose={onClose} width={600} ornament="imperial"
       footer={
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 12,
-            color: '#f5e2ba',
-          }}
-        >
-          <span>
-            我的排名：
-            <strong style={{ color: '#fde047', marginLeft: 4 }}>
-              {myEntry ? `第 ${myEntry.rank} 名` : '暂未上榜'}
-            </strong>
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#d7c094', fontSize: 11.5 }}>
-            {myEntry ? (
-              <>
-                <GoldCoinSVG size={14} />
-                <strong style={{ color: '#fde047' }}>{formatAssetAmount(myEntry.score)}</strong> · {myEntry.wins} 胜
-              </>
-            ) : (
-              '赢得对局即可冲刺本周攸县牌神榜！'
-            )}
-          </span>
+        <div aria-live="polite" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between',
+          alignItems: 'center', gap: '3px 10px', fontSize: 13, color: '#f5e2ba' }}>
+          <span>我的排名</span>
+          {loading ? '加载中…' : error ? '获取失败' : self ? (
+            <>
+              <strong style={numberStyle}>第 {self.rank.toLocaleString('zh-CN')} 名</strong>
+              <strong style={numberStyle}>{leaderboardValue(self, type)}</strong>
+            </>
+          ) : type === 'gold' ? '暂无排名' : '完成一场联机对局后参与排名'}
         </div>
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {entries.length === 0 && <div style={{ textAlign: 'center', padding: 16 }}>暂无排行数据</div>}
-        {entries.map((e) => {
-          const isTop3 = e.rank === 1 || e.rank === 2 || e.rank === 3;
-          const trophySrc =
-            e.rank === 1
-              ? './art/rank_trophy_gold.webp'
-              : e.rank === 2
-                ? './art/rank_trophy_silver.webp'
-                : e.rank === 3
-                  ? './art/rank_trophy_bronze.webp'
-                  : null;
-          const rowBg =
-            e.rank === 1
-              ? 'linear-gradient(95deg, rgba(168, 36, 20, 0.56) 0%, rgba(180, 115, 22, 0.44) 55%, rgba(56, 20, 8, 0.86) 100%)'
-              : e.rank === 2
-                ? 'linear-gradient(95deg, rgba(232, 228, 218, 0.24) 0%, rgba(108, 96, 84, 0.36) 55%, rgba(34, 24, 18, 0.84) 100%)'
-                : e.rank === 3
-                  ? 'linear-gradient(95deg, rgba(180, 96, 36, 0.38) 0%, rgba(108, 52, 18, 0.42) 55%, rgba(40, 18, 8, 0.82) 100%)'
-                  : 'rgba(18, 6, 4, 0.56)';
-          const isSelfRow = Boolean(
-            (currentUserId && e.userId === currentUserId) ||
-              (!currentUserId && currentNickname && e.nickname === currentNickname),
-          );
-          const rowBorder = isSelfRow
-            ? '1.5px solid rgba(46, 184, 126, 0.75)'
-            : e.rank === 1
-              ? '1.5px solid rgba(253, 224, 71, 0.85)'
-              : e.rank === 2
-                ? '1.5px solid rgba(232, 228, 218, 0.65)'
-                : e.rank === 3
-                  ? '1.5px solid rgba(217, 119, 6, 0.62)'
-                  : '1px solid rgba(230, 182, 71, 0.16)';
-          const leftBarColor = isSelfRow
-            ? '#34d399'
-            : e.rank === 1
-              ? '#fde047'
-              : e.rank === 2
-                ? '#e8e4da'
-                : e.rank === 3
-                  ? '#d97706'
-                  : undefined;
-          const rankTag = e.rank === 1 ? '状元' : e.rank === 2 ? '榜眼' : e.rank === 3 ? '探花' : null;
-          return (
-            <div
-              key={e.userId}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: e.rank === 1 ? '10px 12px' : '7px 12px',
-                borderRadius: 10,
-                background: isSelfRow && e.rank > 3
-                  ? 'linear-gradient(95deg, rgba(16, 102, 70, 0.36) 0%, rgba(18, 42, 30, 0.74) 55%, rgba(18, 12, 8, 0.82) 100%)'
-                  : rowBg,
-                border: rowBorder,
-                borderLeft: leftBarColor ? `3.5px solid ${leftBarColor}` : rowBorder,
-                boxShadow: isSelfRow
-                  ? '0 0 14px rgba(46, 184, 126, 0.24), inset 0 1px 0 rgba(167, 243, 208, 0.22)'
-                  : e.rank === 1
-                    ? '0 0 14px rgba(253, 224, 71, 0.22), inset 0 1px 0 rgba(255, 248, 210, 0.24)'
-                    : 'inset 0 1px 0 rgba(255, 240, 196, 0.12)',
-                contentVisibility: 'auto',
-                containIntrinsicSize: 'auto 68px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: e.rank === 1 ? 13 : 10, minWidth: 0 }}>
-                <span style={{ width: 34, display: 'inline-flex', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: '#f5cb5c', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                  {isTop3 && trophySrc ? (
-                    <img
-                      src={trophySrc}
-                      alt={`第${e.rank}名奖杯`}
-                      draggable={false}
-                      decoding="async"
-                      loading="lazy"
-                      style={{
-                        width: 34,
-                        height: 34,
-                        objectFit: 'contain',
-                        display: 'block',
-                        filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.65))',
-                      }}
-                    />
-                  ) : (
-                    `#${e.rank}`
-                  )}
-                </span>
-                <PlayerAvatar
-                  seed={resolvedSeeds.get(e.userId) || e.avatar || e.userId}
-                  name={e.nickname}
-                  size={34}
-                  isGrandWinner={e.rank === 1}
-                  frameTier={e.rank === 1 ? 'sovereign' : isSelfRow ? 'jade' : 'standard'}
-                />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#fff8ea' }}>
-                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {e.nickname}
-                    </span>
-                    {isSelfRow && (
-                      <span
-                        style={{
-                          fontSize: 9.5,
-                          fontWeight: 900,
-                          background: 'linear-gradient(180deg, #10b981, #047857)',
-                          color: '#ecfdf5',
-                          border: '1px solid rgba(167, 243, 208, 0.78)',
-                          padding: '0 5px',
-                          borderRadius: 999,
-                          lineHeight: '15px',
-                          flexShrink: 0,
-                          boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
-                        }}
-                      >
-                        我
-                      </span>
-                    )}
-                    {rankTag && (
-                      <span
-                        style={{
-                          fontSize: 9.5,
-                          fontWeight: 900,
-                          background: e.rank === 1 ? '#b91c1c' : e.rank === 2 ? '#475569' : '#92400e',
-                          color: '#fef08a',
-                          border: '1px solid rgba(253,224,71,0.55)',
-                          padding: '0 5px',
-                          borderRadius: 999,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {rankTag}
-                      </span>
-                    )}
-                    {!isPortrait && e.title && (
-                      <span
-                        style={{
-                          fontSize: 10,
-                          background: '#991b1b',
-                          color: '#fde68a',
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {e.title}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: isPortrait ? 7 : 5,
-                      marginTop: isPortrait ? 2 : 0,
-                      fontSize: isPortrait ? 10.5 : 11,
-                      color: '#cbb78e',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>累计胜局：{e.wins} 场</span>
-                    {isPortrait && e.title && (
-                      <span
-                        style={{
-                          fontSize: 9.5,
-                          background: '#991b1b',
-                          color: '#fde68a',
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          lineHeight: '13px',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {e.title}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div
-                title={`${e.score.toLocaleString()} 金币`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: 15,
-                  fontWeight: 900,
-                  color: '#fde047',
-                  fontVariantNumeric: 'tabular-nums',
-                  flexShrink: 0,
-                }}
-              >
-                <GoldCoinSVG size={15} />
-                {formatAssetAmount(e.score)}
-              </div>
-            </div>
-          );
-        })}
+      }>
+      <div ref={controls} style={{ position: 'sticky', top: short ? -8 : -12, zIndex: 3,
+        marginTop: short ? -8 : -12, padding: '8px 0 6px', background: 'linear-gradient(#421b0d, #281007)',
+        borderBottom: '1px solid rgba(245,203,92,.35)' }}>
+        <div role="group" aria-label="排行榜切换" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: narrow ? 4 : 8 }}>
+          {(Object.keys(leaderboardTabs) as LeaderboardType[]).map(key => (
+            <button key={key} type="button" aria-pressed={type === key} className={type === key ? 'btn-gold' : 'btn-wood'}
+              style={buttonStyle} onClick={() => { if (type !== key) onTypeChange(key); }}>
+              {leaderboardTabs[key]}
+            </button>
+          ))}
+          <button type="button" className="btn-wood" disabled={loading} onClick={onRefresh} style={buttonStyle}>
+            {loading ? '加载中' : error ? '重试' : '刷新'}
+          </button>
+        </div>
+        <div style={{ marginTop: 6, color: '#eed4a5', fontSize: 12, textAlign: 'center' }}>{rule}</div>
       </div>
+      {loading || error || !entries.length ? (
+        <div role={error && !loading ? 'alert' : 'status'} style={{ padding: '24px 8px', textAlign: 'center',
+          color: error && !loading ? '#fecaca' : '#f5e2ba', fontSize: 14, overflowWrap: 'anywhere' }}>
+          {loading ? '正在加载排行榜…' : error || `${leaderboardTabs[type]}暂无排名`}
+        </div>
+      ) : (
+        <ol style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, display: 'grid', gap: 5 }}>
+          {entries.slice(0, 50).map(entry => {
+            const mine = entry.userId === self?.userId;
+            const { rank } = entry;
+            const top = rank === 1 || rank === 2 || rank === 3;
+            return (
+              <li key={entry.userId} style={{ display: 'grid', gridTemplateColumns: '30px 34px minmax(0, 1fr)',
+                alignItems: 'center', gap: narrow ? 5 : 10, padding: short ? '6px 8px' : '8px 5px', borderRadius: 10,
+                border: mine ? '1px solid #6ee7b7' : '1px solid rgba(230,182,71,.3)',
+                background: mine ? 'rgba(13,85,61,.65)' : top ? 'linear-gradient(95deg,#762916,#49260e,#271006)' : 'rgba(18,6,4,.56)' }}>
+                <strong style={{ textAlign: 'center', color: '#f5dba3', fontSize: 14 }}>
+                  {top ? <RankChaliceBadge rank={rank} /> : rank}
+                </strong>
+                <PlayerAvatar seed={entry.avatar || 'portrait-player'} size={34} frameTier={mine ? 'jade' : 'standard'} />
+                <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) auto',
+                  alignItems: 'center', gap: '2px 10px', fontSize: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, color: '#fff8ea' }}>
+                    <strong title={entry.nickname} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {entry.nickname}
+                    </strong>
+                    {mine && <strong style={{ flexShrink: 0, fontSize: 12, color: '#a7f3d0' }}>我</strong>}
+                  </div>
+                  <strong style={{ ...numberStyle, gridArea: narrow ? 'auto' : '1 / 2 / 3 / 3',
+                    color: type === 'score' && entry.score < 0 ? '#ffb4a8' : numberStyle.color }}>
+                    {leaderboardValue(entry, type)}
+                  </strong>
+                  {type !== 'gold' && (
+                    <span style={{ fontSize: 12, color: '#e7cda1', overflowWrap: 'anywhere' }}>
+                      共 {entry.games.toLocaleString('zh-CN')} 场 · 胜率 {entry.winRate}%
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </ModalShell>
   );
 };

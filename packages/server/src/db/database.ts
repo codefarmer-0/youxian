@@ -130,6 +130,13 @@ export class AppDatabase {
         updated_at INTEGER NOT NULL
       );
 
+      CREATE INDEX IF NOT EXISTS idx_rank_gold ON users(gold DESC, total_wins DESC, id, banned_until)
+        WHERE role != 'admin';
+      CREATE INDEX IF NOT EXISTS idx_rank_wins ON users(total_wins DESC, total_score DESC, id, banned_until)
+        WHERE role != 'admin' AND total_games > 0;
+      CREATE INDEX IF NOT EXISTS idx_rank_score ON users(total_score DESC, total_wins DESC, id, banned_until)
+        WHERE role != 'admin' AND total_games > 0;
+
       CREATE TABLE IF NOT EXISTS refresh_tokens (
         token_hash TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,

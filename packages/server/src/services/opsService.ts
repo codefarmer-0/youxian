@@ -1,6 +1,8 @@
 import type {
   Announcement,
   LeaderboardEntry,
+  LeaderboardType,
+  PlayerLeaderboard,
   MatchHistoryItem,
   ReplayActionStep,
   ReplayRecord,
@@ -377,43 +379,53 @@ export class OpsService {
     };
   }
 
-  public getLeaderboard(type: 'gold' | 'wins' | 'score' = 'gold', limit = 50): LeaderboardEntry[] {
+  public getLeaderboard(type: LeaderboardType = 'gold', limit = 50): LeaderboardEntry[] {
+    return this.readLeaderboard(type, limit).entries;
+  }
+
+  public getPlayerLeaderboard(type: LeaderboardType, userId: string): PlayerLeaderboard {
+    return this.readLeaderboard(type, 50, userId);
+  }
+
+  private readLeaderboard(type: LeaderboardType, limit: number, userId?: string): PlayerLeaderboard {
     const safeLimit = parsePositiveIntLimit(limit, 50, 100);
-    const orderBy =
-      type === 'wins'
-        ? 'total_wins DESC, total_score DESC'
-        : type === 'score'
-          ? 'total_score DESC, total_wins DESC'
-          : 'gold DESC, total_wins DESC';
-
-    const rows = this.db.db
-      .prepare(
-        `SELECT id, nickname, avatar, gold, total_games, total_wins, total_score
-         FROM users
-         WHERE banned_until <= ? AND role != 'admin'
-         ORDER BY ${orderBy}
-         LIMIT ?`
-      )
-      .all(Date.now(), safeLimit) as Array<{
-      id: string;
-      nickname: string;
-      avatar: string;
-      gold: number;
-      total_games: number;
-      total_wins: number;
-      total_score: number;
-    }>;
-
-    return rows.map((r, idx) => ({
-      rank: idx + 1,
+    const primary = type === 'wins' ? 'total_wins' : type === 'score' ? 'total_score' : 'gold';
+    const secondary = type === 'wins' ? 'total_score' : 'total_wins';
+    const order = `${primary} DESC, ${secondary} DESC, id ASC`;
+    // The public endpoint historically includes new accounts in every category.
+    const played = userId && type !== 'gold' ? 'AND total_games > 0' : '';
+    const eligible = `role != 'admin' AND banned_until <= :now ${played}`;
+    const fields = 'id, nickname, avatar, gold, total_games, total_wins, total_score';
+    const top = `SELECT ${fields} FROM users WHERE ${eligible} ORDER BY ${order} LIMIT :limit`;
+    // Only count players ahead when this user is outside the visible page. Both
+    // results use the same database snapshot, including the tie-break by id.
+    const personal = `WITH leaders AS (${top})
+      SELECT *, NULL AS place FROM leaders
+      UNION ALL
+      SELECT ${fields}, 1 + (
+        SELECT COUNT(*) FROM users WHERE ${eligible} AND ${primary} >= me.${primary}
+          AND (${primary} > me.${primary} OR ${secondary} > me.${secondary}
+            OR (${secondary} = me.${secondary} AND id < me.id))
+      ) AS place FROM users me
+      WHERE id = :userId AND ${eligible} AND NOT EXISTS (SELECT 1 FROM leaders WHERE id = :userId)
+      ORDER BY ${order}`;
+    const params = { now: Date.now(), limit: safeLimit };
+    const rows = (userId
+      ? this.db.db.prepare(personal).all({ ...params, userId })
+      : this.db.db.prepare(top).all(params)) as Array<Pick<UserRow,
+      'id' | 'nickname' | 'avatar' | 'gold' | 'total_games' | 'total_wins' | 'total_score'> & { place?: number | null }>;
+    const entries = rows.map((r, index) => ({
+      rank: r.place ?? index + 1,
       userId: r.id,
       nickname: r.nickname,
       avatar: r.avatar,
       gold: r.gold,
+      totalGames: r.total_games,
       totalWins: r.total_wins,
       totalScore: r.total_score,
       winRate: r.total_games > 0 ? Number(((r.total_wins / r.total_games) * 100).toFixed(1)) : 0,
     }));
+    return { entries: entries.slice(0, safeLimit), self: entries.find(entry => entry.userId === userId) ?? null };
   }
 
   public listActiveAnnouncements(): Announcement[] {

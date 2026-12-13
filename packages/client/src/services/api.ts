@@ -7,7 +7,8 @@ import type {
   ClubOverview,
   ClubMember,
   DailyCheckInStatus,
-  LeaderboardEntry,
+  LeaderboardType,
+  PlayerLeaderboard,
   LedgerEntry,
   TaskItem,
   MatchHistoryItem,
@@ -316,8 +317,8 @@ export const api = {
 
   getAnnouncements: () => request<Announcement[]>('/api/announcements'),
 
-  getLeaderboard: (type: 'gold' | 'wins' | 'score' = 'gold') =>
-    request<LeaderboardEntry[]>(`/api/leaderboard?type=${type}`),
+  getLeaderboard: (type: LeaderboardType, signal: AbortSignal) =>
+    request<PlayerLeaderboard>(`/api/leaderboard/me?type=${type}`, { signal }),
 
   // ---- Clubs / Teahouse ----
   getMyClubs: async (signal: AbortSignal) => {

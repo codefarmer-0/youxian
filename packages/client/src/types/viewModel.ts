@@ -377,7 +377,9 @@ export interface LeaderboardEntryVM {
   userId: string;
   nickname: string;
   avatar: string;
+  gold: number;
   score: number;
   wins: number;
-  title?: string;
+  games: number;
+  winRate: number;
 }

@@ -398,14 +398,17 @@ export function createApiHandler(ctx: ApiContext) {
         return;
       }
 
-      if (method === 'GET' && pathname === '/api/leaderboard') {
+      if (method === 'GET' && (pathname === '/api/leaderboard' || pathname === '/api/leaderboard/me')) {
         const typeParam = urlObj.searchParams.get('type');
         const type = typeParam === 'wins' || typeParam === 'score' ? typeParam : 'gold';
         const limit = parsePositiveIntLimit(urlObj.searchParams.get('limit'), 50, 100);
+        const data = pathname === '/api/leaderboard/me'
+          ? ctx.ops.getPlayerLeaderboard(type, requireAuth(req).id)
+          : ctx.ops.getLeaderboard(type, limit);
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.ops.getLeaderboard(type, limit) },
+          { ok: true, data },
           ctx.config.corsOrigin
         );
         return;

@@ -541,16 +541,18 @@ export function clubToVM(club: ClubInfo & Partial<ClubOverview>): TeahouseClubVM
   };
 }
 
-export function leaderboardToVM(entries: LeaderboardEntry[]): LeaderboardEntryVM[] {
-  return entries.map((e) => ({
+export function leaderboardToVM(e: LeaderboardEntry): LeaderboardEntryVM {
+  return {
     rank: e.rank,
     userId: e.userId,
     nickname: e.nickname,
     avatar: e.avatar || e.userId,
-    score: e.gold,
+    gold: e.gold,
+    score: e.totalScore,
     wins: e.totalWins,
-    title: e.rank === 1 ? '攸县雀神' : e.rank <= 3 ? '碰胡大师' : undefined,
-  }));
+    games: e.totalGames,
+    winRate: e.winRate,
+  };
 }
 
 export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {

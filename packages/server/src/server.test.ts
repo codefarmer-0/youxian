@@ -19,6 +19,7 @@ import {
   type MatchHistoryItem,
   type MatchSummary,
   type PlayerActionInput,
+  type PlayerLeaderboard,
   type ReplayRecord,
   type RoundResult,
   type SanitizedGameState,
@@ -2865,6 +2866,49 @@ test('Admin console API: bootstrap admin login, users search/paging, resource de
     if (!ninthAttempt.body.ok) {
       assert.equal(ninthAttempt.body.code, 'ADMIN_LOGIN_RATE_LIMITED');
     }
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Player rankings return a stable personal place beyond the top 50 and only count settled competitors', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    const guest = await api<{ user: { id: string }; tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest');
+    assert.ok(guest.body.ok);
+    const token = guest.body.data.tokens.accessToken;
+    const player = guest.body.data.user.id;
+    app.db.db.prepare('UPDATE users SET gold = 0 WHERE id = ?').run('user_demo_1');
+    const url = '/api/leaderboard/me';
+    assert.equal((await api(baseUrl, 'GET', url)).status, 401);
+    const read = async (type: string) => {
+      const res = await api<PlayerLeaderboard>(baseUrl, 'GET', `${url}?type=${type}`, { token });
+      assert.ok(res.body.ok);
+      return res.body.data;
+    };
+    assert.equal((await read('wins')).self, null);
+    const insert = app.db.db.prepare(`INSERT INTO users
+      (id, nickname, total_games, total_wins, total_score, gold, created_at, updated_at)
+      VALUES (?, '同名牌友', 3, 2, 100, 50000, 0, 0)`);
+    for (let i = 60; i > 0; i--) insert.run(`player-${String(i).padStart(2, '0')}`);
+    app.db.db.prepare('UPDATE users SET banned_until = ? WHERE id = ?').run(Date.now() + 60000, 'player-01');
+    app.db.db.prepare('UPDATE users SET total_games = 4, total_wins = 1, total_score = -25 WHERE id = ?').run(player);
+    for (const type of ['wins', 'score', 'gold']) {
+      const { entries, self } = await read(type);
+      assert.equal(entries.length, 50);
+      assert.equal(entries[0].userId, 'player-02');
+      assert.equal(entries[49].userId, 'player-51');
+      assert.equal(entries[0].winRate, 66.7);
+      assert.equal(self?.userId, player);
+      assert.equal(self?.rank, 60);
+      assert.equal(self?.totalScore, -25);
+      assert.equal(self?.totalGames, 4);
+      assert.equal(self?.winRate, 25);
+    }
+    app.db.db.prepare('UPDATE users SET total_score = 101 WHERE id = ?').run(player);
+    const updated = await read('score');
+    assert.deepEqual(updated.self, updated.entries[0]);
+    assert.equal((await read('wins')).self?.rank, 60);
   } finally {
     await app.stop();
   }

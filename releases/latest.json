@@ -1,17 +1,17 @@
 {
-  "version": "2.11.9",
-  "versionCode": 29,
+  "version": "2.11.10",
+  "versionCode": 30,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "签到和补助显示刷新时间、七日进度与实际奖励，跨日或返回前台自动同步。",
-    "修复新一轮签到仍显示已领取的问题，优化断网后余额核对和单机奖励保存。"
+    "排行榜可切换金币余额、累计胜场、累计总分，显示全服前 50 名和个人实际名次。",
+    "修正同名玩家和重复头像显示，支持刷新、失败重试和小屏横竖切换。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=cdee8cc50392",
-  "sizeBytes": 6712728,
-  "sha256": "cdee8cc5039224366e74a40f1efd16bbff6b62850f98c047cbd5dff345dd558c",
-  "builtAt": "2026-12-13T08:27:20Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=a9a6afb99467",
+  "sizeBytes": 6713151,
+  "sha256": "a9a6afb9946779fbf9936ab030580bc362b2aa51e7bd67af6842c36705a967f2",
+  "builtAt": "2026-12-13T08:38:49Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

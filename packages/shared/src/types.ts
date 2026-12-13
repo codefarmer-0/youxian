@@ -564,6 +564,13 @@ export interface Announcement {
   createdAt: string;
 }
 
+export type LeaderboardType = 'gold' | 'wins' | 'score';
+
+export interface PlayerLeaderboard {
+  entries: LeaderboardEntry[];
+  self: LeaderboardEntry | null;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
@@ -571,6 +578,7 @@ export interface LeaderboardEntry {
   avatar: string;
   gold: number;
   totalWins: number;
-  totalScore?: number;
+  totalScore: number;
+  totalGames: number;
   winRate: number;
 }
