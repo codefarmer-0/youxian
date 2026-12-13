@@ -21,7 +21,7 @@ export type ClientMessage =
   | { type: 'AUTH'; token: string }
   | { type: 'PING'; ts: number }
   | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string }
-  | { type: 'JOIN_ROOM'; roomCode: string }
+  | { type: 'JOIN_ROOM'; roomCode: string; requestId?: string }
   | { type: 'LEAVE_ROOM' }
   | { type: 'READY'; ready: boolean }
   | { type: 'START_GAME'; fillAi?: boolean }
@@ -65,7 +65,7 @@ export type ServerMessage =
   | { type: 'AUTH_OK'; userId: string; activeRoomCode?: string }
   | { type: 'AUTH_ERROR'; code: string; message: string }
   | { type: 'PONG'; ts: number; serverTime: number }
-  | { type: 'ERROR'; code: string; message: string }
+  | { type: 'ERROR'; code: string; message: string; requestId?: string }
   | { type: 'ROOM_STATE'; serverTime?: number; room: RoomSnapshot }
   | { type: 'GAME_STATE'; serverTime?: number; state: SanitizedGameState; turnDeadlineAt: number | null }
   | { type: 'ACTION_EFFECT'; payload: ActionEffectPayload }

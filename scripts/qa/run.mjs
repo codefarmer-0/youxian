@@ -25,6 +25,7 @@ await build({
   absWorkingDir: root,
   stdin: {
     contents: `export * from './offlinePractice'; export * from './offlineStorage';
+      export { parseRoomInvite } from './roomInvite';
       export { buildTableStateVM, matchHistoryToVM, replayRecordToMatchRecordVM } from './adapters';`,
     resolveDir: join(root, 'packages/client/src/services'),
   },

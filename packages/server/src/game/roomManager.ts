@@ -529,7 +529,7 @@ export class RoomManager implements RoomApiHooks {
     const code = roomCode.trim();
     const room = this.roomsByCode.get(code);
     if (!room) {
-      throw new HttpError(404, 'ROOM_NOT_FOUND', `Room ${code} does not exist`);
+      throw new HttpError(404, 'ROOM_NOT_FOUND', '房间不存在或已解散，请核对房号');
     }
 
     if (room.config.clubId) {
@@ -549,13 +549,13 @@ export class RoomManager implements RoomApiHooks {
     if (existingCode && existingCode !== code) {
       const existing = this.roomsByCode.get(existingCode);
       if (existing && existing.status !== 'FINISHED') {
-        throw new HttpError(409, 'ALREADY_IN_ROOM', `Already seated in room ${existingCode}`);
+        throw new HttpError(409, 'ALREADY_IN_ROOM', `你已在房间 ${existingCode}，请先退出原房间`);
       }
       this.userRoomCode.delete(user.id);
     }
 
     if (room.status !== 'WAITING') {
-      throw new HttpError(409, 'ROOM_ALREADY_STARTED', 'Room has already started');
+      throw new HttpError(409, 'ROOM_ALREADY_STARTED', '房间已开局，暂时无法加入');
     }
 
     let targetSeat = ALL_SEATS.find((s) => room.players[s] === null);
@@ -564,7 +564,7 @@ export class RoomManager implements RoomApiHooks {
       // automatically replace the last AI seat so friends can join seamlessly.
       const lastAiSeat = [...ALL_SEATS].reverse().find((s) => room.players[s]?.isAi === true);
       if (lastAiSeat === undefined) {
-        throw new HttpError(409, 'ROOM_FULL', 'Room is full');
+        throw new HttpError(409, 'ROOM_FULL', '房间已满，请换个房间');
       }
       targetSeat = lastAiSeat;
     }

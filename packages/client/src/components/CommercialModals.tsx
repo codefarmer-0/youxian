@@ -767,6 +767,7 @@ export const TeahouseModal: React.FC<{
   onLeaveClub?: (clubId: string) => Promise<void>;
   onDissolveClub?: (clubId: string) => Promise<void>;
   onQuickStartTable: (club: TeahouseClubVM) => void;
+  joiningRoomCode?: string | null;
   onJoinTable: (roomCode: string) => void;
   onClose: () => void;
 }> = ({
@@ -780,6 +781,7 @@ export const TeahouseModal: React.FC<{
   onLeaveClub,
   onDissolveClub,
   onQuickStartTable,
+  joiningRoomCode,
   onJoinTable,
   onClose,
 }) => {
@@ -791,7 +793,7 @@ export const TeahouseModal: React.FC<{
   const [joinCode, setJoinCode] = useState('');
   const inFlight = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
-  const busy = pending !== null;
+  const busy = pending !== null || joiningRoomCode != null;
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmClubId, setConfirmClubId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
@@ -1314,7 +1316,7 @@ export const TeahouseModal: React.FC<{
                         className="btn-jade"
                         style={actionStyle}
                       >
-                        {isPlaying ? '对局中' : tb.players >= tb.maxPlayers ? '已满座' : '立即入座'}
+                        {joiningRoomCode === tb.roomCode ? '正在入座' : isPlaying ? '对局中' : tb.players >= tb.maxPlayers ? '已满座' : '立即入座'}
                       </button>
                     </div>
                     );

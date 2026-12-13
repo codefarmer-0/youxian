@@ -411,6 +411,9 @@ export const App: React.FC = () => {
     }
   }, [modal]);
   const [onlineRequiredFeature, setOnlineRequiredFeature] = useState<string>('联机功能');
+  const joinSequence = useRef(0);
+  const pendingJoin = useRef<{ id: string; timer: number; fromClub: boolean } | null>(null);
+  const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
 
   // Online Commercial Data
@@ -444,6 +447,18 @@ export const App: React.FC = () => {
       setGlobalToast((cur) => (cur === text ? null : cur));
     }, 2800);
   }, []);
+
+  const finishJoin = useCallback((error: string | null) => {
+    const request = pendingJoin.current;
+    if (!request) return;
+    window.clearTimeout(request.timer);
+    pendingJoin.current = null;
+    setJoiningRoomCode(null);
+    setJoinError(error);
+    if (error && request.fromClub) showToast(error);
+  }, [showToast]);
+
+  useEffect(() => () => window.clearTimeout(pendingJoin.current?.timer), []);
 
   const pushFx = useCallback((fx: ActionFxVM) => {
     setActionFx((prev) => [...prev.filter((f) => f.seatIndex !== fx.seatIndex), fx]);
@@ -669,7 +684,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     setWsStatus(gameWs.status);
-    const offStatus = gameWs.onStatus(setWsStatus);
+    const offStatus = gameWs.onStatus(status => {
+      setWsStatus(status);
+      if (status !== 'connected') finishJoin('连接中断，请在重连后重试');
+    });
     const offMsg = gameWs.onMessage((msg: ServerMessage) => {
       switch (msg.type) {
         case 'AUTH_ERROR':
@@ -715,7 +733,7 @@ export const App: React.FC = () => {
           setModal((prev) =>
             prev === 'createRoom' || prev === 'joinRoom' || prev === 'teahouse' ? null : prev,
           );
-          setJoinError(null);
+          finishJoin(null);
           break;
         case 'GAME_STATE': {
           inFlightActionRef.current = null;
@@ -983,12 +1001,23 @@ export const App: React.FC = () => {
           }
           break;
         case 'ERROR':
+          if (msg.requestId !== undefined && msg.requestId !== pendingJoin.current?.id) {
+            // The last seat can succeed before automatic start fails.
+            if (msg.code === 'INSUFFICIENT_ROOM_CARDS' && onlineRoomRef.current) showToast(msg.message);
+            break;
+          }
+          if (pendingJoin.current && (msg.requestId !== undefined || [
+            'INVALID_ROOM_CODE', 'ROOM_NOT_FOUND', 'ROOM_FULL', 'ALREADY_IN_ROOM', 'ROOM_ALREADY_STARTED',
+            'NOT_CLUB_MEMBER', 'INSUFFICIENT_ROOM_CARDS', 'RATE_LIMITED',
+          ].includes(msg.code))) {
+            finishJoin(msg.code === 'RATE_LIMITED' ? '操作太快，请稍后重试' : msg.message);
+            break;
+          }
           setMatchingState(prev => {
             if (!prev || prev.queueCount === 0 || msg.code === 'NOT_IN_MATCH_QUEUE') return null;
             return { ...prev, pending: undefined };
           });
           inFlightActionRef.current = null;
-          setJoinError(msg.message);
           showToast(msg.message);
           break;
       }
@@ -997,7 +1026,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
+  }, [finishJoin, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -1243,13 +1272,21 @@ export const App: React.FC = () => {
   );
 
   const handleJoinRoom = (code: string) => {
-    if (appMode !== 'online' || wsStatus !== 'connected') {
-      setJoinError('当前未连接联机服务器');
-      if (modal === 'teahouse') showToast('当前未连接联机服务器');
+    if (pendingJoin.current) return;
+    const id = `join-${++joinSequence.current}`;
+    const fromClub = modal === 'teahouse';
+    if (appMode !== 'online' || !gameWs.send({ type: 'JOIN_ROOM', roomCode: code, requestId: id })) {
+      const message = '当前未连接服务器，请在重连后重试';
+      setJoinError(message);
+      if (fromClub) showToast(message);
       return;
     }
+    const timer = window.setTimeout(() => {
+      if (pendingJoin.current?.id === id) finishJoin('加入超时，请重试');
+    }, 8000);
+    pendingJoin.current = { id, timer, fromClub };
+    setJoiningRoomCode(code);
     setJoinError(null);
-    gameWs.send({ type: 'JOIN_ROOM', roomCode: code });
   };
 
   // ---- Active Profile & Table View Model ----
@@ -2337,7 +2374,9 @@ export const App: React.FC = () => {
 
       {modal === 'joinRoom' && (
         <JoinRoomModal
-          onClose={() => setModal(null)}
+          onClose={() => { if (!pendingJoin.current) setModal(null); }}
+          joining={joiningRoomCode !== null}
+          onEdit={() => setJoinError(null)}
           onJoin={handleJoinRoom}
           error={joinError}
         />
@@ -2369,8 +2408,9 @@ export const App: React.FC = () => {
               },
             });
           }}
-          onJoinTable={(roomCode) => handleJoinRoom(roomCode)}
-          onClose={() => setModal(null)}
+          joiningRoomCode={joiningRoomCode}
+          onJoinTable={handleJoinRoom}
+          onClose={() => { if (!pendingJoin.current) setModal(null); }}
         />
       )}
 

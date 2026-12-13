@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createServerApp } from './node_modules/@youxian/server/dist/app.js';
 import { chooseAiActionFromSanitized, getDiscardableTiles, replayRoundFrames } from '@youxian/shared';
-import { buildTableStateVM, matchHistoryToVM, replayRecordToMatchRecordVM } from './client.mjs';
+import { buildTableStateVM, matchHistoryToVM, parseRoomInvite, replayRecordToMatchRecordVM } from './client.mjs';
 import { goldCases, matchGold, checkGoldRound } from './gold.mjs';
 import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
@@ -53,6 +53,11 @@ async function connect(url, seat, token) {
   return {
     seat, userId, socket, send, receive,
     get snapshot() { return snapshot; },
+    join(roomCode, requestId) {
+      const join = { roomCode, requestId };
+      events.push({ seat, join });
+      send('JOIN_ROOM', join);
+    },
     toggle(enabled, roomId) {
       events.push({ seat, toggle: { enabled, roomId } });
       send('TOGGLE_AUTO_PLAY', { enabled, roomId });
@@ -344,6 +349,60 @@ async function checkHistory(log, api, room, clients) {
   }
 }
 
+function checkInvites(log, roomCode) {
+  const invitation = `邀请你加入，房间号：${roomCode}`;
+  log.invites = [];
+  for (const [text, expected] of [
+    ['012345', '012345'], ['０１２３４５', '012345'],
+    ['012 345', '012345'], ['012-345', '012345'],
+    ['房号：012345', '012345'], ['房间 012345', '012345'],
+    ['房号为012345，请入座', '012345'], [invitation, roomCode],
+    ['', null], ['12345', null], ['1234567', null], ['123a45', null],
+    ['房号：1234567', null], ['房间号：123456，房号为654321', null],
+    ['13812345678', null], ['房间号：13812345678', null],
+    ['房间号：138 123 45678', null], ['房号：１３８ １２３ ４５６７８', null],
+    ['验证码：123456', null], ['房号123456，验证码654321', null],
+  ]) {
+    const actual = parseRoomInvite(text);
+    log.invites.push({ text, expected, actual });
+    assert.equal(actual, expected, `parseRoomInvite(${JSON.stringify(text)})`);
+    count('inviteCases');
+  }
+  return parseRoomInvite(invitation);
+}
+
+async function expectJoinError(client, roomCode, code, requestId) {
+  client.join(roomCode, requestId);
+  const error = await client.receive('ERROR');
+  assert.equal(error.code, code);
+  assert.equal(error.requestId, requestId);
+  count(requestId === undefined ? 'legacyJoinErrors' : 'joinErrorsWithId');
+}
+
+async function checkJoinErrors(app, clients, created, config) {
+  const [, guest, , other] = clients;
+  const missing = created.roomCode === '123456' ? '654321' : '123456';
+  assert.ok(!app.rooms.roomsByCode.has(missing));
+  await expectJoinError(guest, missing, 'ROOM_NOT_FOUND', 'join-missing');
+  for (const code of ['12345', '1234567', '12a456']) {
+    await expectJoinError(guest, code, 'INVALID_ROOM_CODE', `join-invalid-${code}`);
+  }
+  await expectJoinError(guest, missing, 'ROOM_NOT_FOUND');
+
+  other.send('CREATE_ROOM', { config });
+  const { room: second } = await other.receive('ROOM_STATE');
+  assert.notEqual(second.roomId, created.roomId);
+  await expectJoinError(other, created.roomCode, 'ALREADY_IN_ROOM', 'join-other-table');
+  for (const [room, owner] of [[created, clients[0]], [second, other]]) {
+    const current = app.rooms.getRoomInfo(room.roomCode);
+    assert.deepEqual(current.players.map(p => p?.userId ?? null), [owner.userId, null, null, null]);
+  }
+  other.send('LEAVE_ROOM');
+  other.send('PING', { ts: 46 });
+  await other.receive('PONG');
+  assert.ok(!app.rooms.roomsByCode.has(second.roomCode));
+}
+
 async function openFriendRoom(log, app, clients, api) {
   const n = stats.matches;
   const aa = n % 3 === 0;
@@ -371,6 +430,11 @@ async function openFriendRoom(log, app, clients, api) {
   assert.equal(created.config.scoreCap, config.scoreCap);
   const { roomCode } = created;
   const room = app.rooms.roomsByCode.get(roomCode);
+  let inviteCode;
+  if (n === 1) {
+    inviteCode = checkInvites(log, roomCode);
+    await checkJoinErrors(app, clients, created, config);
+  }
   const tables = () => clubApi(0, `/${clubId}/tables`);
   if (clubId) {
     for (const [key, value] of Object.entries({ ...config, clubId, roomMode: 'CLUB' })) {
@@ -385,7 +449,7 @@ async function openFriendRoom(log, app, clients, api) {
     if (clubId) {
       const pending = await clubApi(client.seat, `/${clubId}/join`, {});
       assert.equal(pending.status, 'PENDING');
-      client.send('JOIN_ROOM', { roomCode });
+      client.join(roomCode);
       assert.equal((await client.receive('ERROR')).code, 'NOT_CLUB_MEMBER');
       assert.ok(!room.players.some(p => p?.userId === client.userId));
       count('clubPendingDenied');
@@ -397,10 +461,22 @@ async function openFriendRoom(log, app, clients, api) {
       log.fees.waiting = cardBalances(app, clients);
       assert.deepEqual(log.fees.waiting, log.fees.before);
     }
-    client.send('JOIN_ROOM', { roomCode });
+    const viaInvite = n === 1 && client.seat === 1;
+    if (viaInvite) client.join(inviteCode, 'join-invite');
+    else client.join(roomCode);
     const { room: waiting } = await client.receive('ROOM_STATE');
     assert.equal(waiting.roomId, created.roomId);
     assert.equal(waiting.players[client.seat].userId, client.userId);
+    if (viaInvite) {
+      client.join(roomCode, 'join-retry');
+      const { room: retry } = await client.receive('ROOM_STATE');
+      const expected = [clients[0].userId, client.userId, null, null];
+      for (const snapshot of [waiting, retry, app.rooms.getRoomInfo(roomCode)]) {
+        assert.equal(snapshot.roomId, created.roomId);
+        assert.deepEqual(snapshot.players.map(p => p?.userId ?? null), expected);
+      }
+      count('duplicateJoin');
+    }
     if (clubId) count('clubApprovedSeated');
     if (aa) {
       assert.equal(waiting.players[client.seat].isReady, false);
@@ -704,6 +780,10 @@ if (gold) {
   assert.equal(stats.goldSettlements, 48);
   assert.equal(stats.replaysChecked, 12);
 } else {
+  assert.equal(stats.inviteCases, 20);
+  assert.equal(stats.joinErrorsWithId, 5);
+  assert.equal(stats.legacyJoinErrors, 1);
+  assert.equal(stats.duplicateJoin, 1);
   assert.equal(stats.dissolveRejected, 2);
   assert.equal(stats.dissolveIgnored, 10);
   assert.equal(stats.staleVoteIgnored, 1);

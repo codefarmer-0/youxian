@@ -204,8 +204,8 @@ export function attachWebSocketServer(params: {
             rooms.createFriendRoom(user, { config: msg.config, clubId: msg.clubId });
             break;
           case 'JOIN_ROOM':
-            if (typeof msg.roomCode !== 'string') {
-              throw new HttpError(400, 'INVALID_ROOM_CODE', 'roomCode must be a string');
+            if (typeof msg.roomCode !== 'string' || !/^\d{6}$/.test(msg.roomCode.trim())) {
+              throw new HttpError(400, 'INVALID_ROOM_CODE', '请输入 6 位数字房间号');
             }
             rooms.joinRoom(user, msg.roomCode);
             break;
@@ -330,7 +330,9 @@ export function attachWebSocketServer(params: {
       } catch (err) {
         const code = err instanceof HttpError ? err.code : 'INTERNAL_ERROR';
         const message = err instanceof Error ? err.message : 'Unexpected server error';
-        safeSend(ws, { type: 'ERROR', code, message });
+        const requestId = msg.type === 'JOIN_ROOM' && typeof msg.requestId === 'string' && msg.requestId.length <= 64
+          ? msg.requestId : undefined;
+        safeSend(ws, { type: 'ERROR', code, message, requestId });
       }
     });
 

@@ -22,6 +22,7 @@ import {
 import { useViewport } from '../utils/fullscreen';
 import { detectWebGLSupport } from '../utils/webglSupport';
 import { api } from '../services/api';
+import { parseRoomInvite } from '../services/roomInvite';
 import { APP_VERSION, APP_VERSION_CODE, type UpdateCheckResult } from '../services/updater';
 import { formatAssetAmount } from './CurrencyUI';
 import { TileSVG } from './TileSVG';
@@ -392,147 +393,205 @@ export const JoinRoomModal: React.FC<{
   onJoin: (code: string) => void;
   joining?: boolean;
   error?: string | null;
-}> = ({ onClose, onJoin, joining = false, error }) => {
+  onEdit?: () => void;
+}> = ({ onClose, onJoin, joining = false, error, onEdit }) => {
   const [digits, setDigits] = useState('');
+  const [pasteError, setPasteError] = useState('');
+  const [reading, setReading] = useState(false);
+  const readVersion = React.useRef(0);
   const vp = useViewport();
-  const isCompactH = vp.height <= 450;
+  const sideBySide = vp.width >= 540 && vp.height <= 480;
+  const complete = digits.length === 6;
 
-  const pushDigit = (d: string) => {
-    soundEngine.playClick();
-    if (joining || digits.length >= 6) return;
-    const next = digits + d;
+  React.useLayoutEffect(() => {
+    if (joining) {
+      setReading(false);
+      setPasteError('');
+    }
+    return () => { readVersion.current++; };
+  }, [joining]);
+
+  const edit = (next: string) => {
+    readVersion.current++;
+    setReading(false);
+    setPasteError('');
     setDigits(next);
-    if (next.length === 6) onJoin(next);
+    onEdit?.();
+  };
+
+  const pressKey = (key: string) => {
+    if (joining) return;
+    soundEngine.playClick();
+    if (key === '清空' || key === '退格') {
+      edit(key === '清空' ? '' : digits.slice(0, -1));
+    } else if (!complete) {
+      const next = digits + key;
+      edit(next);
+      if (next.length === 6) onJoin(next);
+    }
+  };
+
+  const confirm = () => {
+    if (joining || reading || !complete) return;
+    soundEngine.playClick();
+    setPasteError('');
+    onJoin(digits);
+  };
+
+  const fillInvite = (text: string) => {
+    const code = parseRoomInvite(text);
+    if (code) {
+      edit(code);
+    } else {
+      readVersion.current++;
+      setReading(false);
+      setPasteError('未识别到房号，请核对或手动输入');
+    }
+  };
+
+  const readClipboard = async () => {
+    if (joining || reading) return;
+    soundEngine.playClick();
+    const version = ++readVersion.current;
+    setReading(true);
+    setPasteError('');
+    try {
+      const text = await navigator.clipboard.readText();
+      if (version === readVersion.current) fillInvite(text);
+    } catch {
+      if (version !== readVersion.current) return;
+      setReading(false);
+      setPasteError('无法读取剪贴板，请手动输入房号');
+    }
   };
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (joining) return;
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        pushDigit(e.key);
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        soundEngine.playClick();
-        setDigits((s) => s.slice(0, -1));
-      } else if (e.key === 'Enter' && digits.length === 6) {
-        e.preventDefault();
-        onJoin(digits);
+    const onPaste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      if (!joining) fillInvite(event.clipboardData?.getData('text/plain') ?? '');
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (joining || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (/^[0-9]$/.test(event.key) || event.key === 'Backspace') {
+        event.preventDefault();
+        if (!event.repeat || event.key === 'Backspace') pressKey(event.key === 'Backspace' ? '退格' : event.key);
+      } else if (event.key === 'Enter' && complete && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) confirm();
       }
     };
+    window.addEventListener('paste', onPaste);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [joining, digits, onJoin]);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
 
+  const warning = pasteError || error;
+  const hint = complete ? '请核对房号，确认后加入' : '逐位输入 6 位房号后自动加入';
   return (
-    <ModalShell title="加入好友房间" subtitle={isCompactH ? undefined : '请输入 6 位数字房间号'} onClose={onClose} width={380}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: isCompactH ? 5 : 11 }}>
-        <img
-          src="./art/ui_teahouse_jade_plaque.webp"
-          alt="茶楼入座玉牌"
-          draggable={false}
-          decoding="async"
-          loading="lazy"
-          style={{
-            height: isCompactH ? 36 : 54,
-            width: 'auto',
-            objectFit: 'contain',
-            display: 'block',
-            filter: 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65))',
-          }}
-        />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: isCompactH ? 6 : 8, width: '100%' }}>
-          {Array.from({ length: 6 }).map((_, idx) => {
-            const isFilled = Boolean(digits[idx]);
-            const isActiveSlot = idx === digits.length && !joining;
-            return (
-              <div
-                key={idx}
-                style={{
-                  position: 'relative',
-                  height: isCompactH ? 34 : 44,
-                  borderRadius: 8,
-                  border: isFilled
-                    ? '1.5px solid #f5cb5c'
-                    : isActiveSlot
-                      ? '1.5px solid rgba(253, 224, 71, 0.85)'
-                      : '1px solid rgba(230,182,71,0.32)',
-                  background: 'rgba(18, 6, 4, 0.68)',
-                  boxShadow: isActiveSlot
-                    ? 'inset 0 2px 6px rgba(0, 0, 0, 0.75), 0 0 10px rgba(250, 204, 21, 0.28)'
-                    : 'inset 0 2px 6px rgba(0, 0, 0, 0.75)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: isCompactH ? 19 : 22,
-                  fontWeight: 900,
-                  color: '#ffe594',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                {digits[idx] || ''}
-                {isActiveSlot && (
-                  <span
-                    className="join-slot-cursor"
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      bottom: isCompactH ? 3 : 5,
-                      left: '22%',
-                      right: '22%',
-                      height: 2.5,
-                      borderRadius: 999,
-                      background: 'linear-gradient(90deg, transparent, #fde047, transparent)',
-                      boxShadow: '0 0 6px rgba(253, 224, 71, 0.85)',
-                    }}
-                  />
-                )}
-              </div>
-            );
-          })}
+    <ModalShell title="加入好友房间" onClose={onClose} hideClose={joining} width={sideBySide ? 580 : 380}>
+      <div style={{
+        display: 'grid', alignItems: 'center',
+        gridTemplateColumns: sideBySide ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+        gap: sideBySide ? '10px 18px' : 12,
+      }}>
+        <div style={{ display: 'grid', gap: 8, alignSelf: 'end' }}>
+          <div role="group" aria-label={`房号 ${digits.split('').join(' ')}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 5 }}>
+            {Array.from({ length: 6 }).map((_, idx) => {
+              const isFilled = Boolean(digits[idx]);
+              const isActiveSlot = idx === digits.length && !joining;
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    position: 'relative',
+                    height: 44,
+                    borderRadius: 8,
+                    border: isFilled
+                      ? '1.5px solid #f5cb5c'
+                      : isActiveSlot
+                        ? '1.5px solid rgba(253, 224, 71, 0.85)'
+                        : '1px solid rgba(230,182,71,0.32)',
+                    background: 'rgba(18, 6, 4, 0.68)',
+                    boxShadow: isActiveSlot
+                      ? 'inset 0 2px 6px rgba(0, 0, 0, 0.75), 0 0 10px rgba(250, 204, 21, 0.28)'
+                      : 'inset 0 2px 6px rgba(0, 0, 0, 0.75)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 22,
+                    fontWeight: 900,
+                    color: '#ffe594',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {digits[idx] || ''}
+                  {isActiveSlot && (
+                    <span
+                      className="join-slot-cursor"
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        bottom: 5,
+                        left: '22%',
+                        right: '22%',
+                        height: 2.5,
+                        borderRadius: 999,
+                        background: 'linear-gradient(90deg, transparent, #fde047, transparent)',
+                        boxShadow: '0 0 6px rgba(253, 224, 71, 0.85)',
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div role="status" style={{
+            minHeight: 36, lineHeight: '18px', textAlign: 'center', fontSize: 13,
+            overflowWrap: 'anywhere', color: warning && !joining && !reading ? '#ffb6a3' : '#fae8be',
+          }}>
+            {joining ? '正在加入房间，请稍候' : reading ? '正在读取剪贴板…' : warning || hint}
+          </div>
         </div>
-
-        {error && <div style={{ color: '#fca5a5', fontSize: 11.5 }}>{error}</div>}
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 5 : 8, width: '100%' }}>
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '清空', '0', '退格'].map((k) => (
+        <div style={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7,
+          gridColumn: sideBySide ? 2 : 1, gridRow: sideBySide ? '1 / 3' : 'auto',
+        }}>
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '清空', '0', '退格'].map(key => (
             <button
-              key={k}
+              key={key}
               type="button"
-              disabled={joining}
-              onClick={() => {
-                if (k === '清空') {
-                  soundEngine.playClick();
-                  setDigits('');
-                } else if (k === '退格') {
-                  soundEngine.playClick();
-                  setDigits((s) => s.slice(0, -1));
-                } else {
-                  pushDigit(k);
-                }
-              }}
+              disabled={joining || (key.length === 1 ? complete : !digits && !reading && !warning)}
+              onClick={() => pressKey(key)}
               className="btn-wood-tile"
-              style={{ height: isCompactH ? 31 : 40, fontSize: k.length > 1 ? 12.5 : isCompactH ? 16 : 18 }}
+              style={{ height: 46, fontSize: key.length > 1 ? 14 : 20, touchAction: 'manipulation' }}
             >
-              {k}
+              {key}
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          disabled={joining || digits.length !== 6}
-          onClick={() => onJoin(digits)}
-          className={!joining && digits.length === 6 ? 'btn-gold' : 'btn-wood'}
-          style={{
-            width: '100%',
-            height: isCompactH ? 32 : 38,
-            fontSize: isCompactH ? 13 : 14,
-            color: !joining && digits.length === 6 ? undefined : '#cbb78e',
-          }}
-        >
-          {joining ? '正在加入...' : '确认加入'}
-        </button>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9, alignSelf: 'start' }}>
+          <button
+            type="button"
+            className="btn-wood"
+            disabled={joining || reading}
+            onClick={readClipboard}
+            style={{ minHeight: 44, fontSize: 14 }}
+          >
+            {reading ? '读取中…' : '粘贴房号'}
+          </button>
+          <button
+            type="button"
+            disabled={joining || reading || !complete}
+            onClick={confirm}
+            className={complete && !joining && !reading ? 'btn-gold' : 'btn-wood'}
+            style={{ minHeight: 44, fontSize: 14 }}
+          >
+            {joining ? '正在加入…' : error && complete ? '重新加入' : '确认加入'}
+          </button>
+        </div>
       </div>
     </ModalShell>
   );
