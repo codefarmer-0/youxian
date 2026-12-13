@@ -66,7 +66,9 @@ async function stale(client, room, action, round, seq, kind) {
 async function play(log, app, url, clients, tokens) {
   events = log.events;
   const n = stats.matches;
+  const aa = n % 3 === 0;
   clients[0].send('CREATE_ROOM', { config: {
+    payMode: aa ? 'aa' : 'owner',
     totalRounds: 4, allowAiFill: false, baseScore: [1, 2, 5, 10, 20, 50, 100][n % 7],
     xingMode: ['NONE', 'GEN_XING', 'FAN_XING'][n % 3], mustHu: n % 2 === 1,
     enableLianZhong: n % 2 === 0, enableRedBlackHu: n % 3 === 1, enableDuiZiHu: n % 4 === 2,
@@ -76,7 +78,12 @@ async function play(log, app, url, clients, tokens) {
   const room = app.rooms.roomsByCode.get(roomCode);
   for (const client of clients.slice(1)) {
     client.send('JOIN_ROOM', { roomCode });
-    await client.receive('ROOM_STATE');
+    const { room: waiting } = await client.receive('ROOM_STATE');
+    if (aa) {
+      assert.equal(waiting.players[client.seat].isReady, false);
+      client.send('READY', { ready: true });
+      count('aaReady');
+    }
   }
   const all = type => Promise.all(clients.map(c => c.receive(type)));
   const readViews = async () => (await all('GAME_STATE')).map(({ state }, seat) => {
@@ -162,7 +169,15 @@ async function play(log, app, url, clients, tokens) {
       count('receipts');
     }
     settle(room.gameState, seed, actions);
-    if (round < 4) for (const client of clients) client.send('NEXT_ROUND');
+    if (round < 4) {
+      const next = { expectedRound: round, roomId: room.roomId };
+      clients[0].send('NEXT_ROUND', next);
+      clients[0].send('PING', { ts: 44 });
+      await clients[0].receive('PONG');
+      assert.deepEqual(app.rooms.getRoomInfo(roomCode).nextRoundReadySeats, [0]);
+      count('waitingForNext');
+      for (const client of clients.slice(1)) client.send('NEXT_ROUND', next);
+    }
   }
   for (const { summary } of await all('MATCH_SETTLEMENT')) {
     assert.equal(summary.totalRoundsPlayed, 4);
@@ -198,6 +213,8 @@ while (stats.matches < 225) {
     await app.stop();
   }
 }
+assert.equal(stats.aaReady, 225);
+assert.equal(stats.waitingForNext, 675);
 assert.equal(stats.receipts, 3600);
 assert.equal(stats.summaries, 900);
 assert.ok(stats.lateAfterTimeout > 0 && stats.staleRound > 0 && stats.staleSeq > 0);

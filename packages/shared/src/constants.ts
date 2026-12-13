@@ -290,3 +290,13 @@ export const INTERACTIVE_PROPS: readonly InteractivePropDef[] = [
   { id: 'p_tomato', symbol: '🍅', label: '番茄', sound: 'splat' },
   { id: 'p_slipper', symbol: '🩴', label: '拖鞋', sound: 'slap' },
 ];
+
+export function roomCardCostForRounds(totalRounds: number): number {
+  if (totalRounds >= 16) return 2;
+  return 1;
+}
+
+export function perHumanAaCardCost(totalRounds: number, humanCount: number): number {
+  const totalCost = roomCardCostForRounds(totalRounds);
+  return Math.max(1, Math.ceil(totalCost / Math.max(1, humanCount)));
+}

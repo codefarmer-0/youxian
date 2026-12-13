@@ -418,10 +418,10 @@ export class ClubService {
       .run(roomId, clubId, roomCode, JSON.stringify(config), createdBy, now);
   }
 
-  public updateClubTableStatus(roomCode: string, status: 'open' | 'playing' | 'finished' | 'closed'): void {
+  public updateClubTableStatus(roomId: string, status: 'open' | 'playing' | 'finished' | 'closed'): void {
     this.db.db
-      .prepare('UPDATE club_tables SET status = ? WHERE room_code = ?')
-      .run(status, roomCode);
+      .prepare('UPDATE club_tables SET status = ? WHERE id = ?')
+      .run(status, roomId);
   }
 
   public listClubTables(clubId: string): ClubTableSummary[] {

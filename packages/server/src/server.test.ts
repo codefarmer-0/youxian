@@ -1778,7 +1778,11 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     const c2 = await WsTestClient.connect(`${wsUrl}?token=${t2}`);
     await c2.waitFor((m) => m.type === 'AUTH_OK');
     c2.send({ type: 'JOIN_ROOM', roomCode: aaRoomCode });
-    await c2.waitFor((m) => m.type === 'ROOM_STATE');
+    await c2.waitFor((m) => m.type === 'ROOM_STATE' && m.room.players[1]?.isReady === false);
+    c1.send({ type: 'START_GAME', fillAi: true });
+    await c1.waitFor(m => m.type === 'ERROR' && m.code === 'PLAYERS_NOT_READY');
+    c2.send({ type: 'READY', ready: true });
+    await c1.waitFor(m => m.type === 'ROOM_STATE' && m.room.players[1]?.isReady === true);
 
     const badNick = await api(baseUrl, 'PATCH', '/api/me', {
       token: t1,
@@ -1853,9 +1857,28 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     const u1CardsBefore = app.auth.getUserById(u1.id)!.diamonds;
     const u2CardsBefore = app.auth.getUserById(u2.id)!.diamonds;
 
+    await c2.close();
+    await c1.waitFor(m => m.type === 'PLAYER_PRESENCE' && m.seat === 1 && !m.isOnline);
+    c1.send({ type: 'START_GAME', fillAi: true });
+    await c1.waitFor(m => m.type === 'ERROR' && m.code === 'PLAYER_OFFLINE');
+    assert.equal(app.auth.getUserById(u2.id)!.diamonds, u2CardsBefore);
+    const returned = await WsTestClient.connect(`${wsUrl}?token=${t2}`);
+    await returned.waitFor(m => m.type === 'ROOM_STATE' && m.room.roomCode === aaRoomCode);
+
+    // Simulate failure on the second charge. The first debit and ledger row must roll back.
+    const applyCharge = app.economy.applyLedgerChange;
+    app.economy.applyLedgerChange = function (params) {
+      if (params.userId === u2.id) throw new Error('Second debit failed');
+      return applyCharge.call(this, params);
+    };
+    assert.throws(() => app.rooms.startGame(u1.id, true), /Second debit failed/);
+    app.economy.applyLedgerChange = applyCharge;
+    assert.equal(app.auth.getUserById(u1.id)!.diamonds, u1CardsBefore);
+    assert.equal(app.rooms.getRoomInfo(aaRoomCode).status, 'WAITING');
+
     c1.send({ type: 'START_GAME', fillAi: true });
     await c1.waitFor((m) => m.type === 'GAME_STATE');
-    await c2.waitFor((m) => m.type === 'GAME_STATE');
+    await returned.waitFor((m) => m.type === 'GAME_STATE');
 
     assert.equal(app.auth.getUserById(u1.id)!.diamonds, u1CardsBefore - 1);
     assert.equal(app.auth.getUserById(u2.id)!.diamonds, u2CardsBefore - 1);
@@ -1863,7 +1886,7 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     // 7. ROUND_END opponent disconnect must NOT deadlock multi-human match (P1 #5)
     // Enable auto-play for both humans to reach ROUND_END quickly
     c1.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
-    c2.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
+    returned.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true });
     const round1End = await c1.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(
       (m) => m.type === 'ROUND_SETTLEMENT' && m.result.roundIndex === 1,
       8000
@@ -1871,8 +1894,12 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     assert.equal(round1End.result.roundIndex, 1);
 
     // c1 clicks NEXT_ROUND, c2 disconnects -> should advance immediately to round 2!
-    c1.send({ type: 'NEXT_ROUND' });
-    await c2.close();
+    app.rooms.handleNextRound(u1.id, 2, aaRoomMsg.room.roomId);
+    app.rooms.handleNextRound(u1.id, 1, 'previous-room');
+    assert.ok(!app.rooms.getRoomInfo(aaRoomCode).nextRoundReadySeats?.includes(0));
+    c1.send({ type: 'NEXT_ROUND', expectedRound: 1, roomId: aaRoomMsg.room.roomId });
+    await c1.waitFor(m => m.type === 'ROOM_STATE' && m.room.nextRoundReadySeats?.includes(0) === true);
+    await returned.close();
     const round2State = await c1.waitFor<Extract<ServerMessage, { type: 'GAME_STATE' }>>(
       (m) => m.type === 'GAME_STATE' && m.state.roundIndex === 2,
       4000
@@ -3496,9 +3523,19 @@ test('v2.10.0 Round 1/5: finalizeMatch room cleanup + dissolve clear, same-socke
       'Room must NOT auto-start when owner/human is offline'
     );
 
+    fastApp.rooms.releaseExpiredWaitingSeats(Date.now() + 60_000);
+    assert.equal(fastApp.rooms.getRoomInfo(offlineRoomCode).players[0]?.isOnline, false);
+    fastApp.rooms.releaseExpiredWaitingSeats(Date.now() + 121_000);
+    const transferred = fastApp.rooms.getRoomInfo(offlineRoomCode);
+    assert.equal(transferred.players[0], null);
+    assert.equal(transferred.ownerUserId, transferred.players[1]?.userId);
+    assert.equal(transferred.players[1]?.isReady, false);
     await o1.client.close();
     await o2.client.close();
     await o3.client.close();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    fastApp.rooms.releaseExpiredWaitingSeats(Date.now() + 121_000);
+    assert.throws(() => fastApp.rooms.getRoomInfo(offlineRoomCode), /not found/);
 
     // --- 4. P1 #6: flushQueueToRoom evicted player receives MATCH_STATUS: CANCELLED ---
     const evicted = await connectFast('金币不足淘汰');
@@ -3514,6 +3551,20 @@ test('v2.10.0 Round 1/5: finalizeMatch room cleanup + dissolve clear, same-socke
     >((m) => m.type === 'MATCH_STATUS' && m.status === 'CANCELLED' && m.tier === 'BEGINNER', 2000);
     assert.equal(cancelledStatus.status, 'CANCELLED');
     await evicted.client.close();
+
+    const failed = await connectFast('开局事务');
+    const before = fastApp.rooms.getRuntimeStats().activeRooms;
+    const charge = fastApp.economy.applyLedgerChange;
+    fastApp.economy.applyLedgerChange = () => { throw new Error('Unavailable ledger'); };
+    failed.client.send({ type: 'QUICK_MATCH', tier: 'BEGINNER' });
+    failed.client.send({ type: 'QUICK_MATCH_FILL_AI' });
+    await failed.client.waitFor(m => m.type === 'ERROR' && m.code === 'MATCH_START_FAILED');
+    assert.equal(fastApp.rooms.getRuntimeStats().activeRooms, before);
+    assert.equal(failed.client.inbox.some(m => m.type === 'MATCH_STATUS' && m.status === 'MATCHED'), false);
+    fastApp.economy.applyLedgerChange = charge;
+    failed.client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4 } });
+    await failed.client.waitFor(m => m.type === 'ROOM_STATE' && m.room.status === 'WAITING');
+    await failed.client.close();
   } finally {
     await fastApp.stop();
   }

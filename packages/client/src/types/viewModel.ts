@@ -102,6 +102,7 @@ export interface MeldVM {
 }
 
 export interface SeatVM {
+  vacant?: boolean;
   seatIndex: number; // 0..3
   userId: string;
   nickname: string;

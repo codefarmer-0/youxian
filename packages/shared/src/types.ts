@@ -405,6 +405,7 @@ export interface RoomSnapshot {
   status: 'WAITING' | 'PLAYING' | 'FINISHED';
   config: RoomConfig;
   players: (RoomPlayerInfo | null)[];
+  nextRoundReadySeats?: SeatIndex[];
   turnDeadlineAt: number | null;
   dissolveVote: DissolveVoteState | null;
   createdAt: string;

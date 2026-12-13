@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ACTION_BASE_SCORES, ACTION_DISCARD_PACKAGE_SCORES, GOLD_TIER_CONFIGS,
+  roomCardCostForRounds, ACTION_BASE_SCORES, ACTION_DISCARD_PACKAGE_SCORES, GOLD_TIER_CONFIGS,
   HU_BASE_SCORES, HU_DISCARD_PACKAGE_SCORES, HU_TYPE_LABELS,
   type GoldTier, type SeatIndex,
 } from '@youxian/shared';
@@ -154,7 +154,12 @@ export const CreateRoomModal: React.FC<{
       onClose={onClose}
       width={590}
       footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <span style={{ marginRight: 'auto', color: '#ffe594', fontSize: 12 }}>
+            {cfg.payMode === 'aa'
+              ? `开局每人 1 元宝${cfg.rounds === 16 ? '，仅自己和 AI 时付 2 元宝' : ''}`
+              : `开局房主付 ${roomCardCostForRounds(cfg.rounds)} 元宝`}
+          </span>
           <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', fontSize: 12.5 }}>
             取消
           </button>
@@ -229,8 +234,8 @@ export const CreateRoomModal: React.FC<{
           <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>局数人数</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
             <OptionBtn active={cfg.rounds === 4} label="4人 · 4局 (快速)" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
-            <OptionBtn active={cfg.rounds === 8} label="4人 · 8局 (1元宝)" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
-            <OptionBtn active={cfg.rounds === 16} label="4人 · 16局 (2元宝)" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
+            <OptionBtn active={cfg.rounds === 8} label="4人 · 8局" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
+            <OptionBtn active={cfg.rounds === 16} label="4人 · 16局" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
           </div>
         </div>
 
@@ -306,7 +311,7 @@ export const CreateRoomModal: React.FC<{
           <div style={{ display: 'flex', gap: isCompactH ? 5 : 7, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', gap: isCompactH ? 5 : 7 }}>
               <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
-              <OptionBtn active={cfg.payMode === 'aa'} label="AA均摊" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
+              <OptionBtn active={cfg.payMode === 'aa'} label="AA 支付" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
             </div>
             <button
               type="button"
@@ -394,14 +399,10 @@ export const JoinRoomModal: React.FC<{
 
   const pushDigit = (d: string) => {
     soundEngine.playClick();
-    setDigits((prev) => {
-      if (prev.length >= 6) return prev;
-      const next = prev + d;
-      if (next.length === 6) {
-        onJoin(next);
-      }
-      return next;
-    });
+    if (joining || digits.length >= 6) return;
+    const next = digits + d;
+    setDigits(next);
+    if (next.length === 6) onJoin(next);
   };
 
   useEffect(() => {

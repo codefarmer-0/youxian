@@ -21,6 +21,8 @@ import {
   getActionableClaims,
   isMatchOver,
   isRoundOver,
+  roomCardCostForRounds,
+  perHumanAaCardCost,
   sanitizeBaseScore,
   sanitizeStateForSeat,
   startNextRound,
@@ -40,7 +42,7 @@ import {
   type ServerMessage,
 } from '@youxian/shared';
 import type { ServerConfig } from '../config.js';
-import type { UserRow } from '../db/database.js';
+import type { AppDatabase, UserRow } from '../db/database.js';
 import type { RoomApiHooks } from '../routes/apiRouter.js';
 import type { AuthService } from '../services/authService.js';
 import type { ClubService } from '../services/clubService.js';
@@ -96,6 +98,7 @@ interface QueueEntry {
 const AI_NAMES = ['攸县老汤', '洣水阿娇', '大同桥琴仔'];
 const AI_AVATARS = ['portrait-laotang', 'portrait-ajiao', 'portrait-qinzai'];
 const DISCONNECT_AI_GRACE_MS = 6000;
+const WAITING_SEAT_GRACE_MS = 120_000;
 const CHAT_COOLDOWN_TTL_MS = 60_000;
 
 const SENSITIVE_WORDS = [
@@ -164,16 +167,6 @@ function clampTurnTimeoutSec(raw?: number): number {
   return Math.min(60, Math.max(10, Math.round(raw)));
 }
 
-function roomCardCostForRounds(totalRounds: number): number {
-  if (totalRounds >= 16) return 2;
-  return 1;
-}
-
-function perHumanAaCardCost(totalRounds: number, humanCount: number): number {
-  const totalCost = roomCardCostForRounds(totalRounds);
-  return Math.max(1, Math.ceil(totalCost / Math.max(1, humanCount)));
-}
-
 function getWaitingSeats(state: GameState): SeatIndex[] {
   if (state.phase === 'WAIT_DISCARD') {
     return [state.currentTurnSeat];
@@ -205,7 +198,8 @@ export class RoomManager implements RoomApiHooks {
     private readonly auth: AuthService,
     private readonly economy: EconomyService,
     private readonly clubs: ClubService,
-    private readonly ops: OpsService
+    private readonly ops: OpsService,
+    private readonly db: AppDatabase
   ) {}
 
   public registerConnection(userId: string, conn: ClientConnection): { activeRoomCode?: string } {
@@ -523,13 +517,13 @@ export class RoomManager implements RoomApiHooks {
       lastSummary: null,
     };
 
-    this.roomsByCode.set(roomCode, room);
-    this.userRoomCode.set(user.id, roomCode);
-
     if (options.clubId) {
       this.clubs.recordClubTable(options.clubId, roomId, roomCode, mergedConfig, user.id);
     }
 
+    this.roomsByCode.set(roomCode, room);
+    this.userRoomCode.set(user.id, roomCode);
+    this.cancelQuickMatch(user.id, false);
     const snap = this.toRoomSnapshot(room);
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: snap });
     return snap;
@@ -588,19 +582,24 @@ export class RoomManager implements RoomApiHooks {
       targetSeat = lastAiSeat;
     }
 
+    if (room.config.payMode === 'aa' && user.diamonds < 1) {
+      throw new HttpError(400, 'INSUFFICIENT_ROOM_CARDS', '加入 AA 房间至少需要 1 枚元宝');
+    }
+    delete room.disconnectedAt[targetSeat];
     room.players[targetSeat] = {
       seat: targetSeat,
       userId: user.id,
       nickname: user.nickname,
       avatar: user.avatar,
       isAi: false,
-      isReady: true,
+      isReady: room.config.payMode !== 'aa',
       isOnline: this.connections.has(user.id),
       isAutoPlay: false,
       gold: user.gold,
       score: 0,
     };
     this.userRoomCode.set(user.id, room.roomCode);
+    this.cancelQuickMatch(user.id, false);
 
     const snap = this.toRoomSnapshot(room);
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: snap });
@@ -646,6 +645,7 @@ export class RoomManager implements RoomApiHooks {
     const seat = this.findUserSeat(room, userId);
     if (seat !== null) {
       room.players[seat] = null;
+      delete room.disconnectedAt[seat];
     }
 
     const remainingHumans = room.players.filter((p) => p !== null && !p.isAi) as RoomPlayerInfo[];
@@ -655,7 +655,10 @@ export class RoomManager implements RoomApiHooks {
     }
 
     if (room.ownerUserId === userId) {
-      room.ownerUserId = remainingHumans[0].userId;
+      const nextOwner = remainingHumans.find(player => player.isOnline) ?? remainingHumans[0];
+      room.ownerUserId = nextOwner.userId;
+      // A new owner must acknowledge the room fee before an automatic start.
+      nextOwner.isReady = false;
     }
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
   }
@@ -773,9 +776,12 @@ export class RoomManager implements RoomApiHooks {
         throw new HttpError(400, 'NOT_ENOUGH_PLAYERS', 'Need 4 players to start');
       }
 
+      if (room.players.some(player => player && !player.isAi && !player.isOnline)) {
+        throw new HttpError(409, 'PLAYER_OFFLINE', '有玩家离线，请等待重连或座位释放');
+      }
       // Verify all currently seated human players are ready BEFORE filling AI
       if (!room.players.every((p) => p === null || p.isReady)) {
-        throw new HttpError(400, 'PLAYERS_NOT_READY', 'All players must be ready');
+        throw new HttpError(400, 'PLAYERS_NOT_READY', '请等待所有玩家准备后再开局');
       }
 
       // Pre-validate room card balances BEFORE filling AI seats to avoid zombie AI on failure
@@ -939,16 +945,22 @@ export class RoomManager implements RoomApiHooks {
     this.applyAuthoritativeAction(room, { ...action, seat }, true);
   }
 
-  public handleNextRound(userId: string): void {
+  public handleNextRound(userId: string, expectedRound?: number, roomId?: string): void {
     const room = this.requireUserRoom(userId);
     if (!room.gameState || room.gameState.phase !== 'ROUND_END') {
       return;
     }
+    if (expectedRound !== undefined && room.gameState.roundIndex !== expectedRound) return;
+    if (roomId !== undefined && room.roomId !== roomId) return;
     const seat = this.findUserSeat(room, userId);
     if (seat === null) return;
 
     room.nextRoundReadySeats.add(seat);
+    const settled = room.gameState;
     this.tryAdvanceRoundIfAllReady(room);
+    if (room.gameState === settled) {
+      this.sendToUser(userId, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
+    }
   }
 
   private tryAdvanceRoundIfAllReady(room: InternalRoom): void {
@@ -1056,6 +1068,17 @@ export class RoomManager implements RoomApiHooks {
     room.dissolveVote.votes[seat] = agree ? 'AGREE' : 'REJECT';
     this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: room.dissolveVote });
     this.checkDissolveOutcome(room);
+  }
+
+  public releaseExpiredWaitingSeats(now = Date.now()): void {
+    for (const room of this.roomsByCode.values()) {
+      if (room.status !== 'WAITING') continue;
+      for (const player of room.players) {
+        if (!player || player.isAi || player.isOnline) continue;
+        const since = room.disconnectedAt[player.seat] ?? room.createdAt;
+        if (now - since >= WAITING_SEAT_GRACE_MS) this.leaveRoom(player.userId);
+      }
+    }
   }
 
   public cleanupStaleCooldowns(now = Date.now()): void {
@@ -1332,7 +1355,8 @@ export class RoomManager implements RoomApiHooks {
     const validUsers: UserRow[] = [];
     for (const entry of batch) {
       const u = this.auth.getUserById(entry.userId);
-      if (u && u.gold >= tierCfg.minGold && !this.userRoomCode.has(u.id)) {
+      if (u && u.gold >= tierCfg.minGold && (this.config.testMaxAssets || u.gold <= tierCfg.maxGold)
+          && this.connections.has(u.id) && !this.userRoomCode.has(u.id)) {
         validUsers.push(u);
       } else {
         this.sendToUser(entry.userId, {
@@ -1375,7 +1399,6 @@ export class RoomManager implements RoomApiHooks {
         gold: u.gold,
         score: 0,
       };
-      this.userRoomCode.set(u.id, roomCode);
     });
 
     const room: InternalRoom = {
@@ -1410,7 +1433,17 @@ export class RoomManager implements RoomApiHooks {
     };
 
     this.fillRoomWithAi(room);
+    try {
+      this.prepareMatch(room);
+    } catch {
+      for (const user of validUsers) {
+        this.sendToUser(user.id, { type: 'MATCH_STATUS', status: 'CANCELLED', tier, queueCount: queue.length });
+        this.sendToUser(user.id, { type: 'ERROR', code: 'MATCH_START_FAILED', message: '开局失败，请重新匹配' });
+      }
+      return;
+    }
     this.roomsByCode.set(roomCode, room);
+    for (const user of validUsers) this.userRoomCode.set(user.id, roomCode);
 
     for (const u of validUsers) {
       this.sendToUser(u.id, {
@@ -1421,7 +1454,7 @@ export class RoomManager implements RoomApiHooks {
         queueCount: validUsers.length,
       });
     }
-    this.beginMatch(room);
+    this.broadcastMatchStart(room);
   }
 
   private createAiPlayer(room: InternalRoom, seat: SeatIndex): RoomPlayerInfo {
@@ -1509,7 +1542,7 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
-  private beginMatch(room: InternalRoom): void {
+  private chargeMatchFees(room: InternalRoom): void {
     // Charge room cards for FRIEND/CLUB mode (owner or AA) or service fee for GOLD mode
     if (room.config.roomMode === 'FRIEND' || room.config.roomMode === 'CLUB') {
       this.validateStartRoomCards(room);
@@ -1554,11 +1587,22 @@ export class RoomManager implements RoomApiHooks {
         }
       }
     }
+  }
 
+  private beginMatch(room: InternalRoom): void {
+    this.prepareMatch(room);
+    this.broadcastMatchStart(room);
+  }
+
+  private prepareMatch(room: InternalRoom): void {
     const seed = Math.floor(Math.random() * 0x7fffffff) || 1;
     const initialDealerSeat = Math.floor(Math.random() * 4) as SeatIndex;
     const state = createMatchState({ seed, config: room.config, dealerSeat: initialDealerSeat });
 
+    this.db.transaction(() => {
+      this.chargeMatchFees(room);
+      if (room.config.clubId) this.clubs.updateClubTableStatus(room.roomId, 'playing');
+    });
     room.status = 'PLAYING';
     room.startedAt = Date.now();
     room.gameState = state;
@@ -1568,11 +1612,9 @@ export class RoomManager implements RoomApiHooks {
     room.currentRoundDealerStreak = 0;
     room.currentRoundSteps = [];
     room.lastSubmittedDiscard = null;
+  }
 
-    if (room.config.clubId) {
-      this.clubs.updateClubTableStatus(room.roomCode, 'playing');
-    }
-
+  private broadcastMatchStart(room: InternalRoom): void {
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
     this.afterStateTransition(room, null);
   }
@@ -2007,7 +2049,7 @@ export class RoomManager implements RoomApiHooks {
     this.persistRoomMatch(room, summary);
 
     if (room.config.clubId) {
-      this.clubs.updateClubTableStatus(room.roomCode, 'finished');
+      this.clubs.updateClubTableStatus(room.roomId, 'finished');
     }
 
     this.broadcastToRoom(room, { type: 'ROOM_STATE', room: this.toRoomSnapshot(room) });
@@ -2026,7 +2068,6 @@ export class RoomManager implements RoomApiHooks {
 
   private persistRoomMatch(room: InternalRoom, summary: MatchSummary): void {
     if (room.persisted) return;
-    room.persisted = true;
 
     const players = ALL_SEATS.map((s) => {
       const p = room.players[s]!;
@@ -2063,6 +2104,7 @@ export class RoomManager implements RoomApiHooks {
       finishedAt: Date.now(),
       replays: room.completedReplays,
     });
+    room.persisted = true;
   }
 
   private checkDissolveOutcome(room: InternalRoom): void {
@@ -2098,7 +2140,7 @@ export class RoomManager implements RoomApiHooks {
     this.clearRoomTimers(room);
     room.status = 'FINISHED';
     if (room.config.clubId) {
-      this.clubs.updateClubTableStatus(room.roomCode, 'closed');
+      this.clubs.updateClubTableStatus(room.roomId, 'closed');
     }
     for (const p of room.players) {
       if (p && !p.isAi && this.userRoomCode.get(p.userId) === room.roomCode) {
@@ -2177,6 +2219,7 @@ export class RoomManager implements RoomApiHooks {
       config: { ...room.config },
       players: room.players.map((p) => (p ? { ...p } : null)),
       turnDeadlineAt: room.turnDeadlineAt,
+      nextRoundReadySeats: [...room.nextRoundReadySeats],
       dissolveVote: room.dissolveVote
         ? { ...room.dissolveVote, votes: { ...room.dissolveVote.votes } }
         : null,

@@ -1,5 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  roomCardCostForRounds,
+  perHumanAaCardCost,
   codeToLabel,
   codeToRank,
   codeToSize,
@@ -729,7 +731,7 @@ const SeatPlate: React.FC<{
     }
   }, [combinedScore, isWaiting]);
 
-  const isEmptySeat = isWaiting && (seat.nickname === '等待入座' || seat.nickname === '空位等待');
+  const isEmptySeat = isWaiting && seat.vacant;
   if (isEmptySeat) {
     const canAddHere = Boolean(canManageAi && onAddAi);
     return (
@@ -2136,6 +2138,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return (
       state.seats.find((s) => s.seatIndex === idx) || {
         seatIndex: idx,
+        vacant: true,
         userId: `empty-${idx}`,
         nickname: '空位等待',
         avatar: `${idx}`,
@@ -4114,10 +4117,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
 
           {state.phase === 'waiting' ? (() => {
-            const isSeatVacant = (s: SeatVM) => s.nickname === '等待入座' || s.nickname === '空位等待';
-            const emptyCount = state.seats.filter((s) => isSeatVacant(s)).length;
-            const aiCount = state.seats.filter((s) => !isSeatVacant(s) && s.isAi).length;
-            const seatedCount = 4 - emptyCount;
+            const seated = state.seats.filter(s => !s.vacant);
+            const humans = seated.filter(s => !s.isAi);
+            const seatedCount = seated.length;
+            const emptyCount = 4 - seatedCount;
+            const offline = humans.some(s => !s.online);
+            const unready = humans.some(s => s.userId !== selfSeat.userId && !s.ready);
+            const aa = state.config.payMode === 'aa';
+            const fee = aa ? perHumanAaCardCost(state.totalRounds, humans.length) : roomCardCostForRounds(state.totalRounds);
+            const feeText = aa ? `AA 每人 ${fee} 元宝` : `房主付 ${fee} 元宝`;
             const canManageOnlineAi = state.mode === 'online' && state.isOwner !== false;
             return (
             <div
@@ -4155,9 +4163,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   </span>
                 </div>
                 <div style={{ fontSize: 11, color: '#d1fae5', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                  {emptyCount > 0
-                    ? `当前 ${seatedCount}/4 人（缺 ${emptyCount} 人${aiCount > 0 ? ` · 含 ${aiCount} 位 AI` : ''} · 可选 AI 凑齐）`
-                    : `已凑齐 4/4 人${aiCount > 0 ? `（含 ${aiCount} 位 AI）` : ''} · 可随时开局`}
+                  {seatedCount}/4 人 · 开局{feeText}
+                  {offline ? ' · 离线满 2 分钟后释放座位' : unready ? ' · 等待准备' : ''}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
@@ -4165,7 +4172,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   type="button"
                   onClick={handleCopyRoomCode}
                   className={copiedCode ? 'btn-jade animate-pop' : 'btn-wood'}
-                  style={{ padding: '6px 13px', fontSize: 12 }}
+                  style={{ minHeight: 44, padding: '5px 10px', fontSize: 12 }}
                 >
                   {copiedCode ? '✓ 已复制房号' : '复制房号邀请'}
                 </button>
@@ -4176,9 +4183,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     onToggleReady();
                   }}
                   className={selfSeat.ready ? 'btn-wood' : 'btn-jade'}
-                  style={{ padding: '6px 16px', fontSize: 12 }}
+                  style={{ minHeight: 44, padding: '5px 10px', fontSize: 12 }}
                 >
-                  {selfSeat.ready ? '已准备' : '点击准备'}
+                  {selfSeat.ready ? '取消准备' : aa ? '同意房费并准备' : '点击准备'}
                 </button>
                 {state.isOwner !== false ? (
                   <>
@@ -4191,7 +4198,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         }}
                         className="btn-wood"
                         style={{
-                          padding: '6px 13px',
+                          minHeight: 44,
+                          padding: '5px 10px',
                           fontSize: 12,
                           border: '1px solid rgba(253, 224, 71, 0.72)',
                           color: '#fef08a',
@@ -4206,8 +4214,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         soundEngine.playClick();
                         onFillAiAndStart();
                       }}
+                      disabled={offline || unready}
                       className="btn-gold claimable-sheen-card"
-                      style={{ padding: '6px 17px', fontSize: 12 }}
+                      style={{ minHeight: 44, padding: '5px 10px', fontSize: 12, opacity: offline || unready ? 0.55 : 1 }}
                     >
                       {emptyCount > 0 ? 'AI凑齐立即开局' : '立即开局'}
                     </button>
@@ -4225,7 +4234,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    等待房主邀请好友或 AI 凑人开局（{seatedCount}/4）…
+                    {selfSeat.ready ? '等待开局' : '准备后即可开局'}
                   </span>
                 )}
               </div>

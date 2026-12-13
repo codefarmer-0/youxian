@@ -1,18 +1,18 @@
 {
-  "version": "2.11.3",
-  "versionCode": 23,
+  "version": "2.11.4",
+  "versionCode": 24,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "重连时锁定旧手牌，收到新牌局后恢复操作，避免补发托管、解散和语音消息。",
-    "优化小屏托管接管按钮，取消托管时显示服务器确认状态。",
-    "登录过期自动续期，解决多设备抢线和解散后卡在旧房间的问题。"
+    "AA 房间显示开局费用，入座后手动准备。等待房离线满两分钟后释放座位。",
+    "结算页保留等待状态，重连恢复准备进度，优化小屏分数和按钮布局。",
+    "茶楼再开一桌保留原茶楼与房规，修复开局扣费失败后的状态。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=347ffe26c718",
-  "sizeBytes": 6706250,
-  "sha256": "347ffe26c718352509585a1c91cba160d87455e0400ab16260abace780eb20df",
-  "builtAt": "2026-12-13T07:02:26Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=d79a18e93c33",
+  "sizeBytes": 6706981,
+  "sha256": "d79a18e93c33754783810307d2cfbf63f4abc571d1bada85f2899c0b9dd61ae6",
+  "builtAt": "2026-12-13T07:21:02Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

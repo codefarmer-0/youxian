@@ -390,6 +390,7 @@ export function buildTableStateVM(params: {
     const gp = game?.players[seatIdx] || null;
     return {
       seatIndex: seatIdx,
+      vacant: !rp && !gp,
       userId: rp?.userId || `seat-${seatIdx}`,
       nickname: rp?.nickname || (gp ? `玩家${seatIdx + 1}` : '等待入座'),
       avatar: rp?.avatar || `seat-${seatIdx}`,

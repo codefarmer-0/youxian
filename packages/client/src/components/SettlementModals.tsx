@@ -56,14 +56,81 @@ const MELD_NAMES: Record<string, string> = {
 
 const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七对|七小对|大红|红胡|黑胡|自摸|提胡/;
 
+const SettlementActions: React.FC<{
+  copyLabel: string;
+  leaveLabel?: string | null;
+  primaryLabel: string;
+  disabled: boolean;
+  onCopy: () => void;
+  onLeave: () => void;
+  onContinue: () => void;
+}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, onCopy, onLeave, onContinue }) => {
+  const buttonStyle: React.CSSProperties = {
+    minWidth: 0,
+    minHeight: 44,
+    padding: '5px 3px',
+    fontSize: 13,
+    lineHeight: 1.3,
+    whiteSpace: 'normal',
+    overflowWrap: 'anywhere',
+  };
+  return (
+    <div
+      style={{
+        flexShrink: 0,
+        display: 'grid',
+        gridTemplateColumns: leaveLabel === null
+          ? 'minmax(0, 1fr) minmax(0, 1.45fr)'
+          : 'repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr)',
+        gap: 7,
+        padding: '7px 9px 10px',
+        borderTop: '1px solid rgba(230,182,71,0.3)',
+        background: 'rgba(28, 10, 5, 0.65)',
+      }}
+    >
+      <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>
+        {copyLabel}
+      </button>
+      {leaveLabel !== null && (
+        <button
+          type="button"
+          className="btn-wood"
+          style={buttonStyle}
+          onClick={() => {
+            soundEngine.playClick();
+            onLeave();
+          }}
+        >
+          {leaveLabel}
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={disabled}
+        className={disabled ? 'btn-wood' : 'btn-gold'}
+        style={{ ...buttonStyle, fontSize: 14, ...(disabled && { opacity: 1, color: '#ffe59c' }) }}
+        onClick={() => {
+          soundEngine.playClick();
+          onContinue();
+        }}
+      >
+        <span aria-live="polite">{primaryLabel}</span>
+      </button>
+    </div>
+  );
+};
+
 /* ===== 单局结算弹窗 (Round Settlement — v2.3.0 Three-State Crest + Gold Fan Seals + Copy Report) ===== */
 export const RoundResultModal: React.FC<{
   result: RoundSettlementVM;
   mySeat: number;
   baseScore?: number;
+  leaveLabel?: string | null;
+  waitingForNext?: boolean;
+  reconnecting?: boolean;
   onNextRound: () => void;
   onLeave: () => void;
-}> = ({ result, mySeat, baseScore, onNextRound, onLeave }) => {
+}> = ({ result, mySeat, baseScore, leaveLabel, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -73,6 +140,14 @@ export const RoundResultModal: React.FC<{
   const isPortraitW = vp.width < 600;
   const [copiedToast, setCopiedToast] = useState(false);
   const [showActionLedger, setShowActionLedger] = useState(false);
+  const lastRound = result.roundNumber >= result.totalRounds;
+  const nextDealer = !lastRound && result.playerDeltas.find((p) => p.isDealer);
+  const roundInfo = `${baseScore ? `底分${baseScore} · ` : ''}第${result.roundNumber}/${result.totalRounds}局`;
+  const nextLabel = reconnecting
+    ? '正在重连'
+    : waitingForNext
+      ? '等待其他玩家'
+      : lastRound ? '查看总结算' : '准备下一局';
   let revealTileCounter = 0;
 
   const crestSrc = result.isDraw
@@ -123,7 +198,7 @@ export const RoundResultModal: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label="单局结算"
-        style={{ position: 'relative', width: 'min(740px, 95vw)', marginTop: isCompactH ? 16 : 0 }}
+        style={{ position: 'relative', width: 'min(740px, 100%)', marginTop: isCompactH ? 16 : 24 }}
       >
         <img
           src={crestSrc}
@@ -136,7 +211,7 @@ export const RoundResultModal: React.FC<{
             left: '50%',
             top: isCompactH ? -21 : result.isDraw ? -30 : isMeWin ? -28 : -30,
             transform: 'translateX(-50%)',
-            height: isCompactH ? 38 : result.isDraw || !isMeWin ? 48 : 44,
+            height: isCompactH ? 38 : isPortraitW ? 36 : result.isDraw || !isMeWin ? 48 : 44,
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
@@ -150,35 +225,30 @@ export const RoundResultModal: React.FC<{
           className="wood-panel animate-pop"
           style={{
             width: '100%',
-            maxHeight: isCompactH ? 'calc(100dvh - 28px)' : '92dvh',
+            maxHeight: isCompactH ? 'calc(100dvh - 36px)' : 'calc(100dvh - 52px)',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
           }}
         >
           {/* Imperial Silk Ribbon Victory / Lose / Draw Header Banner */}
-          <SettlementRibbonBanner
-            variant={result.isDraw ? 'draw' : isMeWin ? 'win' : 'lose'}
-            compactTitle={vp.isNarrowPortrait}
-            title={
-              result.isDraw ? (
-                '黄庄流局'
-              ) : isMeWin ? (
-                <>
-                  金榜题名 · 恭喜<span style={{ whiteSpace: 'nowrap' }}>胡牌</span>！
-                </>
-              ) : (
-                <>
-                  {result.winnerName} <span style={{ whiteSpace: 'nowrap' }}>胡牌</span>
-                </>
-              )
-            }
-            badgeText={ribbonBadgeText}
-            rightText={`${baseScore ? `底分${baseScore} · ` : ''}第 ${result.roundNumber} / ${result.totalRounds} 局`}
-          />
+          <div style={{ flexShrink: 0 }}>
+            <SettlementRibbonBanner
+              variant={result.isDraw ? 'draw' : isMeWin ? 'win' : 'lose'}
+              compactTitle={isUltraNarrowW}
+              title={result.isDraw ? '黄庄流局' : isMeWin ? (isPortraitW ? '恭喜胡牌' : '金榜题名 · 恭喜胡牌！') : '本局结算'}
+              rightText={roundInfo}
+            />
+          </div>
 
           {/* Body */}
-          <div style={{ padding: isCompactH ? '7px 10px' : '10px 14px', overflowY: 'auto', overscrollBehavior: 'contain', display: 'flex', flexDirection: 'column', gap: isCompactH ? 6 : 8 }}>
+          <div
+            style={{
+              padding: isCompactH ? '7px 10px' : '10px 12px',
+              overflowY: 'auto', overscrollBehavior: 'contain', minHeight: 0,
+              display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridAutoRows: 'max-content', gap: isCompactH ? 6 : 8,
+            }}
+          >
             {result.isDraw ? (
               /* Zen Huangzhuang Draw Notice Card */
               <div
@@ -222,6 +292,10 @@ export const RoundResultModal: React.FC<{
                   gap: 7,
                 }}
               >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 10px', alignItems: 'baseline', overflowWrap: 'anywhere' }}>
+                  <strong style={{ color: '#fff4d6', fontSize: 14 }}>{result.winnerName} 胡牌</strong>
+                  <span style={{ color: '#ffe28c', fontSize: 13, fontWeight: 700 }}>{ribbonBadgeText}</span>
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, paddingTop: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}>
                     {result.winnerMelds.map((m, idx) => {
@@ -309,7 +383,7 @@ export const RoundResultModal: React.FC<{
                     })}
 
                     {result.winnerMelds.length === 0 && result.winnerHand.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 2, paddingLeft: 4 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 2px', paddingLeft: 4 }}>
                         {result.winnerHand.map((t, ti) => {
                           const seqIdx = revealTileCounter++;
                           return (
@@ -527,13 +601,14 @@ export const RoundResultModal: React.FC<{
                           style={{
                             display: 'flex',
                             alignItems: 'baseline',
+                            flexWrap: 'wrap-reverse',
                             justifyContent: 'space-between',
                             gap: 4,
                             marginTop: 1,
                           }}
                         >
-                          <span style={{ fontSize: 10, color: '#cbb78e', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            总分: {p.totalScore}
+                          <span style={{ fontSize: 11.5, color: '#e6d3ad', fontVariantNumeric: 'tabular-nums' }}>
+                            总分 {p.totalScore}
                           </span>
                           {isNarrowW && (
                             <span
@@ -559,9 +634,10 @@ export const RoundResultModal: React.FC<{
                               alignItems: 'center',
                               gap: 4,
                               marginTop: 2,
-                              fontSize: 9.5,
+                              fontSize: 11,
                               fontWeight: 700,
                               fontVariantNumeric: 'tabular-nums',
+                              flexWrap: 'wrap',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                             }}
@@ -617,6 +693,12 @@ export const RoundResultModal: React.FC<{
               })}
             </div>
 
+            {nextDealer && (
+              <div style={{ color: '#fef08a', fontSize: 12, fontWeight: 700, overflowWrap: 'anywhere' }}>
+                下局坐庄：{nextDealer.nickname}
+              </div>
+            )}
+
             {/* Collapsible In-Round Action Score Ledger (起手坎/提 · 碰/偎/跑/提 · 三大/四清) */}
             {result.actionScoreLines && result.actionScoreLines.length > 0 && (
               <div
@@ -629,12 +711,14 @@ export const RoundResultModal: React.FC<{
               >
                 <button
                   type="button"
+                  aria-expanded={showActionLedger}
                   onClick={() => {
                     soundEngine.playClick();
                     setShowActionLedger((v) => !v);
                   }}
                   style={{
                     width: '100%',
+                    minHeight: 40,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -642,14 +726,14 @@ export const RoundResultModal: React.FC<{
                     background: 'rgba(42, 16, 8, 0.45)',
                     border: 'none',
                     color: '#fde68a',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 800,
                   }}
                 >
                   <span>
-                    本局动作喜分明细（共 {result.actionScoreLines.length} 笔：起手坎/提 · 碰偎跑提 · 三大四清）
+                    本局动作喜分明细（{result.actionScoreLines.length} 笔）
                   </span>
-                  <span style={{ color: '#cbb78e', fontSize: 10.5 }}>
+                  <span style={{ color: '#e6d3ad', fontSize: 12, whiteSpace: 'nowrap' }}>
                     {showActionLedger ? '收起 ▲' : '展开 ▼'}
                   </span>
                 </button>
@@ -660,8 +744,6 @@ export const RoundResultModal: React.FC<{
                       display: 'grid',
                       gridTemplateColumns: isPortraitW ? '1fr' : 'repeat(2, minmax(0, 1fr))',
                       gap: 5,
-                      maxHeight: isCompactH ? 110 : 150,
-                      overflowY: 'auto',
                     }}
                   >
                     {result.actionScoreLines.map((line) => (
@@ -680,10 +762,10 @@ export const RoundResultModal: React.FC<{
                           border: line.isPackagePay
                             ? '1px solid rgba(248, 113, 113, 0.4)'
                             : '1px solid rgba(230, 182, 71, 0.2)',
-                          fontSize: 10.5,
+                          fontSize: 12,
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, minWidth: 0 }}>
                           {line.tileLabel && (
                             <span
                               style={{
@@ -708,11 +790,11 @@ export const RoundResultModal: React.FC<{
                           <span style={{ color: '#fff8ea', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {line.actorName}
                           </span>
-                          <span style={{ color: '#fde047', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                          <span style={{ color: '#fde047', fontWeight: 800, overflowWrap: 'anywhere' }}>
                             {line.label}
                           </span>
                           {line.payerName && (
-                            <span style={{ color: '#fca5a5', fontSize: 9.5, whiteSpace: 'nowrap' }}>
+                            <span style={{ color: '#fca5a5', fontSize: 11.5, overflowWrap: 'anywhere' }}>
                               ({line.payerName}包)
                             </span>
                           )}
@@ -735,102 +817,15 @@ export const RoundResultModal: React.FC<{
             )}
           </div>
 
-          {/* Footer actions */}
-          <div
-            style={{
-              padding: isCompactH ? '7px 12px' : '10px 16px',
-              borderTop: '1px solid rgba(230,182,71,0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="btn-wood"
-                style={{
-                  padding: isCompactH ? '5px 12px' : '7px 14px',
-                  minHeight: 33,
-                  fontSize: 12,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                {copiedToast ? '✓ 战报已复制' : '复制战报'}
-              </button>
-              {result.roundNumber < result.totalRounds && (() => {
-                const nextDealer = result.playerDeltas.find((p) => p.isDealer);
-                if (!nextDealer) return null;
-                return (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: isCompactH ? '3px 9px' : '4px 10px',
-                      borderRadius: 999,
-                      background: 'rgba(146, 64, 14, 0.42)',
-                      border: '1px solid rgba(253, 224, 71, 0.56)',
-                      color: '#fef08a',
-                      fontSize: isCompactH ? 11 : 11.5,
-                      fontWeight: 800,
-                      maxWidth: isUltraNarrowW ? 148 : 200,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                    title={`下局由 ${nextDealer.nickname} 坐庄`}
-                  >
-                    下局坐庄：{nextDealer.nickname}
-                  </span>
-                );
-              })()}
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onLeave();
-                }}
-                className="btn-wood"
-                style={{
-                  padding: isCompactH ? '5px 14px' : '7px 18px',
-                  minHeight: 33,
-                  fontSize: isCompactH ? 12.5 : 13,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                返回大厅
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onNextRound();
-                }}
-                className="btn-gold"
-                style={{
-                  padding: isCompactH ? '5px 20px' : '7px 26px',
-                  minHeight: 33,
-                  fontSize: isCompactH ? 12.5 : 13.5,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {result.roundNumber >= result.totalRounds ? '查看总结算' : '准备下一局'}
-              </button>
-            </div>
-          </div>
+          <SettlementActions
+            copyLabel={copiedToast ? '已复制' : '复制战报'}
+            leaveLabel={leaveLabel}
+            primaryLabel={nextLabel}
+            disabled={waitingForNext || reconnecting}
+            onCopy={handleCopyReport}
+            onLeave={onLeave}
+            onContinue={onNextRound}
+          />
         </div>
       </div>
     </div>
@@ -840,15 +835,16 @@ export const RoundResultModal: React.FC<{
 /* ===== 总结算弹窗 (Final Match Summary — v2.3.0 Imperial Champion Crest + Fun Titles + Copy Report) ===== */
 export const FinalResultModal: React.FC<{
   summary: FinalSettlementVM;
+  playAgainLabel?: string;
+  reconnecting?: boolean;
   onPlayAgain: () => void;
   onBackLobby: () => void;
-}> = ({ summary, onPlayAgain, onBackLobby }) => {
+}> = ({ summary, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
   const isCompactH = vp.height <= 430;
-  const isNarrowW = vp.width <= 900;
   const isUltraNarrowW = vp.width <= 720;
-  const isPortraitW = vp.width < 600;
+  const isPortraitW = vp.width < 540;
   const [copiedToast, setCopiedToast] = useState(false);
 
   // Compute fun honorary titles (手气王 & 慈善财神) cleanly
@@ -888,7 +884,7 @@ export const FinalResultModal: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label="牌局总结算"
-        style={{ position: 'relative', width: 'min(720px, 95vw)', marginTop: isCompactH ? 18 : 0 }}
+        style={{ position: 'relative', width: 'min(720px, 100%)', marginTop: isCompactH ? 18 : 32 }}
       >
         <img
           src="./art/crest_grand_champion.webp"
@@ -901,7 +897,7 @@ export const FinalResultModal: React.FC<{
             left: '50%',
             top: isCompactH ? -23 : -36,
             transform: 'translateX(-50%)',
-            height: isCompactH ? 42 : 56,
+            height: isCompactH ? 42 : isPortraitW ? 44 : 56,
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
@@ -912,24 +908,28 @@ export const FinalResultModal: React.FC<{
           className="wood-panel animate-pop"
           style={{
             width: '100%',
-            maxHeight: isCompactH ? 'calc(100dvh - 30px)' : '92dvh',
+            maxHeight: isCompactH ? 'calc(100dvh - 38px)' : 'calc(100dvh - 58px)',
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
           }}
         >
-          <SettlementRibbonBanner
-            variant="final"
-            title="牌局总结算"
-            rightText={`房号 ${summary.roomCode} · 共 ${summary.totalRounds} 局`}
-          />
+          <div style={{ flexShrink: 0 }}>
+            <SettlementRibbonBanner
+              variant="final"
+              compactTitle={isUltraNarrowW}
+              title={vp.width <= 360 ? '总结算' : '牌局总结算'}
+              rightText={`房号 ${summary.roomCode} · ${summary.totalRounds} 局`}
+            />
+          </div>
 
           <div
             style={{
-              padding: isUltraNarrowW ? '18px 8px 10px' : '24px 14px 14px',
+              padding: isCompactH ? '16px 8px 4px' : isUltraNarrowW ? '18px 8px 10px' : '24px 14px 14px',
               display: 'grid',
               gridTemplateColumns: isPortraitW ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
               gap: isUltraNarrowW ? 6 : 10,
+              rowGap: 20,
               overflowY: 'auto',
               overscrollBehavior: 'contain',
             }}
@@ -946,9 +946,9 @@ export const FinalResultModal: React.FC<{
                     {
                       position: 'relative',
                       borderRadius: 14,
-                      padding: isUltraNarrowW ? '14px 6px 9px' : '17px 10px 12px',
+                      padding: isCompactH ? '12px 4px 4px' : isUltraNarrowW ? '14px 6px 9px' : '17px 10px 12px',
                       textAlign: 'center',
-                      marginTop: p.isBigWinner ? -5 : 0,
+                      marginTop: p.isBigWinner && !isCompactH ? -5 : 0,
                       background: p.isBigWinner
                         ? 'linear-gradient(180deg, rgba(180,115,22,0.52), rgba(66,24,10,0.94))'
                         : 'rgba(18, 6, 4, 0.56)',
@@ -959,7 +959,7 @@ export const FinalResultModal: React.FC<{
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
-                      gap: 6,
+                      gap: isCompactH ? 2 : 6,
                       overflow: 'visible',
                       '--podium-delay': `${podiumDelayMs}ms`,
                     } as React.CSSProperties
@@ -1082,11 +1082,11 @@ export const FinalResultModal: React.FC<{
                     </span>
                   )}
 
-                  <div style={{ marginTop: p.isBigWinner ? 7 : 2, position: 'relative', zIndex: 2 }}>
+                  <div style={{ marginTop: isCompactH ? 1 : p.isBigWinner ? 7 : 2, position: 'relative', zIndex: 2 }}>
                     <PlayerAvatar
                       seed={p.avatar}
                       name={p.nickname}
-                      size={isUltraNarrowW ? 38 : 46}
+                      size={isCompactH ? 30 : isUltraNarrowW ? 38 : 46}
                       isDealer={p.isBigWinner}
                       isGrandWinner={p.isBigWinner}
                       frameTier={p.isBigWinner ? 'sovereign' : 'standard'}
@@ -1109,7 +1109,7 @@ export const FinalResultModal: React.FC<{
                   </div>
                   <div
                     style={{
-                      fontSize: isUltraNarrowW ? 21 : 26,
+                      fontSize: isCompactH ? 20 : isUltraNarrowW ? 21 : 26,
                       fontWeight: 900,
                       fontVariantNumeric: 'tabular-nums',
                       position: 'relative',
@@ -1123,75 +1123,24 @@ export const FinalResultModal: React.FC<{
                   >
                     <RollingScoreText delta={p.totalScore} reducedMotion={themePrefs.reducedMotion} duration={600} />
                   </div>
-                  <div style={{ fontSize: isUltraNarrowW ? 10 : 11, color: '#d7c094', lineHeight: 1.5, position: 'relative', zIndex: 2 }}>
-                    胡牌 {p.huCount} 次 · 自摸 {p.lianZhongCount} 次<br />
+                  <div style={{ fontSize: 12, color: '#ead6ac', lineHeight: isCompactH ? 1.25 : 1.5, position: 'relative', zIndex: 2 }}>
+                    胡牌 {p.huCount} · 自摸 {p.lianZhongCount}<br />
                     单局最高 {p.maxFan > 0 ? `+${p.maxFan}` : p.maxFan}分
-                    {p.tiPaoCount !== undefined ? ` · 提跑 ${p.tiPaoCount}次` : ''}
+                    {p.tiPaoCount !== undefined && <div>提跑 {p.tiPaoCount} 次</div>}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <div
-            style={{
-              padding: vp.width <= 430 ? '8px 10px' : '10px 16px',
-              borderTop: '1px solid rgba(230,182,71,0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: vp.width <= 430 ? 6 : 10,
-              flexWrap: vp.width <= 430 ? 'nowrap' : 'wrap',
-            }}
-          >
-            <button
-              type="button"
-              onClick={handleCopyFinalReport}
-              className="btn-wood"
-              style={{
-                padding: vp.width <= 430 ? '8px 9px' : '8px 16px',
-                fontSize: vp.width <= 430 ? 11.5 : 12.5,
-                whiteSpace: 'nowrap',
-                flex: vp.width <= 430 ? 1 : undefined,
-              }}
-            >
-              {copiedToast ? '✓ 已复制' : vp.width <= 430 ? '复制战报' : '复制本场战报'}
-            </button>
-            <div style={{ display: 'flex', gap: vp.width <= 430 ? 6 : 12, flex: vp.width <= 430 ? 1.85 : undefined }}>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onBackLobby();
-                }}
-                className="btn-wood"
-                style={{
-                  padding: vp.width <= 430 ? '8px 10px' : '9px 24px',
-                  fontSize: vp.width <= 430 ? 12 : 13,
-                  whiteSpace: 'nowrap',
-                  flex: vp.width <= 430 ? 1 : undefined,
-                }}
-              >
-                返回大厅
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onPlayAgain();
-                }}
-                className="btn-gold"
-                style={{
-                  padding: vp.width <= 430 ? '8px 10px' : '9px 28px',
-                  fontSize: vp.width <= 430 ? 12 : 14,
-                  whiteSpace: 'nowrap',
-                  flex: vp.width <= 430 ? 1 : undefined,
-                }}
-              >
-                再来一桌
-              </button>
-            </div>
-          </div>
+          <SettlementActions
+            copyLabel={copiedToast ? '已复制' : vp.width <= 430 ? '复制战报' : '复制本场战报'}
+            primaryLabel={reconnecting ? '正在重连' : playAgainLabel?.trim() || '再来一桌'}
+            disabled={reconnecting}
+            onCopy={handleCopyFinalReport}
+            onLeave={onBackLobby}
+            onContinue={onPlayAgain}
+          />
         </div>
       </div>
     </div>

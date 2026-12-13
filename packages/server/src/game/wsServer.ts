@@ -253,7 +253,7 @@ export function attachWebSocketServer(params: {
             rooms.handleGameAction(user.id, msg.action, msg.expectedRound, msg.expectedSeq);
             break;
           case 'NEXT_ROUND':
-            rooms.handleNextRound(user.id);
+            rooms.handleNextRound(user.id, msg.expectedRound, msg.roomId);
             break;
           case 'REQUEST_DISSOLVE':
             rooms.requestDissolve(user.id);
@@ -353,6 +353,7 @@ export function attachWebSocketServer(params: {
     }
     wsLimiter.cleanup(now);
     rooms.cleanupStaleCooldowns(now);
+    rooms.releaseExpiredWaitingSeats(now);
   }, config.wsHeartbeatIntervalMs);
 
   return {

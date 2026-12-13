@@ -505,6 +505,7 @@ export const App: React.FC = () => {
   }, [enterOnlineLobby]);
 
   // Subscribe to WebSocket messages (online mode)
+  const leftRoomId = useRef<string | null>(null);
   const onlineRoomRef = useRef<RoomSnapshot | null>(null);
   onlineRoomRef.current = onlineRoom;
   const onlineUserRef = useRef<UserProfileVM | null>(null);
@@ -603,6 +604,7 @@ export const App: React.FC = () => {
           break;
         }
         case 'ROOM_STATE':
+          if (msg.room.roomId === leftRoomId.current && msg.room.status === 'FINISHED') break;
           setMatchingState(null);
           onlineRoomRef.current = msg.room;
           setOnlineRoom(msg.room);
@@ -709,6 +711,10 @@ export const App: React.FC = () => {
         case 'MATCH_SETTLEMENT': {
           inFlightActionRef.current = null;
           const s: MatchSummary = msg.summary;
+          if (leftRoomId.current === s.roomId) {
+            refreshOnlineLobbyData();
+            break;
+          }
           setOnlineFinalRes(matchSummaryToVM(s, onlineRoomRef.current));
           setOnlineRoundRes(null);
           refreshOnlineLobbyData();
@@ -855,6 +861,7 @@ export const App: React.FC = () => {
           }
           break;
         case 'ERROR':
+          setMatchingState(null);
           inFlightActionRef.current = null;
           setJoinError(msg.message);
           showToast(msg.message);
@@ -1409,6 +1416,9 @@ export const App: React.FC = () => {
     }
   };
 
+  const hasOtherHumans = appMode === 'online' && onlineRoom?.players.some(
+    player => player && !player.isAi && player.userId !== onlineUser?.id,
+  );
   const handleLeaveTable = () => {
     if (appMode === 'offline' && offlineRef.current) {
       const finished = offlineTable?.phase === 'match_end';
@@ -1430,12 +1440,10 @@ export const App: React.FC = () => {
 
     // Online active multi-human match: NEVER prematurely clear onlineRoom/onlineGame (prevents 409 CANNOT_LEAVE_PLAYING -> ALREADY_IN_ROOM soft-lock!)
     const room = onlineRoomRef.current;
-    const myUserId = onlineUserRef.current?.id;
-    const hasOtherHumans = Boolean(
-      room?.players.some((p) => p !== null && !p.isAi && p.userId !== myUserId),
-    );
     if (room && room.status === 'PLAYING' && !onlineFinalRes && hasOtherHumans) {
-      if (room.dissolveVote) {
+      if (room.config.roomMode === 'GOLD') {
+        showToast('金币场对局中可开启托管，结算后返回大厅');
+      } else if (room.dissolveVote) {
         showToast('多人对局中，请完成当前解散房间表决');
       } else {
         gameWs.send({ type: 'REQUEST_DISSOLVE' });
@@ -1444,7 +1452,12 @@ export const App: React.FC = () => {
       return;
     }
 
-    if (!onlineFinalRes) gameWs.send({ type: 'LEAVE_ROOM' });
+    if (!onlineFinalRes && !gameWs.send({ type: 'LEAVE_ROOM' })) {
+      showToast('正在恢复连接，请稍后重试');
+      return;
+    }
+    leftRoomId.current = room?.roomId ?? null;
+    if (room?.status === 'PLAYING' && !onlineFinalRes) refreshOnlineLobbyData();
     resetTableTransients();
     setOnlineRoom(null);
     setOnlineGame(null);
@@ -1900,17 +1913,22 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTable.roundResult && !shouldShowHuCelebration && (
+          {activeTable.roundResult && !activeTable.dismissVote && !shouldShowHuCelebration && (
             <RoundResultModal
               result={activeTable.roundResult}
               mySeat={activeTable.mySeat}
               baseScore={activeTable.config.baseScore}
+              leaveLabel={hasOtherHumans ? activeTable.config.mode === 'gold' ? null : '申请解散' : undefined}
+              waitingForNext={appMode === 'online' && onlineRoom?.nextRoundReadySeats?.some(seat => seat === activeTable.mySeat)}
+              reconnecting={appMode === 'online' && wsStatus !== 'connected'}
               onNextRound={() => {
                 if (appMode === 'offline' && offlineRef.current) {
                   offlineRef.current.nextRound();
                 } else {
-                  if (gameWs.send({ type: 'NEXT_ROUND' })) setOnlineRoundRes(null);
-                  else showToast('正在恢复牌桌，请稍后继续');
+                  const sent = gameWs.send({
+                    type: 'NEXT_ROUND', roomId: activeTable.roomId, expectedRound: activeTable.roundNumber,
+                  });
+                  if (!sent) showToast('正在恢复牌桌，请稍后继续');
                 }
               }}
               onLeave={handleLeaveTable}
@@ -1920,6 +1938,9 @@ export const App: React.FC = () => {
           {activeTable.finalResult && (
             <FinalResultModal
               summary={activeTable.finalResult}
+              reconnecting={appMode === 'online' && wsStatus !== 'connected'}
+              playAgainLabel={appMode === 'offline' ? undefined : activeTable.config.mode === 'gold'
+                ? '重新匹配' : activeTable.config.mode === 'club' ? '茶楼再开一桌' : '同规则开房'}
               onPlayAgain={() => {
                 if (appMode === 'offline' && offlineRef.current) {
                   const meta = offlineRef.current.getLaunchMeta();
@@ -1932,12 +1953,13 @@ export const App: React.FC = () => {
                     initialDealerSeat: lastWinnerSeat ?? undefined,
                   });
                 } else {
-                  const cfg = activeTable.config;
+                  if (gameWs.status !== 'connected' || !onlineRoom) return;
+                  const cfg = onlineRoom.config;
                   handleLeaveTable();
-                  if (cfg.mode === 'gold') {
-                    handleQuickMatch(tierIdToGoldTier(cfg.tierId || 'BEGINNER'));
+                  if (cfg.roomMode === 'GOLD') {
+                    handleQuickMatch(cfg.goldTier ?? 'BEGINNER');
                   } else {
-                    handleCreateRoom(cfg);
+                    gameWs.send({ type: 'CREATE_ROOM', config: cfg, clubId: cfg.clubId });
                   }
                 }
               }}

@@ -38,7 +38,7 @@ export function createServerApp(overrides: Partial<ServerConfig> = {}): YouxianS
   const clubs = new ClubService(db, economy);
   const ops = new OpsService(db);
   const downloads = new DownloadService(config.releasesDir);
-  const rooms = new RoomManager(config, auth, economy, clubs, ops);
+  const rooms = new RoomManager(config, auth, economy, clubs, ops, db);
   const rateLimiter = new SlidingWindowRateLimiter(config.httpRateLimitPerMin, 60_000);
 
   const apiHandler = createApiHandler({
