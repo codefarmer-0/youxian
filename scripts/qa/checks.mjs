@@ -109,6 +109,19 @@ export function settle(state, seed, actions) {
   appendFileSync('rounds.jsonl', JSON.stringify(row) + '\n');
 }
 
+export function checkRoundRecord(record, result, seat) {
+  assert.equal(record.rounds, result.roundIndex);
+  assert.equal(record.mySeat, seat);
+  assert.equal(record.myDelta, result.roundDeltas[seat]);
+  assert.deepEqual(record.roundDeltas, result.roundDeltas);
+  assert.deepEqual(record.huLabels, result.huLabels);
+  assert.deepEqual(record.players.map(p => p.score), result.totalScores);
+  assert.equal(record.winnerName, result.isHuangZhuang ? '黄庄' : record.players[result.winnerSeat].nickname);
+  assert.ok(record.replayFrames.length);
+  assert.deepEqual(record.replayFrames.at(-1).scores, result.totalScores);
+  assert.equal(record.replayFrames.at(-1).actionScores, undefined);
+}
+
 export async function match(mode, play) {
   count('matches');
   const log = { match: stats.matches, events: [] };

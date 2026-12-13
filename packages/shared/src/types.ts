@@ -240,6 +240,8 @@ export interface MatchPlayerSummary {
 }
 
 export interface MatchSummary {
+  /** 中途解散时，当前牌局尚未结束，补发上一局已公开的结算。 */
+  lastSettledRound?: { result: RoundResult; actionScoreLog: ActionScoreEvent[] };
   roomId: string;
   roomCode: string;
   totalRoundsPlayed: number;

@@ -672,6 +672,22 @@ describe('攸县碰胡 - 全流程百局压测、多局总结算与确定性回�
     assert.ok(totalSteps > 500);
   });
 
+  it('第二局起手提后解散，整场统计只包含已结算的第一局', () => {
+    let state = createMatchState({ seed: 6, config: { totalRounds: 4 } });
+    while (!isRoundOver(state)) {
+      const action = ALL_SEATS.map(seat => chooseAiAction(state, seat)).find(Boolean);
+      assert.ok(action);
+      state = applyAction(state, action);
+    }
+    const room = { roomId: 'early-end', roomCode: '123456' };
+    const completed = buildMatchSummary({ ...room, state });
+    state = startNextRound(state);
+    assert.ok(state.players.some(player => player.tiPaoCount > 0));
+    const dissolved = buildMatchSummary({ ...room, state });
+    assert.equal(dissolved.totalRoundsPlayed, 1);
+    assert.deepEqual(dissolved.players, completed.players);
+  });
+
   it('8 局完整房间对局 + 连庄统计 + 总结算 + 确定性回放一致', () => {
     const seed = 20261205;
     let state = createMatchState({ seed, config: { totalRounds: 8 } });

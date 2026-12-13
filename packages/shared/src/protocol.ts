@@ -71,7 +71,7 @@ export type ServerMessage =
   | { type: 'ACTION_EFFECT'; payload: ActionEffectPayload }
   | { type: 'ROUND_SETTLEMENT'; result: RoundResult }
   | { type: 'MATCH_SETTLEMENT'; summary: MatchSummary }
-  | { type: 'DISSOLVE_UPDATE'; serverTime?: number; vote: DissolveVoteState | null; dissolved?: boolean }
+  | { type: 'DISSOLVE_UPDATE'; serverTime?: number; vote: DissolveVoteState | null; dissolved?: boolean; settledRounds?: number }
   | {
       type: 'CHAT_BROADCAST';
       seat: SeatIndex;

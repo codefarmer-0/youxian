@@ -281,6 +281,8 @@ export interface RoundSettlementVM {
 }
 
 export interface FinalSettlementVM {
+  plannedRounds?: number;
+  lastRound?: RoundSettlementVM;
   roomCode: string;
   totalRounds: number;
   finishedAt: string;
@@ -309,6 +311,7 @@ export interface ReplayFrameVM {
   melds: MeldVM[][];
   discards: TileVM[][];
   scores: number[];
+  actionScores?: number[];
 }
 
 export interface MatchRecordVM {
@@ -320,6 +323,8 @@ export interface MatchRecordVM {
   winnerName: string;
   modeLabel: string;
   players: { nickname: string; score: number }[];
+  roundDeltas?: number[];
+  huLabels?: string[];
   replayFrames?: ReplayFrameVM[];
   replayIds?: string[];
   mySeat?: number;

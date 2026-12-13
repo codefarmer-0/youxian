@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chooseAiActionFromSanitized, sanitizeStateForSeat } from '@youxian/shared';
 import { OfflinePracticeSession as Session, getDefaultOfflineGoldConfig, loadOfflineHistory, loadOfflineMatchSnapshot } from './client.mjs';
-import { checkAction, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
+import { checkAction, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 // Advance the controller's own timers without sleeping or modifying the controller source.
 const storage = new Map();
@@ -37,11 +37,16 @@ function manual(session, vm) {
   }
 }
 
+function historySummary({ replayFrames, ...item }) {
+  return { ...item, finalScores: replayFrames.at(-1).scores };
+}
+
 function play(log, options, initialSeed) {
   storage.clear();
   timers.clear();
   log.options = options;
   log.seed = initialSeed;
+  log.history = [];
   let session, vm, record, gold;
   const callbacks = {
     onState(value) { vm = value; checkView(vm.rawSanitized, 0); },
@@ -137,9 +142,18 @@ function play(log, options, initialSeed) {
     const passes = record.replayFrames.filter(frame => frame.actionText === '过');
     assert.deepEqual(passes.map(f => f.actorSeat), actions.filter(a => a.type === 'PASS').map(a => a.seat));
     assert.deepEqual(record.replayFrames.at(-1).scores, result.totalScores);
+    const history = loadOfflineHistory();
+    assert.equal(history.length, round);
+    const [saved] = history;
+    log.history.push(historySummary(saved));
+    assert.deepEqual(saved, JSON.parse(JSON.stringify(record)));
+    checkRoundRecord(saved, result, 0);
+    assert.equal(saved.roomCode, session.roomCode);
+    assert.equal(saved.players[0].nickname, options.playerName);
+    count('historyChecked');
     if (round === options.config.rounds) {
       assert.equal(loadOfflineMatchSnapshot(), null);
-      assert.equal(loadOfflineHistory().length, round);
+      assert.deepEqual(history.reverse().map(historySummary), log.history);
       assert.deepEqual(vm.finalResult.players.map(p => p.totalScore), result.totalScores);
     } else assert.deepEqual(vm.roundResult.playerDeltas.map(p => p.delta), result.roundDeltas);
     settle(session.state, seed, actions);
@@ -166,3 +180,4 @@ for (const [lane, difficulty] of ['EASY', 'NORMAL', 'HARD'].entries()) {
     }, seed));
   }
 }
+assert.equal(stats.historyChecked, 900);

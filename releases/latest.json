@@ -1,18 +1,18 @@
 {
-  "version": "2.11.6",
-  "versionCode": 26,
+  "version": "2.11.7",
+  "versionCode": 27,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "手动出牌时断线保留本回合剩余时间，重连同步倒计时并提醒超时托管。",
-    "区分牌墩明摸与手牌打出，提示吃碰选择和过张影响，优化窄屏选牌、理牌。",
-    "复制房号、UID 和战报遇到剪贴板限制时可手动复制。"
+    "回放可逐局选择、拖动进度并直达结算，展示个人座位、喜分、胡牌番型和四家得分。",
+    "总结算新增末局明细，提前解散只统计已完成的局。联机战绩支持刷新和失败重试。",
+    "压缩单机牌谱和续玩存档，兼容已有记录。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=7380c0fe658d",
-  "sizeBytes": 6709837,
-  "sha256": "7380c0fe658dbd5b30774150d14cef5b35f784314d6fbf88c222b9e52a063b32",
-  "builtAt": "2026-12-13T07:46:58Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=0191ba6eb32c",
+  "sizeBytes": 6711191,
+  "sha256": "0191ba6eb32c352060c24f38ae5804c2106ca81c9837226955a50a0c2e081430",
+  "builtAt": "2026-12-13T08:04:05Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

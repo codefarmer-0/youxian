@@ -24,7 +24,8 @@ for (const file of ['checks.mjs', 'offline.mjs', 'online.mjs', 'reconnect.mjs'])
 await build({
   absWorkingDir: root,
   stdin: {
-    contents: `export * from './offlinePractice'; export * from './offlineStorage';`,
+    contents: `export * from './offlinePractice'; export * from './offlineStorage';
+      export { matchHistoryToVM, replayRecordToMatchRecordVM } from './adapters';`,
     resolveDir: join(root, 'packages/client/src/services'),
   },
   bundle: true, platform: 'node', format: 'esm', external: ['@youxian/shared'],

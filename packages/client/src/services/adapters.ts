@@ -336,6 +336,10 @@ export function matchSummaryToVM(summary: MatchSummary, room: RoomSnapshot | nul
   return {
     roomCode: summary.roomCode,
     totalRounds: summary.totalRoundsPlayed,
+    plannedRounds: summary.config.totalRounds,
+    lastRound: summary.lastSettledRound
+      ? roundResultToVM(summary.lastSettledRound.result, room, summary.totalRoundsPlayed, undefined, summary.lastSettledRound.actionScoreLog)
+      : undefined,
     finishedAt: new Date(summary.finishedAt).toLocaleString('zh-CN', { hour12: false }),
     players: summary.players.map((p) => ({
       seatIndex: p.seat,
@@ -474,7 +478,9 @@ export function buildTableStateVM(params: {
     turnDeadlineAt: turnDeadlineAt ?? null,
     connectionStatus,
     roundResult,
-    finalResult,
+    finalResult: finalResult && game?.roundResult && game.roundResult.roundIndex === finalResult.totalRounds
+      ? { ...finalResult, lastRound: roundResultToVM(game.roundResult, room, finalResult.totalRounds, undefined, game.actionScoreLog) }
+      : finalResult,
     dismissVote: dissolveVoteToVM(room?.dissolveVote || null, room),
     lastActionNotice: game?.lastAction?.label,
     rawSanitized: game ?? undefined,
@@ -554,7 +560,9 @@ export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {
     CLUB: '亲友茶楼',
     PRACTICE: '人机演练',
   };
-  const top = [...item.players].sort((a, b) => b.score - a.score)[0];
+  const players = [...item.players].sort((a, b) => a.seat - b.seat);
+  const highest = Math.max(...players.map(p => p.score));
+  const winners = players.filter(p => p.score === highest);
   return {
     id: item.matchId,
     replayIds: item.replayIds,
@@ -563,9 +571,9 @@ export function matchHistoryToVM(item: MatchHistoryItem): MatchRecordVM {
     playedAt: new Date(item.finishedAt).toLocaleString('zh-CN', { hour12: false }),
     rounds: item.roundsPlayed,
     myDelta: item.myScoreDelta,
-    winnerName: top?.nickname || '玩家',
+    winnerName: winners.map(p => p.nickname).join('、') || '玩家',
     modeLabel: modeMap[item.roomMode] || item.roomMode,
-    players: item.players.map((p) => ({ nickname: p.nickname, score: p.score })),
+    players: players.map((p) => ({ nickname: p.nickname, score: p.score })),
   };
 }
 
@@ -604,6 +612,7 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): 
       hands: st.players.map((p) => p.hand.map((id) => tileIdToVM(id))),
       melds: st.players.map((p) => p.melds.map((m) => meldToVM(m))),
       discards: st.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
+      actionScores: st.roundResult ? undefined : st.players.map(p => p.actionScore),
       scores: st.players.map(p => {
         if (st.roundResult) return rec.result.totalScores[p.seat];
         const prior = rec.result.totalScores[p.seat] - rec.result.roundDeltas[p.seat];
@@ -620,7 +629,10 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): 
     roomCode: rec.roomCode,
     playedAt: new Date(rec.createdAt).toLocaleString('zh-CN', { hour12: false }),
     rounds: Math.max(1, rec.roundIndex),
+    mySeat,
     myDelta: rec.result.roundDeltas[mySeat] ?? 0,
+    roundDeltas: rec.result.roundDeltas,
+    huLabels: rec.result.huLabels,
     winnerName,
     modeLabel: '联机牌局回放',
     players: [...rec.players].sort((a, b) => a.seat - b.seat).map((p) => ({

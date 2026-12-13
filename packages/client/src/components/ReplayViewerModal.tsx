@@ -1,460 +1,306 @@
-import React, { useEffect, useState } from 'react';
-import { MatchRecordVM } from '../types/viewModel';
+import React, { useEffect, useRef, useState } from 'react';
+import type { MatchRecordVM } from '../types/viewModel';
 import { ModalShell } from './ModalShell';
 import { TileSVG } from './TileSVG';
 import { soundEngine } from '../utils/audio';
 import { useViewport } from '../utils/fullscreen';
 
+const buttonStyle: React.CSSProperties = {
+  minWidth: 0, minHeight: 40, padding: '4px 8px', fontSize: 13, whiteSpace: 'nowrap',
+};
+const rowStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between',
+};
+const scoreText = (score: number) => score > 0 ? `+${score}` : String(score);
+const scoreColor = (score: number) => score < 0 ? '#fca5a5' : '#a7f3d0';
+const seatName = (seat: number) => ['东', '南', '西', '北'][seat];
+
 export const ReplayViewerModal: React.FC<{
   records: MatchRecordVM[];
+  loading?: boolean;
+  error?: string | null;
+  onRefresh?: () => void;
   onLoadReplay?: (recordId: string, mySeat: number) => Promise<MatchRecordVM | null>;
   onClose: () => void;
-}> = ({ records, onLoadReplay, onClose }) => {
+}> = ({ records, loading = false, error, onRefresh, onLoadReplay, onClose }) => {
   const vp = useViewport();
-  const isNarrowReplay = vp.width <= 720;
-  const isShortReplay = vp.height <= 420;
-  const [selected, setSelected] = useState<MatchRecordVM | null>(null);
+  const short = vp.height <= 430;
+  const narrow = vp.width < 520;
+  const [match, setMatch] = useState<MatchRecordVM | null>(null);
+  const [roundIndex, setRoundIndex] = useState(0);
+  const [replay, setReplay] = useState<MatchRecordVM | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState(1100);
   const [loadingReplay, setLoadingReplay] = useState(false);
-  const [replayError, setReplayError] = useState('');
+  const [replayError, setReplayError] = useState(false);
+  const requestId = useRef(0);
+  const listScroll = useRef(0);
+  const body = useRef<HTMLDivElement>(null);
+  const online = Boolean(onLoadReplay || match?.replayIds);
+  const mySeat = match?.mySeat ?? replay?.mySeat ?? 0;
+  const frames = replay?.replayFrames ?? [];
+  const frame = frames[stepIdx];
+  const last = frames.length - 1;
+  const atEnd = stepIdx === last;
+  const partial = frames[0]?.step > 1;
+  const roundNumber = replay?.rounds ?? roundIndex + 1;
+  const draw = replay?.huLabels?.includes('黄庄') || replay?.winnerName === '黄庄';
+  const huText = atEnd && !draw ? replay?.huLabels?.join(' · ') : undefined;
 
-  const frames = selected?.replayFrames || [];
-  const currentFrame = frames[stepIdx] || null;
-  const progressRatio = frames.length > 1 ? stepIdx / (frames.length - 1) : 1;
+  useEffect(() => () => { requestId.current++; }, []);
+
+  React.useLayoutEffect(() => {
+    if (match && stepIdx !== 0 && !atEnd) return;
+    const scroll = body.current?.closest('[data-modal-scroll]');
+    if (scroll) scroll.scrollTop = match ? 0 : listScroll.current;
+  }, [match, roundIndex, stepIdx, atEnd]);
+
+  const seek = (index: number) => {
+    setPlaying(false);
+    setStepIdx(index);
+  };
 
   useEffect(() => {
-    if (!selected || frames.length === 0) return;
+    if (last < 1) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setPlaying(false);
-        setStepIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setPlaying(false);
-        setStepIdx((i) => Math.min(frames.length - 1, i + 1));
-      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.defaultPrevented) return;
+      if (e.key === 'ArrowLeft') seek(Math.max(0, stepIdx - 1));
+      else if (e.key === 'ArrowRight') seek(Math.min(last, stepIdx + 1));
+      else if (e.key === 'Home') seek(0);
+      else if (e.key === 'End') seek(last);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected, frames.length]);
+  }, [stepIdx, last]);
 
   useEffect(() => {
-    if (!playing || !selected || frames.length === 0) return;
-    const timer = window.setInterval(() => {
-      setStepIdx((prev) => {
-        if (prev + 1 >= frames.length) {
-          setPlaying(false);
-          return prev;
-        }
-        soundEngine.playTileClack(1.1);
-        return prev + 1;
-      });
+    if (!playing || stepIdx >= last) return;
+    const timer = window.setTimeout(() => {
+      soundEngine.playTileClack(1.1);
+      setStepIdx(stepIdx + 1);
+      if (stepIdx + 1 === last) setPlaying(false);
     }, speedMs);
-    return () => window.clearInterval(timer);
-  }, [playing, selected, frames.length, speedMs]);
+    return () => window.clearTimeout(timer);
+  }, [playing, stepIdx, last, speedMs]);
 
-  const openRecord = async (rec: MatchRecordVM, index = 0) => {
-    if (loadingReplay) return;
-    setReplayError('');
+  const openRecord = async (record: MatchRecordVM, index = 0) => {
+    const request = ++requestId.current;
+    if (!match) listScroll.current = body.current?.closest('[data-modal-scroll]')?.scrollTop ?? 0;
     soundEngine.playClick();
-    setPlaying(false);
-    setStepIdx(0);
-    if (!onLoadReplay && rec.replayFrames?.length) {
-      setSelected(rec);
+    seek(0);
+    setMatch(record);
+    setRoundIndex(index);
+    setReplayError(false);
+    const id = record.replayIds?.[index];
+    if (!id || !onLoadReplay) {
+      setLoadingReplay(false);
+      setReplay(record);
       return;
     }
-    if (onLoadReplay) {
-      setLoadingReplay(true);
-      try {
-        const id = rec.replayIds?.[index];
-        const full = id ? await onLoadReplay(id, rec.mySeat ?? 0) : null;
-        if (full?.replayFrames?.length) {
-          setSelected({ ...full, replayIds: rec.replayIds, mySeat: rec.mySeat });
-        } else {
-          setSelected({ ...rec, id: id ?? rec.id, replayFrames: [] });
-          setReplayError('该局牌谱暂时无法读取，请重试。');
-        }
-      } finally {
-        setLoadingReplay(false);
-      }
-    } else {
-      setSelected(rec);
+    setReplay(null);
+    setLoadingReplay(true);
+    try {
+      const result = await onLoadReplay(id, record.mySeat ?? 0);
+      if (request !== requestId.current) return;
+      if (result?.replayFrames?.length) setReplay(result);
+      else setReplayError(true);
+    } catch {
+      if (request === requestId.current) setReplayError(true);
+    } finally {
+      if (request === requestId.current) setLoadingReplay(false);
     }
   };
 
+  const backToList = () => {
+    requestId.current++;
+    seek(0);
+    setMatch(null);
+    setReplay(null);
+    setLoadingReplay(false);
+  };
+
+  const controlStyle = { ...buttonStyle, padding: '4px 1px', fontSize: narrow ? 12 : 13 };
+  const controls = frame && (
+    <div style={{ display: 'grid', gap: 5, gridTemplateColumns: short && vp.width >= 480 ? 'minmax(256px, 3fr) minmax(136px, 2fr)' : '1fr' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
+        <button type="button" className="btn-wood" style={{ ...controlStyle, fontSize: partial && narrow ? 11 : controlStyle.fontSize }} disabled={!stepIdx} onClick={() => seek(0)}>
+          {partial ? '片段起点' : '开局'}
+        </button>
+        <button type="button" className="btn-wood" style={controlStyle} disabled={!stepIdx} onClick={() => seek(stepIdx - 1)}>上一步</button>
+        <button type="button" className="btn-gold" style={controlStyle} disabled={last === 0} onClick={() => {
+          if (atEnd) setStepIdx(0);
+          setPlaying(!playing);
+        }}>
+          {playing ? '暂停' : atEnd && last > 0 ? '重播' : '播放'}
+        </button>
+        <button type="button" className="btn-wood" style={controlStyle} disabled={atEnd} onClick={() => seek(stepIdx + 1)}>下一步</button>
+        <button type="button" className="btn-wood" style={controlStyle} disabled={atEnd} onClick={() => seek(last)}>结算</button>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <input type="range" aria-label="回放进度" min={0} max={last} value={stepIdx} disabled={last === 0}
+          aria-valuetext={`第 ${frame.step} 步`} onPointerDown={() => setPlaying(false)}
+          onChange={e => seek(e.currentTarget.valueAsNumber)}
+          style={{ flex: 1, minWidth: 0, width: 0, height: 36, margin: 0, accentColor: '#f5cb5c', cursor: 'pointer' }} />
+        <span style={{ fontSize: 12, color: '#ffe594', fontVariantNumeric: 'tabular-nums' }}>{frame.step}/{frames[last].step}</span>
+        <button type="button" className="btn-wood" style={{ ...controlStyle, minWidth: 40 }}
+          aria-label={`播放倍速 ${speedMs === 1100 ? 1 : 2} 倍`} onClick={() => setSpeedMs(speedMs === 1100 ? 550 : 1100)}>
+          {speedMs === 1100 ? '1×' : '2×'}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <ModalShell
-      title={selected ? `牌局回放 · 房号 ${selected.roomCode}` : '历史战绩与回放'}
-      subtitle={selected ? `${selected.playedAt} · ${selected.modeLabel}` : '点击任意战绩查看每步牌局回放'}
-      onClose={onClose}
-      width={720}
-      footer={
-        selected && frames.length > 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn-wood"
-              style={{ padding: '5px 11px', fontSize: 11.5 }}
-              onClick={() => {
-                setPlaying(false);
-                setStepIdx((i) => Math.max(0, i - 1));
-              }}
-            >
-              ⏮ 上一步
-            </button>
-            <button
-              type="button"
-              className="btn-gold"
-              style={{ padding: '5px 15px', fontSize: 12 }}
-              onClick={() => {
-                if (stepIdx >= frames.length - 1) setStepIdx(0);
-                setPlaying((p) => !p);
-              }}
-            >
-              {playing ? '⏸ 暂停' : '▶ 自动播放'}
-            </button>
-            <button
-              type="button"
-              className="btn-wood"
-              style={{ padding: '5px 11px', fontSize: 11.5 }}
-              onClick={() => {
-                setPlaying(false);
-                setStepIdx((i) => Math.min(frames.length - 1, i + 1));
-              }}
-            >
-              下一步 ⏭
-            </button>
-            <button
-              type="button"
-              className="btn-wood"
-              style={{ padding: '5px 10px', fontSize: 11 }}
-              onClick={() => setSpeedMs((s) => (s === 1100 ? 550 : 1100))}
-            >
-              倍速 {speedMs === 1100 ? '1x' : '2x'}
-            </button>
-            {/* Clickable Warm-Gold Progress Rail + Pure-GPU Sculpted Gilded Thumb (0 Layout!) */}
-            <div
-              role="slider"
-              aria-label="回放进度"
-              aria-valuemin={1}
-              aria-valuemax={frames.length}
-              aria-valuenow={stepIdx + 1}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Home') {
-                  e.preventDefault();
-                  setPlaying(false);
-                  setStepIdx(0);
-                } else if (e.key === 'End') {
-                  e.preventDefault();
-                  setPlaying(false);
-                  setStepIdx(Math.max(0, frames.length - 1));
-                }
-              }}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                const target = Math.round(ratio * Math.max(0, frames.length - 1));
-                setPlaying(false);
-                setStepIdx(target);
-              }}
-              style={{
-                position: 'relative',
-                flex: 1,
-                minWidth: 112,
-                height: 22,
-                display: 'flex',
-                alignItems: 'center',
-                cursor: 'pointer',
-                userSelect: 'none',
-              }}
-            >
-              <div
-                style={{
-                  position: 'relative',
-                  width: '100%',
-                  height: 7,
-                  borderRadius: 999,
-                  background: 'rgba(18, 6, 4, 0.78)',
-                  border: '1px solid rgba(245, 203, 92, 0.36)',
-                  boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.72)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    borderRadius: 999,
-                    background: 'linear-gradient(90deg, #b45309 0%, #f59e0b 60%, #fef08a 100%)',
-                    boxShadow: '0 0 8px rgba(253, 224, 71, 0.55)',
-                    transformOrigin: 'left center',
-                    transform: `scaleX(${progressRatio})`,
-                    transition: 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                />
+    <ModalShell title={match ? `牌局回放 · ${match.roomCode}` : '历史战绩与回放'} onClose={onClose} width={720}
+      subtitle={match && !short ? `${match.playedAt} · ${match.modeLabel}` : undefined}
+      footer={match ? controls : undefined}>
+      <div ref={body} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: short ? 5 : 8, fontSize: 13, color: '#f3dfba', overflowWrap: 'anywhere' }}>
+        {!match ? (
+          <>
+            {(loading || error || onRefresh) && (
+              <div style={rowStyle}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {loading ? <span role="status">{records.length ? '正在刷新战绩…' : '正在加载战绩…'}</span>
+                    : error ? <span role="alert" style={{ color: '#fecaca' }}>{error}</span> : `共 ${records.length} 条战绩`}
+                </div>
+                {onRefresh && <button type="button" className="btn-wood" style={buttonStyle} disabled={loading} onClick={onRefresh}>
+                  {error && !loading ? '重试' : '刷新'}
+                </button>}
               </div>
-              <span
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  pointerEvents: 'none',
-                  transform: `translate3d(${(progressRatio - 1) * 100}%, 0, 0)`,
-                  transition: 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
-                }}
-              >
-                <span
-                  style={{
-                    position: 'absolute',
-                    right: -7.5,
-                    top: '50%',
-                    transform: 'translate3d(0, -50%, 0)',
-                    width: 15,
-                    height: 15,
-                    borderRadius: '50%',
-                    background: 'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5cb5c 52%, #92400e 100%)',
-                    border: '1.5px solid #fef08a',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.72), 0 0 8px rgba(253,224,71,0.5)',
-                  }}
-                />
-              </span>
-            </div>
-          </div>
-        ) : undefined
-      }
-    >
-      {!selected ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {records.length === 0 ? (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                textAlign: 'center',
-                gap: 10,
-                padding: '14px 12px',
-              }}
-            >
-              <img
-                src="./art/ui_empty_teahouse_scroll.webp"
-                alt="清茶古谱虚席图"
-                draggable={false}
-                decoding="async"
-                loading="lazy"
-                style={{
-                  width: 148,
-                  height: 111,
-                  objectFit: 'cover',
-                  borderRadius: 12,
-                  border: '1.5px solid rgba(245, 203, 92, 0.45)',
-                  boxShadow: '0 8px 20px rgba(0,0,0,0.55)',
-                }}
-              />
-              <div style={{ fontSize: 12.5, color: '#e6cfa0', lineHeight: 1.55, textWrap: 'balance' }}>
-                茶席初开，暂无对局牌谱记录。<br />
-                快去大厅开一局，留下您的精彩胡牌瞬间！
+            )}
+            {!records.length && !loading && !error && (
+              <div style={{ display: 'grid', justifyItems: 'center', gap: 10, padding: 10 }}>
+                <img src="./art/ui_empty_teahouse_scroll.webp" alt="" width={short ? 96 : 148} style={{ borderRadius: 12 }} />
+                暂无对局记录
+                <button type="button" className="btn-gold" style={buttonStyle} onClick={onClose}>去大厅开一局</button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onClose();
-                }}
-                className="btn-gold"
-                style={{ padding: '6px 22px', fontSize: 12.5 }}
-              >
-                去大厅开一局
-              </button>
-            </div>
-          ) : (
-            records.map((rec) => (
-              <div
-                key={rec.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '9px 12px',
-                  borderRadius: 10,
-                  background: 'rgba(0,0,0,0.34)',
-                  border: '1px solid rgba(230,182,71,0.32)',
-                  contentVisibility: 'auto',
-                  containIntrinsicSize: 'auto 68px',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#ffe594' }}>
-                    {rec.modeLabel} · 房号 {rec.roomCode} ({rec.rounds}局)
+            )}
+            {records.map(record => {
+              const remote = Boolean(onLoadReplay || record.replayIds);
+              const seat = record.mySeat ?? 0;
+              const available = Boolean(record.replayFrames?.length || (onLoadReplay && record.replayIds?.length));
+              return (
+                <article key={record.id} style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10,
+                  background: 'rgba(0,0,0,0.34)', border: '1px solid rgba(230,182,71,0.32)' }}>
+                  <div style={rowStyle}>
+                    <strong style={{ color: '#ffe594' }}>{record.modeLabel} · {remote ? `共 ${record.rounds} 局` : `第 ${record.rounds} 局`}</strong>
+                    <span>房号 {record.roomCode}</span>
                   </div>
-                  <div style={{ fontSize: 11, color: '#cbb78e' }}>
-                    {rec.playedAt} · 大赢家：{rec.winnerName}
+                  <div style={{ ...rowStyle, fontSize: 12, color: '#e6d3ad' }}>
+                    <span>{record.playedAt}</span>
+                    <span>{remote ? '大赢家' : '本局结果'} · {record.winnerName}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11, color: '#e6d3ad' }}>
-                    {rec.players.map((p, i) => (
-                      <span key={i}>
-                        {p.nickname}:{' '}
-                        <strong style={{ color: p.score >= 0 ? '#4ade80' : '#f87171' }}>
-                          {p.score >= 0 ? `+${p.score}` : p.score}
-                        </strong>
-                      </span>
+                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 2 : 4}, minmax(0, 1fr))`, gap: 6, fontSize: 12 }}>
+                    {record.players.map((player, i) => (
+                      <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center' }} title={player.nickname}>
+                        <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{i === seat && '我·'}{player.nickname}</span>
+                        <strong style={{ color: scoreColor(player.score), flexShrink: 0 }}>累计 {scoreText(player.score)}</strong>
+                      </div>
                     ))}
                   </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                  <span
-                    style={{
-                      fontSize: 16,
-                      fontWeight: 900,
-                      color: rec.myDelta >= 0 ? '#4ade80' : '#f87171',
-                    }}
-                  >
-                    {rec.myDelta >= 0 ? `+${rec.myDelta}` : rec.myDelta}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={loadingReplay}
-                    onClick={() => openRecord(rec)}
-                    className="btn-gold"
-                    style={{ padding: '6px 14px', fontSize: 12 }}
-                  >
-                    ▶ 回放
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <button
-              type="button"
-              disabled={loadingReplay}
-              onClick={() => {
-                setPlaying(false);
-                setSelected(null);
-              }}
-              className="btn-wood"
-              style={{ padding: '4px 12px', fontSize: 11.5 }}
-            >
-              ← 返回战绩列表
-            </button>
-            <div style={{ fontSize: 11.5, color: '#fde68a', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-              进度：第 {frames.length > 0 ? stepIdx + 1 : 0} / {frames.length} 步
-            </div>
-          </div>
-
-          {selected.replayIds && selected.replayIds.length > 1 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {selected.replayIds.map((id, index) => (
-                <button key={id} className="segmented-tab-btn" data-active={selected.id === id || undefined}
-                  aria-pressed={selected.id === id} disabled={loadingReplay}
-                  style={{ minHeight: 30, padding: '4px 9px', fontSize: 12 }}
-                  onClick={() => openRecord(selected, index)}>第 {index + 1} 局</button>
-              ))}
-            </div>
-          )}
-          {loadingReplay ? <div role="status">读取牌谱中…</div> : replayError ? (
-            <div role="alert">{replayError} <button className="btn-gold"
-              onClick={() => openRecord(selected, selected.replayIds?.indexOf(selected.id))}>重试</button></div>
-          ) : currentFrame ? (
-            /* Lightweight Jade Felt Mini-Table (no double thick rosewood frame!) */
-            <div
-              style={{
-                background: 'radial-gradient(ellipse at 50% 35%, rgba(20, 96, 64, 0.86), rgba(7, 36, 24, 0.95))',
-                border: '1px solid rgba(245, 203, 92, 0.36)',
-                boxShadow: 'inset 0 0 24px rgba(0, 0, 0, 0.45)',
-                borderRadius: 11,
-                padding: '7px 9px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              {/* Action highlight header */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: 'rgba(0,0,0,0.42)',
-                  borderRadius: 8,
-                  padding: '4px 10px',
-                }}
-              >
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#ffe58f' }}>
-                  [{currentFrame.actorName}] {currentFrame.actionText}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {currentFrame.tile && (
-                    <TileSVG value={currentFrame.tile.value} isBig={currentFrame.tile.isBig} width={22} highlighted />
-                  )}
-                  <span style={{ fontSize: 11, color: '#d1fae5' }}>余牌：{currentFrame.deckRemaining}</span>
-                </div>
-              </div>
-
-              {/* 4-player hands/melds snapshot */}
-              <div style={{ display: 'grid', gridTemplateColumns: vp.width < 520 ? '1fr' : '1fr 1fr', gap: isShortReplay ? 5 : 6 }}>
-                {selected.players.map((p, seat) => (
-                  <div
-                    key={seat}
-                    style={{
-                      background:
-                        currentFrame.actorSeat === seat
-                          ? 'rgba(180, 115, 22, 0.32)'
-                          : 'rgba(18, 6, 4, 0.54)',
-                      border:
-                        currentFrame.actorSeat === seat
-                          ? '1px solid #fde047'
-                          : '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: 8,
-                      padding: isShortReplay ? '4px 6px' : '5px 7px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: isShortReplay ? 2 : 3 }}>
-                      <strong style={{ color: '#fff6df' }}>{p.nickname}</strong>
-                      <span style={{ color: '#fde047' }}>
-                        分: {currentFrame.scores[seat] ?? p.score} · 手牌 {(currentFrame.hands[seat] || []).length}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: isNarrowReplay ? 1 : 2 }}>
-                      {(currentFrame.hands[seat] || []).slice(0, 15).map((t, ti) => (
-                        <TileSVG key={`${t.id}-${ti}`} value={t.value} isBig={t.isBig} width={isNarrowReplay ? 15 : 20} />
-                      ))}
-                    </div>
-                    {currentFrame.melds[seat]?.length > 0 && (
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
-                        {currentFrame.melds[seat].map((meld, i) => (
-                          <span key={i} style={{ display: 'inline-flex', alignItems: 'center', color: '#ffe594', fontSize: 10 }}>
-                            {meld.label}
-                            {meld.tiles.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} faceDown={t.faceDown} width={14} />)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {currentFrame.discards[seat]?.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 10, gap: 1, color: '#bde3d2' }}>
-                        牌河
-                        {currentFrame.discards[seat].map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={14} />)}
-                      </div>
-                    )}
+                  <div style={rowStyle}>
+                    <strong>我 · {seatName(seat)}座 · {remote ? '累计' : '本局'} <span style={{ color: scoreColor(record.myDelta) }}>{scoreText(record.myDelta)}</span></strong>
+                    {available ? <button type="button" className="btn-gold" style={{ ...buttonStyle, minWidth: 68 }} onClick={() => openRecord(record)}>回放</button>
+                      : <span style={{ color: '#ccb58d' }}>暂无牌谱</span>}
                   </div>
-                ))}
+                </article>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <div style={rowStyle}>
+              <button type="button" className="btn-wood" style={buttonStyle} onClick={backToList}>← 战绩</button>
+              {onLoadReplay && match.replayIds && match.replayIds.length > 1 ? (
+                <select aria-label="选择回放局次" value={roundIndex} onChange={e => openRecord(match, Number(e.target.value))}
+                  style={{ ...buttonStyle, maxWidth: '100%', background: '#341a0e', color: '#ffe594', border: '1px solid #b68b42', borderRadius: 8 }}>
+                  {match.replayIds.map((id, index) => <option key={id} value={index}>第 {index + 1} 局 / 共 {match.rounds} 局</option>)}
+                </select>
+              ) : <strong>第 {roundNumber} 局{online && ` / 共 ${match.rounds} 局`}</strong>}
+              <span>我 · {seatName(mySeat)}座{partial && ' · 旧档片段'}</span>
+            </div>
+            {loadingReplay ? <div role="status">正在读取第 {roundIndex + 1} 局牌谱…</div> : replayError ? (
+              <div role="alert" style={rowStyle}>
+                第 {roundIndex + 1} 局牌谱读取失败
+                <button type="button" className="btn-gold" style={buttonStyle} onClick={() => openRecord(match, roundIndex)}>重试</button>
               </div>
-            </div>
-          ) : (
-            <div style={{ textAlign: 'center', padding: 20, color: '#cbb78e', fontSize: 12 }}>
-              该局暂无详细动作帧记录。
-            </div>
-          )}
-        </div>
-      )}
+            ) : replay && frame ? (
+              <div style={{ background: 'radial-gradient(ellipse at 50% 35%, rgba(20,96,64,.86), rgba(7,36,24,.95))',
+                border: '1px solid rgba(245,203,92,.36)', borderRadius: 11, padding: 6, display: 'grid', gap: 6, minWidth: 0 }}>
+                <div style={{ ...rowStyle, flexWrap: 'nowrap', background: 'rgba(0,0,0,.42)', borderRadius: 8, padding: '5px 8px' }}>
+                  <strong style={{ color: '#ffe58f', minWidth: 0 }}>
+                    {atEnd ? `结算 · ${draw ? '黄庄' : `${replay.winnerName} 胡牌`}` : `${frame.actorName} · ${frame.actionText}`}
+                    {short && huText && ` · ${huText}`}
+                  </strong>
+                  {frame.tile && <TileSVG value={frame.tile.value} isBig={frame.tile.isBig} width={22} highlighted />}
+                  <span style={{ color: '#d1fae5', whiteSpace: 'nowrap' }}>余牌 {frame.deckRemaining}</span>
+                </div>
+                {atEnd && (
+                  <>
+                    {!short && huText && (
+                      <strong style={{ color: '#ffe594' }}>胡牌番型 · {huText}</strong>
+                    )}
+                    <div role="group" aria-label="四家结算" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3 }}>
+                      {replay.players.map((player, seat) => {
+                        const delta = replay.roundDeltas?.[seat] ?? (seat === mySeat ? replay.myDelta : undefined);
+                        return (
+                          <div key={seat} style={{ textAlign: 'center', padding: '3px 1px', fontSize: 12, lineHeight: 1.5,
+                            borderRadius: 6, background: seat === mySeat ? 'rgba(155,95,18,.56)' : 'rgba(0,0,0,.32)' }}>
+                            <strong>{seatName(seat)}座{seat === mySeat && ' · 我'}</strong>
+                            <div style={{ color: delta == null ? '#e6d3ad' : scoreColor(delta) }}>本局 {delta == null ? '—' : scoreText(delta)}</div>
+                            <div>累计 {scoreText(player.score)}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${vp.width < 480 ? 1 : 2}, minmax(0, 1fr))`, gap: 6 }}>
+                  {replay.players.map((player, seat) => {
+                    const active = !atEnd && frame.actorSeat === seat;
+                    const hand = frame.hands[seat] ?? [];
+                    const score = frame.actionScores?.[seat];
+                    const total = frame.scores?.[seat];
+                    return (
+                      <div key={seat} style={{ background: active ? 'rgba(180,115,22,.32)' : 'rgba(18,6,4,.54)',
+                        border: active ? '1px solid #fde047' : '1px solid rgba(255,255,255,.15)', borderRadius: 8, padding: 6 }}>
+                        <div style={{ ...rowStyle, fontSize: 12, marginBottom: 3 }}>
+                          <strong style={{ color: seat === mySeat ? '#ffe594' : '#fff6df' }}>{seatName(seat)}座{seat === mySeat && ' · 我'} · {player.nickname}</strong>
+                          <span>手牌 {hand.length}</span>
+                        </div>
+                        {!atEnd && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12, marginBottom: 4 }}>
+                            {score != null && <strong style={{ color: scoreColor(score) }}>喜分 {scoreText(score)}</strong>}
+                            {total != null && <span>累计 {scoreText(total)}</span>}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                          {hand.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={narrow ? 17 : 20} />)}
+                        </div>
+                        {frame.melds?.[seat]?.map((meld, i) => (
+                          <div key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, margin: '4px 4px 0 0', color: '#ffe594', fontSize: 12 }}>
+                            {meld.label}
+                            {meld.tiles.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} faceDown={t.faceDown} width={16} />)}
+                          </div>
+                        ))}
+                        {frame.discards?.[seat]?.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 12, gap: 1, color: '#bde3d2' }}>
+                            牌河
+                            {frame.discards[seat].map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={16} />)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : <div>该局暂无详细动作记录。</div>}
+          </>
+        )}
+      </div>
     </ModalShell>
   );
 };

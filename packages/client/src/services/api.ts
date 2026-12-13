@@ -367,8 +367,8 @@ export const api = {
     }),
 
   // ---- Match History & Replays ----
-  getMatchHistory: () => request<MatchHistoryItem[]>('/api/records'),
+  getMatchHistory: (signal?: AbortSignal) => request<MatchHistoryItem[]>('/api/records', { signal }),
 
-  getReplay: (replayId: string) =>
-    request<ReplayRecord>(`/api/replays/${encodeURIComponent(replayId)}`),
+  getReplay: (replayId: string, signal?: AbortSignal) =>
+    request<ReplayRecord>(`/api/replays/${encodeURIComponent(replayId)}`, { signal }),
 };

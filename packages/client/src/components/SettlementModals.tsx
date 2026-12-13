@@ -835,11 +835,16 @@ export const RoundResultModal: React.FC<{
 /* ===== 总结算弹窗 (Final Match Summary — v2.3.0 Imperial Champion Crest + Fun Titles + Copy Report) ===== */
 export const FinalResultModal: React.FC<{
   summary: FinalSettlementVM;
+  mySeat: number;
+  baseScore: number;
   playAgainLabel?: string;
   reconnecting?: boolean;
   onPlayAgain: () => void;
   onBackLobby: () => void;
-}> = ({ summary, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
+}> = ({ summary, mySeat, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
+  const [showLastRound, setShowLastRound] = useState(false);
+  const early = summary.plannedRounds !== undefined && summary.totalRounds < summary.plannedRounds;
+  const rounds = early ? `提前解散 · 已结算 ${summary.totalRounds}/${summary.plannedRounds} 局` : `共 ${summary.totalRounds} 局`;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
   const isCompactH = vp.height <= 430;
@@ -864,6 +869,12 @@ export const FinalResultModal: React.FC<{
         : -1;
   })();
 
+  if (showLastRound && summary.lastRound) {
+    const back = () => setShowLastRound(false);
+    return <RoundResultModal result={summary.lastRound} mySeat={mySeat} baseScore={baseScore}
+      leaveLabel={null} onNextRound={back} onLeave={back} />;
+  }
+
   const handleCopyFinalReport = () => {
     soundEngine.playClick();
     const lines = summary.players
@@ -872,7 +883,7 @@ export const FinalResultModal: React.FC<{
           `${p.isBigWinner ? '👑' : '•'} ${p.nickname}: ${p.totalScore >= 0 ? `+${p.totalScore}` : p.totalScore}分 (胡${p.huCount}次/自摸${p.lianZhongCount}次)`,
       )
       .join('\n');
-    const text = `【湘韵·闲逸碰胡】房号 ${summary.roomCode}（共 ${summary.totalRounds} 局）总结算\n${lines}`;
+    const text = `【湘韵·闲逸碰胡】房号 ${summary.roomCode}（${rounds}）总结算\n${lines}`;
     void copy(text);
   };
 
@@ -1132,6 +1143,15 @@ export const FinalResultModal: React.FC<{
             })}
           </div>
 
+          {(early || summary.lastRound) && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', color: '#ffe9a8', fontSize: 12 }}>
+              {early && <span>{rounds}</span>}
+              {summary.lastRound && (
+                <button type="button" className="btn-wood" style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
+                  onClick={() => setShowLastRound(true)}>末局明细</button>
+              )}
+            </div>
+          )}
           <SettlementActions
             copyLabel={copiedToast ? '已复制' : vp.width <= 430 ? '复制战报' : '复制本场战报'}
             primaryLabel={reconnecting ? '正在重连' : playAgainLabel?.trim() || '再来一桌'}

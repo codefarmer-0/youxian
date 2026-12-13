@@ -363,12 +363,16 @@ export const App: React.FC = () => {
   const clubRequest = useRef<AbortController | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryVM[]>([]);
   const [onlineHistory, setOnlineHistory] = useState<MatchRecordVM[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRequest = useRef<AbortController | null>(null);
+  const replayRequest = useRef<AbortController | null>(null);
   const [announcementText, setAnnouncementText] = useState<string>('');
 
   // Offline Independent Economy / History Data
   const [offlineSignIn, setOfflineSignIn] = useState(() => getOfflineCheckInState());
   const [offlineRelief, setOfflineRelief] = useState(() => getOfflineSubsidyState());
-  const [offlineHistory, setOfflineHistory] = useState<MatchRecordVM[]>(() => loadOfflineHistory());
+  const [offlineHistory, setOfflineHistory] = useState<MatchRecordVM[]>([]);
 
   const showToast = useCallback((text: string) => {
     setGlobalToast(text);
@@ -414,13 +418,12 @@ export const App: React.FC = () => {
     const session = getSession();
     const isCurrent = () => requestId === lobbyRequest.current && session === getSession();
     try {
-      const [profile, items, checkIn, subsidy, lb, hist, anns] = await Promise.allSettled([
+      const [profile, items, checkIn, subsidy, lb, anns] = await Promise.allSettled([
         api.getProfile(),
         api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
         api.getCheckInStatus(),
         api.getSubsidyStatus(),
         api.getLeaderboard(),
-        api.getMatchHistory(),
         api.getAnnouncements(),
       ]);
 
@@ -448,9 +451,6 @@ export const App: React.FC = () => {
       if (lb.status === 'fulfilled') {
         setLeaderboard(leaderboardToVM(lb.value));
       }
-      if (hist.status === 'fulfilled') {
-        setOnlineHistory(hist.value.map(matchHistoryToVM));
-      }
     } catch {
       // keep fallbacks silently
     }
@@ -471,7 +471,6 @@ export const App: React.FC = () => {
       setOfflineUser(loadOfflineProfile());
       setOfflineSignIn(getOfflineCheckInState());
       setOfflineRelief(getOfflineSubsidyState());
-      setOfflineHistory(loadOfflineHistory());
       setSavedOfflineMatch(getOfflineSavedSummary());
       setAppMode('offline');
       return;
@@ -526,6 +525,8 @@ export const App: React.FC = () => {
     setClubs([]);
     setClubError(null);
     setOnlineHistory([]);
+    setHistoryError(null);
+    setHistoryLoading(false);
     setAnnouncementText('');
     setOnlineUser(null);
     setOnlineRoom(null);
@@ -715,7 +716,7 @@ export const App: React.FC = () => {
         case 'DISSOLVE_UPDATE':
           inFlightActionRef.current = null;
           setOnlineRoom((prev) => (prev ? { ...prev, dissolveVote: msg.vote } : prev));
-          if (msg.dissolved) {
+          if (msg.dissolved && !msg.settledRounds) {
             showToast('房间已解散，返回大厅');
             resetTableTransients();
             setOnlineRoom(null);
@@ -1012,7 +1013,6 @@ export const App: React.FC = () => {
     setOfflineUser(profile);
     setOfflineSignIn(getOfflineCheckInState());
     setOfflineRelief(getOfflineSubsidyState());
-    setOfflineHistory(loadOfflineHistory());
     setSavedOfflineMatch(getOfflineSavedSummary());
     setAppMode('offline');
     writeLastMode('offline');
@@ -1669,6 +1669,59 @@ export const App: React.FC = () => {
     return `补助发放成功！+${granted} 金币`;
   };
 
+  const refreshHistory = useCallback(async () => {
+    const session = getSession();
+    if (!session) return;
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    const current = () => historyRequest.current === controller && session === getSession();
+    setHistoryLoading(true);
+    setHistoryError(null);
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const records = await api.getMatchHistory(controller.signal);
+      if (current()) setOnlineHistory(records.map(matchHistoryToVM));
+    } catch {
+      if (current()) setHistoryError('战绩更新失败，请检查网络后重试');
+    } finally {
+      window.clearTimeout(timer);
+      if (current()) {
+        historyRequest.current = null;
+        setHistoryLoading(false);
+      }
+    }
+  }, []);
+
+  const loadReplay = useCallback(async (id: string, mySeat: number) => {
+    const session = getSession();
+    replayRequest.current?.abort();
+    const controller = new AbortController();
+    replayRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const record = await api.getReplay(id, controller.signal);
+      if (session !== getSession() || controller.signal.aborted) return null;
+      return replayRecordToMatchRecordVM(record, mySeat);
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+      if (replayRequest.current === controller) replayRequest.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (modal !== 'history' || appMode !== 'online') return;
+    void refreshHistory();
+    return () => {
+      historyRequest.current?.abort();
+      historyRequest.current = null;
+      replayRequest.current?.abort();
+      replayRequest.current = null;
+    };
+  }, [appMode, modal, refreshHistory]);
+
   const refreshClubs = useCallback(async () => {
     const session = getSession();
     if (!session) return;
@@ -1980,6 +2033,8 @@ export const App: React.FC = () => {
           {activeTable.finalResult && (
             <FinalResultModal
               summary={activeTable.finalResult}
+              mySeat={activeTable.mySeat}
+              baseScore={activeTable.config.baseScore}
               reconnecting={appMode === 'online' && wsStatus !== 'connected'}
               playAgainLabel={appMode === 'offline' ? undefined : activeTable.config.mode === 'gold'
                 ? '重新匹配' : activeTable.config.mode === 'club' ? '茶楼再开一桌' : '同规则开房'}
@@ -2190,18 +2245,10 @@ export const App: React.FC = () => {
       {modal === 'history' && (
         <ReplayViewerModal
           records={appMode === 'offline' ? offlineHistory : onlineHistory}
-          onLoadReplay={
-            appMode === 'online'
-              ? async (recordId, mySeat) => {
-                  try {
-                    const rec = await api.getReplay(recordId);
-                    return replayRecordToMatchRecordVM(rec, mySeat);
-                  } catch {
-                    return null;
-                  }
-                }
-              : undefined
-          }
+          loading={appMode === 'online' && historyLoading}
+          error={appMode === 'online' ? historyError : null}
+          onRefresh={appMode === 'online' ? refreshHistory : undefined}
+          onLoadReplay={appMode === 'online' ? loadReplay : undefined}
           onClose={() => setModal(null)}
         />
       )}

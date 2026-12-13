@@ -467,7 +467,8 @@ export function buildMatchSummary(params: {
       winCount: p.winCount,
       ziMoCount: p.ziMoCount,
       dianPaoCount: p.dianPaoCount,
-      tiPaoCount: p.totalTiPaoCount,
+      // 提跑发生时立即累计，提前解散只结算已经打完的局。
+      tiPaoCount: state.roundResult ? p.totalTiPaoCount : p.totalTiPaoCount - p.tiPaoCount,
       maxSingleRoundWin: p.maxSingleRoundWin,
     };
   });

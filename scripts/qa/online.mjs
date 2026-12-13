@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { createServerApp } from './node_modules/@youxian/server/dist/app.js';
-import { chooseAiActionFromSanitized, getDiscardableTiles } from '@youxian/shared';
-import { checkAction, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
+import { chooseAiActionFromSanitized, getDiscardableTiles, replayRoundFrames } from '@youxian/shared';
+import { matchHistoryToVM, replayRecordToMatchRecordVM } from './client.mjs';
+import { checkAction, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 const seats = [0, 1, 2, 3];
 let events;
@@ -63,6 +64,85 @@ async function stale(client, room, action, round, seq, kind) {
   count(kind);
 }
 
+async function checkHistory(log, api, room, clients) {
+  const path = `/records/${room.roomId}`;
+  const detail = await api(0, path);
+  log.history = { detail, records: [], replays: [] };
+  const results = room.gameState.roundHistory;
+  const scores = results.at(-1).totalScores;
+  assert.equal(detail.matchId, room.roomId);
+  assert.equal(detail.roomCode, room.roomCode);
+  assert.equal(detail.roomMode, room.config.roomMode);
+  assert.equal(detail.clubId, room.config.clubId ?? null);
+  assert.equal(detail.roundsPlayed, results.length);
+  assert.equal(detail.rounds.length, results.length);
+  const replayIds = detail.rounds.map(r => r.replayId);
+  assert.equal(new Set(replayIds).size, results.length);
+  for (const { seat, userId } of clients) {
+    const records = (await api(seat, '/records')).filter(r => r.matchId === room.roomId);
+    assert.equal(records.length, 1);
+    const [item] = records;
+    log.history.records.push(item);
+    assert.equal(detail.players[seat].userId, userId);
+    assert.equal(detail.players[seat].seat, seat);
+    assert.equal(detail.scores[userId], scores[seat]);
+    assert.equal(item.roomCode, room.roomCode);
+    assert.equal(item.roomMode, room.config.roomMode);
+    assert.equal(item.roundsPlayed, results.length);
+    assert.equal(item.mySeat, seat);
+    assert.equal(item.myScoreDelta, scores[seat]);
+    assert.deepEqual(item.replayIds, replayIds);
+    assert.deepEqual(item.players.map(p => p.seat), seats);
+    assert.deepEqual(item.players.map(p => p.score), scores);
+    const vm = matchHistoryToVM(item);
+    assert.equal(vm.mySeat, seat);
+    assert.equal(vm.myDelta, scores[seat]);
+    count('historyChecked');
+  }
+
+  let totals = [0, 0, 0, 0];
+  for (const [index, result] of results.entries()) {
+    const round = index + 1;
+    const seat = index % clients.length;
+    const replay = await api(seat, `/replays/${replayIds[index]}`);
+    log.history.replays.push(replay);
+    assert.deepEqual(await api(seat, `${path}/replays/${round}`), replay);
+    assert.equal(replay.matchId, room.roomId);
+    assert.equal(replay.replayId, replayIds[index]);
+    assert.equal(replay.roomCode, room.roomCode);
+    assert.equal(replay.roundIndex, round);
+    assert.equal(detail.rounds[index].roundIndex, round);
+    assert.equal(detail.rounds[index].seed, replay.seed);
+    assert.deepEqual(detail.rounds[index].result, replay.result);
+    assert.deepEqual(replay.players, detail.players);
+    assert.deepEqual(replay.config, detail.config);
+    const live = log.replays[index];
+    for (const key of ['seed', 'dealerSeat', 'dealerStreak', 'steps', 'result']) {
+      assert.deepEqual(replay[key], JSON.parse(JSON.stringify(live[key])));
+    }
+    const actions = replay.steps.map(step => step.action).filter(action => action.type !== 'DRAW');
+    const frames = replayRoundFrames({ ...replay, actions, includeIntermediateFrames: true });
+    const end = frames.at(-1).roundResult;
+    assert.ok(end, `Replay did not finish at round ${round}`);
+    // Standalone replay starts at round one with zero prior scores.
+    assert.deepEqual(end.totalScores, result.roundDeltas);
+    const previous = totals;
+    totals = previous.map((score, i) => score + end.roundDeltas[i]);
+    assert.deepEqual({ ...end, roundIndex: round, totalScores: totals }, result);
+    for (const viewer of seats) {
+      const vm = replayRecordToMatchRecordVM(replay, viewer);
+      checkRoundRecord(vm, result, viewer);
+      assert.equal(vm.replayFrames.length, frames.length);
+      for (const [i, frame] of frames.entries()) {
+        const shown = vm.replayFrames[i];
+        assert.deepEqual(shown.scores, frame.roundResult ? totals : previous);
+        assert.deepEqual(shown.actionScores, frame.roundResult ? undefined : frame.players.map(p => p.actionScore));
+      }
+    }
+    count('replaysChecked');
+  }
+}
+
 async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
   events = log.events;
   const n = stats.matches;
@@ -72,10 +152,10 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
     totalRounds: 4, allowAiFill: false, baseScore: [1, 2, 5, 10, 20, 50, 100][n % 7],
     xingMode: ['NONE', 'GEN_XING', 'FAN_XING'][n % 3], mustHu: n % 2 === 1,
     enableLianZhong: n % 2 === 0, enableRedBlackHu: n % 3 === 1, enableDuiZiHu: n % 4 === 2,
-    huangZhuangKeepActionScore: n % 5 !== 0, scoreCap: n % 2 ? 0 : 100,
+    huangZhuangKeepActionScore: n % 5 !== 0, scoreCap: n % 2 ? 0 : 128,
   };
-  async function clubApi(seat, path, body) {
-    const response = await fetch(`${baseUrl}/api/clubs${path}`, {
+  async function api(seat, path, body) {
+    const response = await fetch(`${baseUrl}/api${path}`, {
       method: body ? 'POST' : 'GET',
       headers: { authorization: `Bearer ${tokens[seat]}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -84,12 +164,11 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
     assert.ok(response.ok && result.ok, `${path}: ${response.status} ${result.code}`);
     return result.data;
   }
+  const clubApi = (seat, path, body) => api(seat, `/clubs${path}`, body);
   const balances = () => clients.map(c => app.auth.getUserById(c.userId).diamonds);
   log.fees = { before: balances(), payMode: config.payMode };
   let clubId;
   if (n % 5 === 0) {
-    // Club inheritance needs a supported cap; friend rooms still exercise fallback for 100.
-    config.scoreCap = n % 2 ? 0 : 128;
     const club = await clubApi(0, '', { name: `测试茶楼${n}`, defaultConfig: config });
     clubId = club.id;
     assert.ok(clubId);
@@ -100,6 +179,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
     clients[0].send('CREATE_ROOM', { config });
   }
   const { room: created } = await clients[0].receive('ROOM_STATE');
+  assert.equal(created.config.scoreCap, config.scoreCap);
   const { roomCode } = created;
   const room = app.rooms.roomsByCode.get(roomCode);
   const tables = () => clubApi(0, `/${clubId}/tables`);
@@ -258,6 +338,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens) {
     assert.deepEqual(app.clubs.listClubTables(clubId), []);
     count('clubCleared');
   }
+  await checkHistory(log, api, room, clients);
 }
 
 // Keep each guest below the server's play-time cap.
@@ -296,4 +377,6 @@ assert.equal(stats.clubAa, 15);
 assert.equal(stats.clubPendingDenied, 135);
 assert.equal(stats.clubApprovedSeated, 135);
 assert.equal(stats.clubCleared, 45);
+assert.equal(stats.historyChecked, 900);
+assert.equal(stats.replaysChecked, 900);
 assert.ok(stats.lateAfterTimeout > 0 && stats.staleRound > 0 && stats.staleSeq > 0);

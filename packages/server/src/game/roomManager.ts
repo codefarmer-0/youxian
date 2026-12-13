@@ -76,6 +76,7 @@ interface InternalRoom {
   currentRoundDealerStreak: number;
   currentRoundSteps: ReplayActionStep[];
   completedReplays: SavedRoundReplayInput[];
+  lastSettledRound?: MatchSummary['lastSettledRound'];
   turnTimer: ReturnType<typeof setTimeout> | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
   aiStartedAt: number;
@@ -1799,6 +1800,7 @@ export class RoomManager implements RoomApiHooks {
       this.broadcastSanitizedGameState(room);
 
       if (state.roundResult) {
+        room.lastSettledRound = { result: state.roundResult, actionScoreLog: state.actionScoreLog };
         // Save round replay in memory
         room.completedReplays.push({
           roundIndex: state.roundResult.roundIndex,
@@ -2001,6 +2003,7 @@ export class RoomManager implements RoomApiHooks {
       state,
       playerMeta,
     });
+    if (!state.roundResult && room.lastSettledRound) summary.lastSettledRound = room.lastSettledRound;
     room.lastSummary = summary;
 
     this.persistRoomMatch(room, summary);
@@ -2084,7 +2087,9 @@ export class RoomManager implements RoomApiHooks {
   private finalizeDissolve(room: InternalRoom): void {
     this.clearRoomTimers(room);
     room.dissolveVote = null;
-    this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: null, dissolved: true });
+    this.broadcastToRoom(room, {
+      type: 'DISSOLVE_UPDATE', vote: null, dissolved: true, settledRounds: room.completedReplays.length,
+    });
 
     if (room.gameState && room.completedReplays.length > 0) {
       this.finalizeMatch(room);

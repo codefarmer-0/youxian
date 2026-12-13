@@ -5,9 +5,11 @@ import type {
   ReplayFrameVM,
   RoomConfigVM,
   SignInDayVM,
+  TileVM,
   UserProfileVM,
 } from '../types/viewModel';
 
+import { tileIdToVM } from './adapters';
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO } from '../components/CurrencyUI';
 
 const OFFLINE_PROFILE_KEY = 'yxph_offline_profile_v1';
@@ -303,38 +305,84 @@ export function claimOfflineSubsidy(profile: UserProfileVM): {
 
 // ---- Offline History & Replays ----
 
-export function loadOfflineHistory(): MatchRecordVM[] {
+// Tile identity is stable across frames. Rebuild the face and colour when opening a replay.
+function packFrames(frames: ReplayFrameVM[]) {
+  const ids = (tiles: TileVM[]) => tiles.map(tile => tile.id);
+  return frames.map(frame => ({
+    ...frame,
+    hands: frame.hands.map(ids),
+    discards: frame.discards.map(ids),
+    melds: frame.melds.map(groups => groups.map(group => ({ ...group, tiles: ids(group.tiles) }))),
+  }));
+}
+
+type PackedFrames = ReturnType<typeof packFrames>;
+type StoredFrames = { replayFrames?: ReplayFrameVM[]; packedFrames?: PackedFrames };
+type StoredRecord = MatchRecordVM & StoredFrames;
+
+function readFrames(record: StoredFrames) {
   try {
-    const raw = localStorage.getItem(OFFLINE_HISTORY_KEY);
-    if (raw) {
-      const arr: unknown = JSON.parse(raw);
-      if (Array.isArray(arr)) {
-        return arr.filter(
-          (item): item is MatchRecordVM =>
-            isPlainObject(item) && typeof item.id === 'string' && Array.isArray(item.players),
-        );
-      }
+    if (!record.packedFrames) {
+      const legacy = record.replayFrames;
+      if (!Array.isArray(legacy)) return undefined;
+      return legacy.every(frame => Array.isArray(frame?.hands) && Array.isArray(frame.scores) &&
+        Array.isArray(frame.melds) && Array.isArray(frame.discards)) ? legacy : undefined;
     }
+    const tiles = (ids: number[]) => ids.map((id, index) => tileIdToVM(id, index));
+    return record.packedFrames.map(frame => ({
+      ...frame,
+      hands: frame.hands.map(tiles),
+      discards: frame.discards.map(tiles),
+      melds: frame.melds.map(groups => groups.map(group => ({ ...group, tiles: tiles(group.tiles) }))),
+    }));
   } catch {
-    // ignore
+    // Keep the result and the resumable game even if this particular replay is damaged.
+    return undefined;
   }
-  return [];
+}
+
+function storedHistory(): StoredRecord[] {
+  try {
+    const records: unknown = JSON.parse(localStorage.getItem(OFFLINE_HISTORY_KEY) || '[]');
+    if (!Array.isArray(records)) return [];
+    return records.filter((item): item is StoredRecord =>
+      isPlainObject(item) && typeof item.id === 'string' && Array.isArray(item.players),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function unpackRecord({ packedFrames, replayFrames, ...summary }: StoredRecord): MatchRecordVM {
+  const frames = readFrames({ packedFrames, replayFrames });
+  return frames ? { ...summary, replayFrames: frames } : summary;
+}
+
+export function loadOfflineHistory(): MatchRecordVM[] {
+  return storedHistory().map(unpackRecord);
 }
 
 export function saveOfflineHistoryRecord(rec: MatchRecordVM): MatchRecordVM[] {
-  const existing = loadOfflineHistory();
-  const updated = [rec, ...existing.filter((x) => x.id !== rec.id)].slice(0, 25);
-  // 空间不足时逐步释放旧牌谱，优先保留最新战绩和当前对局。
-  for (const keep of [25, 8, 4, 1, 0]) {
-    const records = updated.map((r, i) => i < keep ? r : { ...r, replayFrames: undefined });
+  const existing = storedHistory().filter(item => item.id !== rec.id);
+  const updated: StoredRecord[] = [rec, ...existing].slice(0, 25);
+  const packed = updated.map(({ replayFrames, packedFrames, ...summary }) => {
+    if (packedFrames || !replayFrames) return { ...summary, packedFrames };
+    try {
+      return { ...summary, packedFrames: packFrames(replayFrames) };
+    } catch {
+      return summary;
+    }
+  });
+  for (const keep of [25, 16, 8, 4, 1, 0]) {
+    const records = packed.map((r, i) => i < keep ? r : { ...r, packedFrames: undefined });
     try {
       localStorage.setItem(OFFLINE_HISTORY_KEY, JSON.stringify(records));
-      return records;
+      return records.map(unpackRecord);
     } catch {
       // Retry with fewer full replays.
     }
   }
-  return updated;
+  return updated.map(unpackRecord);
 }
 
 // ---- Offline Saved Match (Auto-Save & Resume) ----
@@ -359,9 +407,11 @@ export interface PersistedOfflineMatch {
 }
 
 export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch) {
-  for (const replayFrames of [snap.replayFrames, snap.replayFrames.slice(-25), []]) {
+  const { replayFrames, ...state } = snap;
+  const frames = packFrames(replayFrames);
+  for (const packedFrames of [frames, frames.slice(-25), []]) {
     try {
-      localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify({ ...snap, replayFrames }));
+      localStorage.setItem(OFFLINE_SAVED_MATCH_KEY, JSON.stringify({ ...state, packedFrames }));
       return;
     } catch {
       // Retry with a smaller replay, keeping the full game state.
@@ -370,7 +420,7 @@ export function saveOfflineMatchSnapshot(snap: PersistedOfflineMatch) {
   clearOfflineMatchSnapshot();
 }
 
-export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
+function readSnapshot(includeReplay: boolean): PersistedOfflineMatch | null {
   try {
     const raw = localStorage.getItem(OFFLINE_SAVED_MATCH_KEY);
     if (!raw) return null;
@@ -389,22 +439,25 @@ export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
     const subMode: 'gold' | 'custom' = parsed.subMode === 'custom' ? 'custom' : 'gold';
     const roundNumber = finiteNonNegInt(parsed.roundNumber, 1) || 1;
     const totalRounds = finiteNonNegInt(parsed.totalRounds, 8) || 8;
+    const { packedFrames, replayFrames, ...state } = parsed as unknown as PersistedOfflineMatch & StoredFrames;
     const myScore =
       typeof parsed.myScore === 'number' && Number.isFinite(parsed.myScore) ? parsed.myScore : 0;
     return {
-      ...(parsed as unknown as PersistedOfflineMatch),
+      ...state,
       difficulty,
       subMode,
       roundNumber,
       totalRounds,
       myScore,
-      replayFrames: Array.isArray(parsed.replayFrames)
-        ? (parsed.replayFrames as ReplayFrameVM[])
-        : [],
+      replayFrames: includeReplay ? readFrames({ packedFrames, replayFrames }) ?? [] : [],
     };
   } catch {
     return null;
   }
+}
+
+export function loadOfflineMatchSnapshot(): PersistedOfflineMatch | null {
+  return readSnapshot(true);
 }
 
 export function clearOfflineMatchSnapshot() {
@@ -416,7 +469,7 @@ export function clearOfflineMatchSnapshot() {
 }
 
 export function getOfflineSavedSummary(): OfflineSavedSummaryVM | null {
-  const snap = loadOfflineMatchSnapshot();
+  const snap = readSnapshot(false);
   if (!snap) return null;
   return {
     roomCode: snap.roomCode,

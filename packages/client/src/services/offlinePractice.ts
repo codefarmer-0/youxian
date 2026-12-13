@@ -333,7 +333,7 @@ export class OfflinePracticeSession {
       la?.tileId !== undefined && la.tileId >= 0 ? tileIdToVM(la.tileId) : undefined;
 
     this.replayFrames.push({
-      step: this.replayFrames.length + 1,
+      step: (this.replayFrames[this.replayFrames.length - 1]?.step ?? 0) + 1,
       actorSeat,
       actorName: this.seatName(actorSeat),
       actionText,
@@ -343,6 +343,7 @@ export class OfflinePracticeSession {
       melds: this.state.players.map((p) => p.melds.map((m) => meldToVM(m))),
       discards: this.state.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
       scores: this.state.players.map((p) => p.totalScore),
+      actionScores: this.state.roundResult ? undefined : this.state.players.map(p => p.actionScore),
     });
   }
 
@@ -419,7 +420,10 @@ export class OfflinePracticeSession {
         roomCode: this.roomCode,
         playedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
         rounds: Math.max(1, res.roundIndex),
+        mySeat: 0,
         myDelta: res.roundDeltas[0],
+        roundDeltas: res.roundDeltas,
+        huLabels: res.huLabels,
         winnerName: res.winnerSeat !== null ? this.seatName(res.winnerSeat) : '黄庄',
         modeLabel: modeTag,
         players: ([0, 1, 2, 3] as SeatIndex[]).map((s) => ({
