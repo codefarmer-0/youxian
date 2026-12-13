@@ -27,7 +27,7 @@ import {
 } from '../types/viewModel';
 import { BIG_CHARS, SMALL_CHARS, TileSVG } from './TileSVG';
 import { PlayerAvatar } from './Avatars';
-import { RuyiCloudEndSVG } from './ModalShell';
+import { ModalShell, RuyiCloudEndSVG } from './ModalShell';
 import { useCopyText } from './useCopyText';
 import { getCareerRankMeta } from '../utils/careerRank';
 import {
@@ -1626,7 +1626,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
   const [showCurrentTingPopover, setShowCurrentTingPopover] = useState(false);
   const [showScoreLedger, setShowScoreLedger] = useState(false);
-  const [showPassedPopover, setShowPassedPopover] = useState(false);
+  const [recordView, setRecordView] = useState<'river' | 'passed' | null>(null);
   const { copied: copiedCode, copy, manualCopy } = useCopyText();
   const [dismissPortraitTip, setDismissPortraitTip] = useState(false);
   const [arrangeToast, setArrangeToast] = useState<string | null>(null);
@@ -2271,7 +2271,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     setSelectedTileId(null);
     setShowChiPicker(false);
     setShowCurrentTingPopover(false);
-    setShowPassedPopover(false);
+    setRecordView(null);
     setShowChat(false);
     setShowMoreMenu(false);
     setShowScoreLedger(false);
@@ -2754,16 +2754,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const liveActionScoreLog = state.rawSanitized?.actionScoreLog ?? [];
   const mySanitizedPlayer = state.rawSanitized?.players[state.mySeat];
-  const myPassedPeng = mySanitizedPlayer?.passedPeng ?? [];
-  const myPassedChi = mySanitizedPlayer?.passedChi ?? [];
+  const passedPeng = new Set(mySanitizedPlayer?.passedPeng);
+  const myPassedPeng = [...passedPeng];
+  const myPassedChi = [...new Set(mySanitizedPlayer?.passedChi)].filter(code => !passedPeng.has(code));
   const myPassedTotal = myPassedPeng.length + myPassedChi.length;
 
   useEffect(() => {
-    if (state.phase !== 'playing' || state.roundResult) {
-      setShowScoreLedger(false);
-      setShowPassedPopover(false);
-    }
-  }, [state.phase, state.roundResult, state.roundNumber]);
+    if (state.phase !== 'playing' || state.roundResult) setShowScoreLedger(false);
+  }, [state.phase, state.roundResult]);
 
   const isStandardXianyi =
     state.config.xingMode === 'none' &&
@@ -2879,11 +2877,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const prompt = state.actionPrompt;
   const chiCount = prompt?.chiOptions.length ?? 0;
   const compactChiLabels = sidePicker && prompt?.chiOptions.some(option => option.biGroups.length > 0);
+  const compactHint = Boolean(useActionPreviewOnly && !showChiPicker && (prompt?.canChi || prompt?.canPeng));
+  const besideActions = compactHint && vp.width >= 520 && !vp.isNarrowPortrait;
+  const chiOrder = prompt?.canChi && state.spotlightTile && (
+    !drawSource ? '手打仅下家可吃，不可跨座'
+      : state.spotlightTile.fromSeat === state.mySeat
+        ? '我先吃，过后下家有机会吃'
+        : '摸牌者优先，其次是我'
+  );
+  const passHint = prompt?.canPass && !prompt.isForcedHu && (prompt.canChi || prompt.canPeng) && '过后本局此牌禁吃碰';
   const claimHint = [
     (prompt?.canChi || prompt?.canPeng) && state.spotlightTile && (drawSource ? '明摸' : '打出'),
     prompt?.canPeng && '可碰',
     prompt?.canChi && (chiCount > 1 ? `可吃 ${chiCount} 种` : '可吃'),
-    prompt?.canPass && !prompt.isForcedHu && (prompt.canChi || prompt.canPeng) && '过后本局此牌禁吃碰',
+    compactHint && `余 ${state.deckRemaining}`,
+    !compactHint && passHint,
   ].filter(Boolean).join(' · ');
 
   const tableBgUrl =
@@ -2912,9 +2920,62 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     </button>
   );
 
+  const collapseHudTools = vp.width < 500 && state.phase === 'playing';
+  const recordsBlocked = state.phase !== 'playing' || connectionLost || modalOpen || hasActionPrompt ||
+    Boolean(state.roundResult || state.dismissVote || dragState || hand3DDrag?.dragging);
+  const recordsOpen = recordView !== null && !recordsBlocked;
+  const incomingTileId = state.spotlightTile?.tile.id;
+  useLayoutEffect(() => {
+    setRecordView(null);
+  }, [state.roomId, state.roundNumber, state.mySeat]);
+  useLayoutEffect(() => {
+    if (recordsBlocked || incomingTileId != null || isMyTurnDiscard) setRecordView(null);
+  }, [recordsBlocked, incomingTileId, isMyTurnDiscard]);
+
+  const openRecords = (view: 'river' | 'passed') => {
+    if (recordsBlocked || dragSessionRef.current) return;
+    soundEngine.playClick();
+    setSelectedTileId(null);
+    setShowCurrentTingPopover(false);
+    setPropPopoverSeat(null);
+    setShowMoreMenu(false);
+    setShowScoreLedger(false);
+    setRecordView(view);
+  };
+
+  const quickTools = (
+    <>
+      <button type="button" className="game-hud-plaque" title="牌型倍率速查"
+        style={{ minHeight: collapseHudTools ? 38 : 30, padding: '0 8px', borderRadius: 999, fontSize: 11, color: '#fde047' }}
+        onClick={() => {
+          soundEngine.playClick();
+          setShowMoreMenu(false);
+          onOpenQuickScoring();
+        }}>速查</button>
+      {state.phase === 'playing' && liveActionScoreLog.length > 0 && (
+        <button type="button" className={showScoreLedger ? 'btn-gold' : 'game-hud-plaque'} title="查看本局即时喜分流水"
+          style={{ minHeight: collapseHudTools ? 38 : 30, padding: '0 8px', borderRadius: 999, fontSize: 11, color: showScoreLedger ? '#2b1004' : '#a7f3d0' }}
+          onClick={() => {
+            soundEngine.playClick();
+            setShowMoreMenu(false);
+            setShowScoreLedger(v => !v);
+          }}>账单({liveActionScoreLog.length})</button>
+      )}
+    </>
+  );
+  const chatButton = (
+    <button type="button" className="game-orb-btn" title="快捷语与表情"
+      style={{ width: collapseHudTools ? 38 : 30, height: collapseHudTools ? 38 : 30 }}
+      onClick={() => {
+        soundEngine.playClick();
+        setShowMoreMenu(false);
+        setShowChat(true);
+      }}><ChatIcon size={14} /></button>
+  );
+
   const table = (
     <div
-      inert={connectionLost}
+      inert={connectionLost || recordsOpen}
       className={tableShaking ? 'table-shake-light' : undefined}
       style={{
         width: '100%',
@@ -2924,7 +2985,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         justifyContent: 'space-between',
         padding:
           'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(5px, var(--safe-bottom)) max(12px, var(--safe-left))',
-        overflow: 'hidden',
+        overflow: 'clip',
         position: 'relative',
         backgroundColor: isTrue3D ? '#140b07' : '#072418',
         backgroundImage: isTrue3D
@@ -2946,11 +3007,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             highlightKind={selectedTileObj}
             actionFx={actionFx}
             reducedMotion={themePrefs.reducedMotion}
-            paused={modalOpen || connectionLost}
+            paused={modalOpen || connectionLost || recordsOpen}
             hand3DEnabled={isHand3D && !connectionLost}
             handColumns={columns}
             selectedTileId={selectedTileId}
-            canDiscard={isMyTurnDiscard}
+            canDiscard={isMyTurnDiscard && !recordsOpen}
             discardableTileIds={state.mustDiscardTileIds ?? null}
             discardTingIds={discardTingIds}
             protectedKanKinds={protectedKanKinds}
@@ -3200,64 +3261,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
         {/* Top-Right Floating Game Action Orbs & Pills (Collapsed to 4 crisp controls on <1024px mobile!) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, pointerEvents: 'auto' }}>
+          {state.phase === 'playing' && !state.roundResult && (
+            <button type="button" className="game-hud-plaque" aria-haspopup="dialog" disabled={recordsBlocked}
+              onClick={() => openRecords('river')}
+              style={{ minWidth: 46, minHeight: 36, borderRadius: 999, fontSize: 12, fontWeight: 800, color: '#ffe594' }}>
+              牌河
+            </button>
+          )}
           {isCompactTopHud ? (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onOpenQuickScoring();
-                }}
-                className="game-hud-plaque"
-                style={{
-                  height: 30,
-                  padding: tightHud ? '0 6px' : '0 9px',
-                  borderRadius: 999,
-                  fontSize: 10.5,
-                  fontWeight: 800,
-                  color: '#fde047',
-                  whiteSpace: 'nowrap',
-                }}
-                title="牌型倍率速查"
-              >
-                速查
-              </button>
-              {state.phase === 'playing' && liveActionScoreLog.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setShowScoreLedger((v) => !v);
-                  }}
-                  className={showScoreLedger ? 'btn-gold' : 'game-hud-plaque'}
-                  style={{
-                    height: 30,
-                    padding: '0 8px',
-                    borderRadius: 999,
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    color: showScoreLedger ? '#2b1004' : '#a7f3d0',
-                    whiteSpace: 'nowrap',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                  title="查看本局即时喜分流水"
-                >
-                  {tightHud ? '账单' : `账单(${liveActionScoreLog.length})`}
-                </button>
-              )}
+              {!collapseHudTools && quickTools}
               {hostingButton}
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setShowChat(true);
-                }}
-                className="game-orb-btn"
-                style={{ width: 30, height: 30 }}
-                title="快捷语与表情"
-              >
-                <ChatIcon size={14} />
-              </button>
+              {!collapseHudTools && chatButton}
               <button
                 type="button"
                 onClick={() => {
@@ -3708,6 +3723,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               right: 'max(12px, var(--safe-right))',
               zIndex: 78,
               width: 212,
+              maxHeight: 'calc(100dvh - 54px - var(--safe-top) - var(--safe-bottom))',
+              overflowY: 'auto',
               padding: '9px 10px',
               display: 'flex',
               flexDirection: 'column',
@@ -3717,6 +3734,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               boxShadow: '0 14px 32px rgba(0,0,0,0.72)',
             }}
           >
+            {collapseHudTools && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                {quickTools}
+                {chatButton}
+              </div>
+            )}
             {/* Unified Dual-State Render Mode Segmented Pill (真 3D | 2D 手绘) */}
             <div
               style={{
@@ -4086,7 +4109,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           }}
         >
           {/* Pure Embossed Gold Calligraphy Watermark (only in 2D mode; 3D table renders watermark directly on felt!) */}
-          {!isTrue3D && (
+          {!isTrue3D && !compactHint && (
             <div
               style={{
                 position: 'absolute',
@@ -4237,7 +4260,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </div>
             </div>
             );
-          })() : isTrue3D ? null : (
+          })() : isTrue3D || compactHint ? null : (
             <div
               style={{
                 display: 'flex',
@@ -4786,18 +4809,29 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             right: 'max(12px, var(--safe-right))',
             zIndex: 42,
             display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-end',
+            flexDirection: besideActions ? 'row' : 'column',
+            alignItems: besideActions ? 'center' : 'flex-end',
             gap: 7,
           }}
         >
           {claimHint && !showChiPicker && (
             <div role="status" style={{
-              padding: '3px 9px', borderRadius: 12, border: '1px solid #ad8346',
+              padding: compactHint ? '3px 5px' : '3px 9px', borderRadius: 12, border: '1px solid #ad8346',
               background: 'rgba(30, 14, 6, 0.94)', color: '#ffe594', fontSize: 12, fontWeight: 700,
-              pointerEvents: 'none',
+              pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: compactHint ? 'center' : 'right',
+              lineHeight: besideActions ? 1.2 : 1.4,
+              ...(compactHint && !besideActions ? {
+                position: 'absolute', bottom: 'calc(100% + 5px)', width: 'max-content',
+                right: 'calc(50vw - max(12px, var(--safe-right)))', transform: 'translateX(50%)',
+              } : {}),
             }}>
               {claimHint}
+              {chiOrder && (
+                <span style={{ display: compactHint ? 'block' : 'inline', color: '#a7f3d0', fontSize: tightHud ? 11 : 12 }}>
+                  {compactHint ? chiOrder : ` · ${chiOrder}`}
+                </span>
+              )}
+              {compactHint && passHint && <div>{passHint}</div>}
             </div>
           )}
           <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen || vp.isNarrowPortrait ? 9 : 13 }}>
@@ -5110,7 +5144,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setShowPassedPopover(false);
+                  setRecordView(null);
                   setShowCurrentTingPopover((s) => !s);
                 }}
                 className={showCurrentTingPopover ? 'btn-gold' : 'btn-gold ting-pill-breath'}
@@ -5127,129 +5161,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </button>
             )}
             {state.phase === 'playing' && !state.roundResult && myPassedTotal > 0 && (
-              <div style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setShowCurrentTingPopover(false);
-                    setShowPassedPopover((s) => !s);
-                  }}
-                  className={showPassedPopover ? 'btn-gold' : 'game-hud-plaque'}
-                  style={{
-                    padding: '3.5px 8px',
-                    borderRadius: 999,
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    color: showPassedPopover ? '#2b1004' : '#f3d7a3',
-                    whiteSpace: 'nowrap',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                  title="查看本局已过张（过吃或过碰后禁吃碰，过碰后自摸变臭偎）"
-                >
-                  过张({myPassedTotal})
-                </button>
-                {showPassedPopover && (
-                  <div
-                    className="wood-panel animate-pop"
-                    style={{
-                      position: 'absolute',
-                      bottom: 'calc(100% + 8px)',
-                      left: 0,
-                      width: 'min(264px, 76vw)',
-                      padding: '8px 10px',
-                      zIndex: 62,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                      boxShadow: '0 10px 28px rgba(0,0,0,0.78)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>
-                        本局过张记录（仅自己可见）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowPassedPopover(false)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#cbb78e',
-                          fontSize: 12,
-                          fontWeight: 900,
-                          padding: '0 2px',
-                        }}
-                        aria-label="关闭过张记录"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    {myPassedPeng.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <span style={{ fontSize: 9.5, color: '#fca5a5', fontWeight: 800 }}>
-                          过碰（禁吃碰 · 自摸变臭偎）：
-                        </span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {myPassedPeng.map((c) => (
-                            <span
-                              key={`pp-${c}`}
-                              style={{
-                                minWidth: 20,
-                                height: 22,
-                                padding: '0 4px',
-                                borderRadius: 4,
-                                background: '#faf0da',
-                                border: '1px solid #f87171',
-                                color: isRedCode(c) ? '#b91c1c' : '#181412',
-                                fontFamily: 'var(--font-serif)',
-                                fontSize: 11,
-                                fontWeight: 900,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              {codeToLabel(c)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {myPassedChi.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <span style={{ fontSize: 9.5, color: '#e6d3ad', fontWeight: 800 }}>
-                          过吃（本局禁吃碰）：
-                        </span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {myPassedChi.map((c) => (
-                            <span
-                              key={`pc-${c}`}
-                              style={{
-                                minWidth: 20,
-                                height: 22,
-                                padding: '0 4px',
-                                borderRadius: 4,
-                                background: '#faf0da',
-                                border: '1px solid #c99c4e',
-                                color: isRedCode(c) ? '#b91c1c' : '#181412',
-                                fontFamily: 'var(--font-serif)',
-                                fontSize: 11,
-                                fontWeight: 900,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              {codeToLabel(c)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <button type="button" className="game-hud-plaque" aria-haspopup="dialog" disabled={recordsBlocked}
+                onClick={() => openRecords('passed')}
+                style={{ minHeight: 34, padding: '0 7px', borderRadius: 999, fontSize: 11, color: '#f3d7a3', whiteSpace: 'nowrap' }}>
+                过张({myPassedTotal})
+              </button>
             )}
           </div>
         </div>
@@ -6459,6 +6375,60 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   return (
     <>
       {table}
+      {recordsOpen && (
+        <ModalShell title={recordView === 'river' ? '牌河' : '本局过张记录'} width={recordView === 'river' ? 620 : 400}
+          onClose={() => setRecordView(null)}
+          footer={<button type="button" className="btn-gold" onClick={() => setRecordView(null)}
+            style={{ display: 'block', margin: 'auto', width: 'min(100%, 260px)', minHeight: 44, fontSize: 14 }}>返回牌桌</button>}>
+          {recordView === 'river' ? (
+            <div style={{ display: 'grid', gap: 8, fontSize: 13, color: '#f5e2ba' }}>
+              <div style={{ lineHeight: 1.5 }}>明摸无人接自动入河，手打仅下家可吃。</div>
+              {[selfSeat, rightSeat, topSeat, leftSeat].map((seat, index) => (
+                <section key={seat.seatIndex} style={{ minWidth: 0, padding: 8, borderRadius: 9,
+                  background: 'rgba(20,8,4,.55)', border: '1px solid rgba(230,182,71,.32)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ flexShrink: 0, color: '#ffe594' }}>{['我', '下家', '对家', '上家'][index]}</strong>
+                    <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{seat.nickname}</span>
+                    <span>{seat.discards.length ? `${seat.discards.length} 张` : '暂无入河牌'}</span>
+                  </div>
+                  {seat.discards.length > 0 && (
+                    <ol style={{ display: 'flex', flexWrap: 'wrap', gap: 5, listStyle: 'none', padding: 0, margin: '6px 0 0' }}>
+                      {seat.discards.map(tile => (
+                        <li key={tile.id} style={{ width: 34, textAlign: 'center', fontSize: 12, lineHeight: '18px' }}>
+                          <strong style={{ display: 'block', border: '1px solid #d6aa5c', borderRadius: 5, background: '#fff1cc',
+                            fontFamily: 'var(--font-serif)', fontSize: 21, lineHeight: '33px',
+                            color: [2, 7, 10].includes(tile.value) ? '#ad1916' : '#291508' }}>
+                            {formatTileLabel(tile)}
+                          </strong>
+                          {tile.riverSource === 'draw' && <span style={{ color: '#a7f3d0' }}>明摸</span>}
+                          {tile.riverSource === 'discard' && <span style={{ color: '#ffe594' }}>打出</span>}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              ))}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 12, fontSize: 13, color: '#f5e2ba' }}>
+              {[
+                { label: '过碰（禁吃碰 · 自摸变臭偎）', codes: myPassedPeng },
+                { label: '过吃（本局禁吃碰）', codes: myPassedChi },
+              ].map(({ label, codes }) => codes.length > 0 && (
+                <section key={label}>
+                  <strong>{label}</strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                    {codes.map(code => (
+                      <strong key={code} style={{ padding: '5px 8px', borderRadius: 4, background: '#faf0da',
+                        fontSize: 16, color: isRedCode(code) ? '#b91c1c' : '#181412' }}>{codeToLabel(code)}</strong>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </ModalShell>
+      )}
       {connectionLost && (
         <div style={{
           position: 'absolute', inset: 0, zIndex: 150, display: 'grid', placeItems: 'center',

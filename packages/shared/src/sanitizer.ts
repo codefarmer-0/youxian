@@ -158,6 +158,7 @@ export function sanitizeStateForSeat(
       hand: isOwner || isRevealPhase ? [...p.hand] : undefined,
       melds: p.melds.map((m) => sanitizeMeld(m, isOwner, isRevealPhase)),
       discards: [...p.discards],
+      discardSources: p.discardSources?.slice(),
       wufuAlarm: p.wufuAlarm,
       pengSaoCount: p.pengSaoCount,
       tiPaoCount: p.tiPaoCount,

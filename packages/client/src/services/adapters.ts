@@ -73,6 +73,15 @@ export function tileIdToVM(tileId: TileId, fallbackIdx = 0): TileVM {
   };
 }
 
+export function riverTiles(player: Pick<SanitizedGameState['players'][number], 'discards' | 'discardSources'>): TileVM[] {
+  return player.discards.map((id, index) => {
+    const tile = tileIdToVM(id);
+    const source = player.discardSources?.[index];
+    if (source) tile.riverSource = source === 'DECK' ? 'draw' : 'discard';
+    return tile;
+  });
+}
+
 export function mapMeldType(t: string): MeldTypeVM {
   switch (t) {
     case 'CHI':
@@ -409,7 +418,7 @@ export function buildTableStateVM(params: {
       dealerStreak: game && game.dealerSeat === seatIdx ? game.dealerStreak : 0,
       handCount: gp?.handCount ?? 0,
       melds: (gp?.melds || []).map((m) => meldToVM(m)),
-      discards: (gp?.discards || []).map((id) => tileIdToVM(id)),
+      discards: gp ? riverTiles(gp) : [],
       ready: rp?.isReady ?? false,
       online: rp?.isOnline ?? true,
       hosted: rp?.isAutoPlay ?? false,
@@ -613,7 +622,7 @@ export function replayRecordToMatchRecordVM(rec: ReplayRecord, mySeat: number): 
       deckRemaining: st.deck.length,
       hands: st.players.map((p) => p.hand.map((id) => tileIdToVM(id))),
       melds: st.players.map((p) => p.melds.map((m) => meldToVM(m))),
-      discards: st.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
+      discards: st.players.map(riverTiles),
       actionScores: st.roundResult ? undefined : st.players.map(p => p.actionScore),
       scores: st.players.map(p => {
         if (st.roundResult) return rec.result.totalScores[p.seat];

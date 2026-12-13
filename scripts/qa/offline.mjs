@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { chooseAiActionFromSanitized, sanitizeStateForSeat } from '@youxian/shared';
+import { applyAction, chooseAiActionFromSanitized, deserializeGameState, sanitizeStateForSeat, serializeGameState } from '@youxian/shared';
 import {
   OfflinePracticeSession as Session, getDefaultOfflineGoldConfig, loadOfflineHistory, loadOfflineMatchSnapshot,
   claimOfflineCheckIn, claimOfflineSubsidy, getOfflineCheckInState, getOfflineSubsidyState,
   loadOfflineProfile, saveOfflineProfile,
 } from './client.mjs';
-import { checkAction, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
+import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 // Advance the controller's own timers without sleeping or modifying the controller source.
 const storage = new Map();
@@ -78,6 +78,33 @@ function historySummary({ replayFrames, ...item }) {
   return { ...item, finalScores: replayFrames.at(-1).scores };
 }
 
+// Exercise a pre-source save on a copy of a real turn, outside the scored game.
+function checkLegacyRiver(before, action, after) {
+  const player = after.players.find(p => {
+    const size = before.players[p.seat].discards.length;
+    return size > 0 && p.discards.length > size;
+  });
+  if (!player) return;
+  const old = structuredClone(before);
+  for (const p of old.players) delete p.discardSources;
+  const restored = deserializeGameState(serializeGameState(old)).state;
+  const next = applyAction(restored, action);
+  const size = old.players[player.seat].discards.length;
+  const expected = [...Array(size).fill(null), ...player.discardSources.slice(size)];
+  assert.deepEqual(next.players[player.seat].discardSources, expected);
+  for (const p of next.players) checkRiverView(sanitizeStateForSeat(next, p.seat), next);
+  count('legacyRiver');
+}
+
+// Keep the exact engine frame for comparison after storage compression and resume.
+const replayStates = [];
+const recordFrame = Session.prototype.recordFrame;
+Session.prototype.recordFrame = function (...args) {
+  if (!this.replayFrames.length) replayStates.length = 0;
+  replayStates.push(this.state);
+  recordFrame.apply(this, args);
+};
+
 function play(log, options, initialSeed) {
   storage.clear();
   timers.clear();
@@ -85,8 +112,16 @@ function play(log, options, initialSeed) {
   log.seed = initialSeed;
   log.history = [];
   let session, vm, record, gold;
+  const actions = [];
   const callbacks = {
-    onState(value) { vm = value; checkView(vm.rawSanitized, 0); },
+    onState(value) {
+      vm = value;
+      checkView(vm.rawSanitized, 0);
+      checkRivers(vm.rawSanitized, actions);
+      if (session && !session.disposed) checkRiverView(vm.rawSanitized, session.state);
+      checkRiverVM(vm.seats.map(seat => seat.discards), vm.rawSanitized);
+      count('riverTableFrames');
+    },
     onRecordSaved(value) { assert.ok(!record); record = value; },
     onRoundGoldDelta(delta, won) { assert.ok(!gold); gold = { delta, won }; },
     onFx(fx) {
@@ -108,12 +143,14 @@ function play(log, options, initialSeed) {
     session.dispose(true);
     session = Session.resumeFromStorage(callbacks);
     assert.ok(session);
+    checkRiverView(vm.rawSanitized, session.state);
     assert.equal(JSON.stringify(session.state), JSON.stringify(expected));
     assert.equal(session.replayFrames.length, size);
     log.events.push({ resume: kind, seq: expected.seq });
     count(kind);
   }
   for (let round = 1; round <= options.config.rounds; round++) {
+    actions.length = 0;
     record = gold = undefined;
     const id = stats.rounds + 1;
     const seed = round === 1 ? initialSeed : session.state.rngState;
@@ -125,24 +162,28 @@ function play(log, options, initialSeed) {
       session.nextRound();
       if (vm.phase === 'playing') session.nextRound();
     }
+    checkRiverView(vm.rawSanitized, session.state);
     assert.equal(vm.roundNumber, round);
-    const actions = [];
     // Observe both the AI and manual paths at the controller's common entry point.
     const execute = Session.prototype.execute;
     Session.prototype.execute = function (action, auto) {
       const view = action.seat === 0 ? vm.rawSanitized : sanitizeStateForSeat(this.state, action.seat);
       log.events.push({ round, action, auto, offers: view.availableActions, seq: view.seq });
       checkTurn(this.state, view);
+      checkRiverView(view, this.state);
       if (action.type === 'HU' && action.seat === 0) {
         const hu = view.availableActions.find(o => o.type === 'HU');
         const suffix = view.config.xingMode === 'FAN_XING' ? '（未计翻醒）' : '';
         assert.ok(vm.actionPrompt.huPreviewText.endsWith(` ${hu.huPreview.estimatedBaseScore}分${suffix}`));
       }
       const before = this.state;
+      actions.push(action);
       execute.call(this, action, auto);
       assert.notEqual(this.state, before);
-      checkAction(view, action, this.remainingFrames.at(-1) ?? this.state);
-      actions.push(action);
+      const after = this.remainingFrames.at(-1) ?? this.state;
+      checkAction(view, action, after);
+      for (const frame of [this.state, ...this.remainingFrames]) checkRivers(frame, actions);
+      if (!stats.legacyRiver) checkLegacyRiver(before, action, after);
       count(!auto ? 'manual' : action.seat === 0 ? 'hosted' : 'ai');
     };
     try {
@@ -185,6 +226,12 @@ function play(log, options, initialSeed) {
     log.history.push(historySummary(saved));
     assert.deepEqual(saved, JSON.parse(JSON.stringify(record)));
     checkRoundRecord(saved, result, 0);
+    assert.equal(saved.replayFrames.length, replayStates.length);
+    for (const [index, frame] of saved.replayFrames.entries()) {
+      checkRivers(replayStates[index], actions);
+      checkRiverVM(frame.discards, replayStates[index]);
+      count('riverReplayFrames');
+    }
     assert.equal(saved.roomCode, session.roomCode);
     assert.equal(saved.players[0].nickname, options.playerName);
     count('historyChecked');
@@ -217,4 +264,5 @@ for (const [lane, difficulty] of ['EASY', 'NORMAL', 'HARD'].entries()) {
     }, seed));
   }
 }
+assert.equal(stats.legacyRiver, 1);
 assert.equal(stats.historyChecked, 900);

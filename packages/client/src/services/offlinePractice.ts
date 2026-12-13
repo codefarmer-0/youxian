@@ -39,6 +39,7 @@ import {
   roomConfigToShared,
   roundResultToVM,
   tileIdToVM,
+  riverTiles,
 } from './adapters';
 import {
   clearOfflineMatchSnapshot,
@@ -341,7 +342,7 @@ export class OfflinePracticeSession {
       deckRemaining: this.state.deck.length,
       hands: this.state.players.map((p) => p.hand.map((id) => tileIdToVM(id))),
       melds: this.state.players.map((p) => p.melds.map((m) => meldToVM(m))),
-      discards: this.state.players.map((p) => p.discards.map((id) => tileIdToVM(id))),
+      discards: this.state.players.map(riverTiles),
       scores: this.state.players.map((p) => p.totalScore),
       actionScores: this.state.roundResult ? undefined : this.state.players.map(p => p.actionScore),
     });

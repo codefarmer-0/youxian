@@ -5,7 +5,7 @@ import { createServerApp } from './node_modules/@youxian/server/dist/app.js';
 import { chooseAiActionFromSanitized, getDiscardableTiles, replayRoundFrames } from '@youxian/shared';
 import { matchHistoryToVM, replayRecordToMatchRecordVM } from './client.mjs';
 import { goldCases, matchGold, checkGoldRound } from './gold.mjs';
-import { checkAction, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
+import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 const seats = [0, 1, 2, 3];
 let events;
@@ -123,6 +123,9 @@ async function checkHistory(log, api, room, clients) {
     }
     const actions = replay.steps.map(step => step.action).filter(action => action.type !== 'DRAW');
     const frames = replayRoundFrames({ ...replay, actions, includeIntermediateFrames: true });
+    for (const frame of frames) checkRivers(frame, actions);
+    const replayRivers = frames.at(-1).players.map(({ discards, discardSources }) => ({ discards, discardSources }));
+    assert.deepEqual(replayRivers, log.rivers[index]);
     const end = frames.at(-1).roundResult;
     assert.ok(end, `Replay did not finish at round ${round}`);
     // Standalone replay starts at round one with zero prior scores.
@@ -136,6 +139,8 @@ async function checkHistory(log, api, room, clients) {
       assert.equal(vm.replayFrames.length, frames.length);
       for (const [i, frame] of frames.entries()) {
         const shown = vm.replayFrames[i];
+        checkRiverVM(shown.discards, frame);
+        count('riverReplayFrames');
         assert.deepEqual(shown.scores, frame.roundResult ? totals : previous);
         assert.deepEqual(shown.actionScores, frame.roundResult ? undefined : frame.players.map(p => p.actionScore));
       }
@@ -290,9 +295,11 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
   const all = type => Promise.all(clients.map(c => c.receive(type)));
   const readViews = async () => (await all('GAME_STATE')).map(({ state }, seat) => {
     checkView(state, seat);
+    checkRiverView(state, room.gameState);
     assert.equal(state.seq, room.gameState.seq);
     return state;
   });
+  log.rivers = [];
   for (let round = 1; round <= 4; round++) {
     let views = await readViews();
     if (round === 1 && !goldCase) {
@@ -308,6 +315,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
     }
     const seed = room.currentRoundSeed;
     const actions = [];
+    checkRivers(room.gameState, actions);
     events.push({ seed, dealer: room.currentRoundDealerSeat, round });
     assert.equal(room.gameState.roundIndex, round);
     let tested = false;
@@ -347,6 +355,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       assert.equal(room.currentRoundSteps.length, actions.length + 1);
       checkAction(view, accepted, room.gameState);
       actions.push(accepted);
+      checkRivers(room.gameState, actions);
       if (timeout) {
         assert.ok(room.players[seat].isAutoPlay);
         const other = getDiscardableTiles(view.players[seat].hand).find(id => id !== accepted.tileId);
@@ -378,7 +387,7 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       assert.deepEqual(receipt.result, views[0].roundResult);
       count('receipts');
     }
-    settle(room.gameState, seed, actions);
+    log.rivers.push(settle(room.gameState, seed, actions));
     const reconnected = goldCase ? await checkGoldRound(log, api, all, reconnect, views) : undefined;
     if (round < 4) {
       const next = { expectedRound: round, roomId: room.roomId };

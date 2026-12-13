@@ -8,6 +8,44 @@ export function count(key) {
   stats[key] = (stats[key] ?? 0) + 1;
 }
 
+// Only unclaimed tiles reach the river. Match physical IDs, not tile codes.
+export function checkRivers(state, actions) {
+  const played = new Map();
+  for (const action of actions) {
+    if (action.type === 'DISCARD') played.set(action.tileId, action.seat);
+  }
+  for (const { seat, discards, discardSources } of state.players) {
+    const expected = discards.map(id => {
+      if (!played.has(id)) return 'DECK';
+      assert.equal(played.get(id), seat, `River owner for tile ${id}`);
+      return 'DISCARD';
+    });
+    assert.deepEqual(discardSources, expected, `River seat ${seat} seq ${state.seq}`);
+  }
+  count('riverStates');
+}
+
+export function checkRiverVM(rows, state) {
+  assert.equal(rows.length, 4);
+  for (const { seat, discards, discardSources } of state.players) {
+    const row = rows[seat];
+    assert.equal(row.length, discards.length);
+    for (const [i, tile] of row.entries()) {
+      assert.equal(tile.id, discards[i]);
+      const expected = discardSources[i] === 'DECK' ? 'draw' : 'discard';
+      assert.equal(tile.riverSource, expected, `VM seat ${seat} tile ${tile.id}`);
+    }
+  }
+}
+
+export function checkRiverView(view, state) {
+  for (const { seat, discards, discardSources } of state.players) {
+    assert.deepEqual(view.players[seat].discards, discards);
+    assert.deepEqual(view.players[seat].discardSources, discardSources);
+  }
+  count('riverViews');
+}
+
 export function checkView(view, seat) {
   assert.equal(view.viewerSeat, seat);
   assert.ok(!('deck' in view || 'rngState' in view || 'pendingClaims' in view));
@@ -55,6 +93,7 @@ export function checkTurn(state, view) {
     const code = tileIdToCode(tile.tileId);
     assert.ok(!player.passedPeng.includes(code) && !player.passedChi.includes(code));
     if (offers.includes('CHI')) {
+      if (tile.source === 'DISCARD') count('discardChiOffers');
       assert.ok(seat === (tile.fromSeat + 1) % 4 || (tile.source === 'DECK' && seat === tile.fromSeat));
     }
   }
@@ -105,8 +144,14 @@ export function settle(state, seed, actions) {
   }
   count(result.isHuangZhuang ? 'draw' : 'win');
   count('rounds');
-  const row = { id: stats.rounds, match: stats.matches, seed, round: state.roundIndex, actions, result };
+  checkRivers(state, actions);
+  const rivers = state.players.map(({ discards, discardSources }) => {
+    for (const source of discardSources) count(source === 'DECK' ? 'riverDraw' : 'riverDiscard');
+    return { discards, discardSources };
+  });
+  const row = { rivers, id: stats.rounds, match: stats.matches, seed, round: state.roundIndex, actions, result };
   appendFileSync('rounds.jsonl', JSON.stringify(row) + '\n');
+  return rivers;
 }
 
 export function checkRoundRecord(record, result, seat) {

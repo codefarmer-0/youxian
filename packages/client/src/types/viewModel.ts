@@ -84,6 +84,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfigVM = {
 };
 
 export interface TileVM {
+  riverSource?: 'draw' | 'discard';
   id: number;
   value: number; // 1..10
   isBig: boolean; // false = 一..十, true = 壹..拾

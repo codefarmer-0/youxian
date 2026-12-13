@@ -256,6 +256,8 @@ export interface PlayerGameState {
   hand: TileId[];
   melds: Meld[];
   discards: TileId[];
+  /** Parallel to discards. Older saves lack the origin of previously archived tiles. */
+  discardSources?: (ActiveTileState['source'] | null)[];
   passedPeng: TileCode[];
   passedChi: TileCode[];
   passedHu: boolean;
@@ -316,6 +318,8 @@ export interface SanitizedPlayerState {
   hand?: TileId[];
   melds: PublicMeld[];
   discards: TileId[];
+  /** Parallel to discards. Older saves lack the origin of previously archived tiles. */
+  discardSources?: (ActiveTileState['source'] | null)[];
   wufuAlarm: boolean;
   pengSaoCount: number;
   tiPaoCount: number;

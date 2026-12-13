@@ -325,6 +325,10 @@ function packFrames(frames: ReplayFrameVM[]) {
     ...frame,
     hands: frame.hands.map(ids),
     discards: frame.discards.map(ids),
+    // Leave the ID arrays readable by older clients. One flag per archived tile.
+    riverFlags: frame.discards.map(row => row.map(tile =>
+      tile.riverSource === 'draw' ? 'D' : tile.riverSource === 'discard' ? 'P' : '-'
+    ).join('')),
     melds: frame.melds.map(groups => groups.map(group => ({ ...group, tiles: ids(group.tiles) }))),
   }));
 }
@@ -342,10 +346,15 @@ function readFrames(record: StoredFrames) {
         Array.isArray(frame.melds) && Array.isArray(frame.discards)) ? legacy : undefined;
     }
     const tiles = (ids: number[]) => ids.map((id, index) => tileIdToVM(id, index));
-    return record.packedFrames.map(frame => ({
+    return record.packedFrames.map(({ riverFlags, ...frame }) => ({
       ...frame,
       hands: frame.hands.map(tiles),
-      discards: frame.discards.map(tiles),
+      discards: frame.discards.map((row, seat) => tiles(row).map((tile, index) => {
+        const flag = riverFlags?.[seat]?.[index];
+        if (flag === 'D') tile.riverSource = 'draw';
+        if (flag === 'P') tile.riverSource = 'discard';
+        return tile;
+      })),
       melds: frame.melds.map(groups => groups.map(group => ({ ...group, tiles: tiles(group.tiles) }))),
     }));
   } catch {

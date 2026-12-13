@@ -1,17 +1,17 @@
 {
-  "version": "2.11.10",
-  "versionCode": 30,
+  "version": "2.11.11",
+  "versionCode": 31,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "排行榜可切换金币余额、累计胜场、累计总分，显示全服前 50 名和个人实际名次。",
-    "修正同名玩家和重复头像显示，支持刷新、失败重试和小屏横竖切换。"
+    "牌桌新增四家牌河记录，逐张区分明摸和打出，战绩回放同步展示来源。",
+    "吃牌提示说明摸牌优先和手打顺位，修复过碰与过吃重复计数。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=a9a6afb99467",
-  "sizeBytes": 6713151,
-  "sha256": "a9a6afb9946779fbf9936ab030580bc362b2aa51e7bd67af6842c36705a967f2",
-  "builtAt": "2026-12-13T08:38:49Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=5d07d58ecde0",
+  "sizeBytes": 6714624,
+  "sha256": "5d07d58ecde06eb8393f2faac1ceb7bfaaa9e0775e7f46f226548c62eceb5bb4",
+  "builtAt": "2026-12-13T08:58:47Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

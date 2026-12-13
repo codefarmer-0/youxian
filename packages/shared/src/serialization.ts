@@ -63,6 +63,12 @@ function validateGameStateShape(raw: unknown): asserts raw is GameState {
     if (!isIntegerArray(p.hand) || !isIntegerArray(p.discards)) {
       throw new Error(`Invalid saved game state: player ${i} has invalid hand or discards`);
     }
+    if (p.discardSources !== undefined && (
+      !Array.isArray(p.discardSources) || p.discardSources.length !== p.discards.length ||
+      p.discardSources.some(source => source !== null && source !== 'DISCARD' && source !== 'DECK')
+    )) {
+      throw new Error(`Invalid saved game state: player ${i} has invalid discard sources`);
+    }
     if (!Array.isArray(p.melds)) {
       throw new Error(`Invalid saved game state: player ${i} melds must be an array`);
     }

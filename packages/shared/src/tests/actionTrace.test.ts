@@ -11,6 +11,8 @@ import {
   getDiscardableTiles,
   isRoundOver,
   sanitizeStateForSeat,
+  serializeGameState,
+  deserializeGameState,
   tileIdToCode,
   type GameState,
   type SeatIndex,
@@ -163,6 +165,8 @@ describe('攸县碰胡 - applyActionWithTrace 逐拍节奏回放与不变量守�
     assert.throws(() => applyAction(draw, { seat: 1, type: 'CHI', tileId: 65, chiOption }));
     const after = applyAction(draw, { seat: 1, type: 'CHI', tileId: 67, chiOption });
     assert.deepEqual(after.players[3].discards, [65]);
+    assert.deepEqual(after.players[3].discardSources, ['DISCARD']);
+    assert.deepEqual(after.players[0].discardSources, []);
     assert.deepEqual(after.players[0].hand, initial.players[0].hand);
     const meld = after.players[1].melds.find(m => m.tiles.includes(67));
     assert.equal(meld?.fromSeat, 0);
@@ -181,6 +185,26 @@ describe('攸县碰胡 - applyActionWithTrace 逐拍节奏回放与不变量守�
     assert.deepEqual(sanitizeStateForSeat(passed, 1).waitingSeats, [1]);
     assert.equal(passed.activeTile?.tileId, draw.activeTile?.tileId);
     assert.ok(sanitizeStateForSeat(passed, 1).availableActions.some(a => a.type === 'CHI'));
+  });
+
+  it('旧存档续玩保留未知来源，后续入河牌按原顺序显示，错位标记不可读入', () => {
+    const initial = createMatchState({ seed: 13, dealerSeat: 3 });
+    const legacy = applyAction(initial, { seat: 3, type: 'DISCARD', tileId: 42 });
+    for (const player of legacy.players) delete player.discardSources;
+    let state = deserializeGameState(serializeGameState(legacy)).state;
+    for (let step = 0; step < 20 && state.players[3].discards.length < 2; step++) {
+      const seat = sanitizeStateForSeat(state, 0).waitingSeats[0];
+      const action = chooseAiAction(state, seat, 'NORMAL');
+      assert.ok(action);
+      state = applyAction(state, action);
+    }
+    assert.deepEqual(state.players[3].discardSources, [null, 'DISCARD']);
+    const saved = serializeGameState(state);
+    const restored = deserializeGameState(saved).state;
+    assert.deepEqual(sanitizeStateForSeat(restored, 0).players[3].discardSources, [null, 'DISCARD']);
+    const invalid = JSON.parse(saved);
+    invalid.state.players[3].discardSources = ['DECK'];
+    assert.throws(() => deserializeGameState(JSON.stringify(invalid)), /discard sources/);
   });
 
   it('明摸无人接牌时原牌落河，摸牌者手牌不变，下家继续摸牌', () => {
@@ -219,6 +243,7 @@ describe('攸县碰胡 - applyActionWithTrace 逐拍节奏回放与不变量守�
       assert.equal(draw.activeTile?.source, 'DECK');
       assert.equal(draw.activeTile?.fromSeat, seat);
       assert.deepEqual(next.players[seat].discards, [state.deck[seat - 1]]);
+      assert.deepEqual(next.players[seat].discardSources, ['DECK']);
       assert.deepEqual(next.players[seat].hand, state.players[seat].hand);
       assert.equal(next.lastAction?.seat, seat + 1);
     }

@@ -289,7 +289,14 @@ export const ReplayViewerModal: React.FC<{
                         {frame.discards?.[seat]?.length > 0 && (
                           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 12, gap: 1, color: '#bde3d2' }}>
                             牌河
-                            {frame.discards[seat].map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={16} />)}
+                            {frame.discards[seat].map(t => (
+                              <span key={t.id} style={{ display: 'inline-grid', justifyItems: 'center', gap: 2 }}>
+                                <TileSVG value={t.value} isBig={t.isBig} width={18} />
+                                {t.riverSource && <span style={{ fontSize: 11, color: t.riverSource === 'draw' ? '#a7f3d0' : '#fde68a' }}>
+                                  {t.riverSource === 'draw' ? '摸' : '打'}
+                                </span>}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>

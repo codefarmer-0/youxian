@@ -59,6 +59,7 @@ function createInitialPlayer(seat: SeatIndex): PlayerGameState {
     hand: [],
     melds: [],
     discards: [],
+    discardSources: [],
     passedPeng: [],
     passedChi: [],
     passedHu: false,
@@ -150,6 +151,7 @@ export function startNextRound(prevState: GameState): GameState {
     p.hand = [];
     p.melds = [];
     p.discards = [];
+    p.discardSources = [];
     p.passedPeng = [];
     p.passedChi = [];
     p.passedHu = false;
@@ -1385,7 +1387,10 @@ function executeChi(state: GameState, seat: SeatIndex, chiOption: ChiOption): vo
 
 function archiveActiveTileAndDrawNext(state: GameState, trace?: TraceCollector): void {
   const active = state.activeTile!;
-  state.players[active.fromSeat].discards.push(active.tileId);
+  const player = state.players[active.fromSeat];
+  player.discardSources ??= player.discards.map(() => null);
+  player.discardSources.push(active.source);
+  player.discards.push(active.tileId);
   state.activeTile = null;
   state.pendingClaims = [];
   state.isDealerFirstDiscard = false;
