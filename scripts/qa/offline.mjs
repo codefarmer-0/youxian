@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { chooseAiActionFromSanitized, sanitizeStateForSeat } from '@youxian/shared';
-import { OfflinePracticeSession as Session, getDefaultOfflineGoldConfig, loadOfflineHistory, loadOfflineMatchSnapshot } from './client.mjs';
+import {
+  OfflinePracticeSession as Session, getDefaultOfflineGoldConfig, loadOfflineHistory, loadOfflineMatchSnapshot,
+  claimOfflineCheckIn, claimOfflineSubsidy, getOfflineCheckInState, getOfflineSubsidyState,
+  loadOfflineProfile, saveOfflineProfile,
+} from './client.mjs';
 import { checkAction, checkRoundRecord, checkTurn, checkView, count, match, settle, stats } from './checks.mjs';
 
 // Advance the controller's own timers without sleeping or modifying the controller source.
@@ -16,6 +20,39 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   setItem: (key, value) => storage.set(key, String(value)),
   removeItem: key => storage.delete(key),
 } });
+
+// The receipt and balance must either both persist or both remain claimable.
+function checkDailyRewards() {
+  const profile = { ...loadOfflineProfile(), coins: 99 };
+  saveOfflineProfile(profile);
+  const write = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('quota'); };
+  try {
+    assert.throws(() => claimOfflineCheckIn(profile), /保存失败/);
+    assert.throws(() => claimOfflineSubsidy(profile), /保存失败/);
+  } finally {
+    localStorage.setItem = write;
+  }
+  assert.equal(loadOfflineProfile().coins, 99);
+  assert.equal(getOfflineCheckInState().canClaimToday, true);
+  assert.equal(getOfflineSubsidyState().remainingToday, 3);
+  claimOfflineSubsidy(profile);
+  assert.throws(() => claimOfflineSubsidy(profile), /低于/);
+  claimOfflineCheckIn(profile);
+  const updated = loadOfflineProfile();
+  assert.equal(updated.coins, 3099);
+  saveOfflineProfile({ ...updated, nickname: '签到玩家' });
+  assert.throws(() => claimOfflineCheckIn(updated), /已领取/);
+  assert.equal(getOfflineSubsidyState().remainingToday, 2);
+  storage.clear();
+  storage.set('yxph_offline_checkin_v1', JSON.stringify({ lastDate: '2026-12-12', streakDays: 14 }));
+  assert.equal(getOfflineCheckInState(new Date(2026, 11, 12)).streak, 7);
+  const next = getOfflineCheckInState(new Date(2026, 11, 13));
+  assert.equal(next.streak, 0);
+  assert.ok(next.days[0].isToday && next.days.every(day => !day.claimed));
+  storage.clear();
+}
+checkDailyRewards();
 
 function manual(session, vm) {
   const action = chooseAiActionFromSanitized(vm.rawSanitized, 'NORMAL');

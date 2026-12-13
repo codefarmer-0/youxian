@@ -412,49 +412,83 @@ export const App: React.FC = () => {
 
   const lobbyRequest = useRef(0);
   const balanceRevision = useRef(0);
+  const rewardRequest = useRef<AbortController | null>(null);
+  const refreshRewards = useCallback(async () => {
+    const session = getSession();
+    if (!session) return;
+    const revision = balanceRevision.current;
+    rewardRequest.current?.abort();
+    const controller = new AbortController();
+    rewardRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    const [profile, checkIn, subsidy] = await Promise.allSettled([
+      api.getProfile(controller.signal), api.getCheckInStatus(controller.signal), api.getSubsidyStatus(controller.signal),
+    ]);
+    window.clearTimeout(timer);
+    if (rewardRequest.current !== controller || session !== getSession() || revision !== balanceRevision.current) return;
+    if (profile.status === 'fulfilled') setOnlineUser(userProfileToVM(profile.value));
+    if (checkIn.status === 'fulfilled') {
+      setOnlineSignInDays(checkInToVM(checkIn.value));
+      setOnlineSignInStreak(checkIn.value.streakDays);
+      setOnlineCanSignInToday(!checkIn.value.checkedInToday);
+    }
+    if (subsidy.status === 'fulfilled') {
+      setOnlineReliefState({
+        remainingToday: Math.max(0, subsidy.value.dailyLimit - subsidy.value.claimedToday),
+        threshold: subsidy.value.thresholdGold,
+        grantCoins: subsidy.value.grantGold,
+      });
+    }
+    return { signIn: checkIn.status === 'fulfilled', relief: subsidy.status === 'fulfilled' && profile.status === 'fulfilled' };
+  }, []);
+
   const refreshOnlineLobbyData = useCallback(async () => {
     const requestId = ++lobbyRequest.current;
-    const revision = balanceRevision.current;
     const session = getSession();
-    const isCurrent = () => requestId === lobbyRequest.current && session === getSession();
-    try {
-      const [profile, items, checkIn, subsidy, lb, anns] = await Promise.allSettled([
-        api.getProfile(),
-        api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
-        api.getCheckInStatus(),
-        api.getSubsidyStatus(),
-        api.getLeaderboard(),
-        api.getAnnouncements(),
-      ]);
-
-      if (!isCurrent()) return;
-      if (revision === balanceRevision.current && profile.status === 'fulfilled') {
-        setOnlineUser(userProfileToVM(profile.value));
-      }
-      if (anns.status === 'fulfilled') {
-        setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
-      }
-      const products = items.status === 'fulfilled' ? items.value.map(shopItemToVM) : [];
-      setOnlineShopItems(products);
-      if (revision === balanceRevision.current && checkIn.status === 'fulfilled') {
-        setOnlineSignInDays(checkInToVM(checkIn.value));
-        setOnlineSignInStreak(checkIn.value.streakDays);
-        setOnlineCanSignInToday(!checkIn.value.checkedInToday);
-      }
-      if (revision === balanceRevision.current && subsidy.status === 'fulfilled') {
-        setOnlineReliefState({
-          remainingToday: Math.max(0, subsidy.value.dailyLimit - subsidy.value.claimedToday),
-          threshold: subsidy.value.thresholdGold,
-          grantCoins: subsidy.value.grantGold,
-        });
-      }
-      if (lb.status === 'fulfilled') {
-        setLeaderboard(leaderboardToVM(lb.value));
-      }
-    } catch {
-      // keep fallbacks silently
+    void refreshRewards();
+    const [items, lb, anns] = await Promise.allSettled([
+      api.getShopOptions().then(options => options.sandboxPayment === true ? api.getShopItems() : []),
+      api.getLeaderboard(),
+      api.getAnnouncements(),
+    ]);
+    if (requestId !== lobbyRequest.current || session !== getSession()) return;
+    if (anns.status === 'fulfilled') {
+      setAnnouncementText(anns.value.map((a) => `【${a.title}】${a.content}`).join('   |   '));
     }
-  }, []);
+    setOnlineShopItems(items.status === 'fulfilled' ? items.value.map(shopItemToVM) : []);
+    if (lb.status === 'fulfilled') setLeaderboard(leaderboardToVM(lb.value));
+  }, [refreshRewards]);
+
+  // Keep existing reward calendars: online uses UTC, offline uses device-local dates.
+  const resetLabel = appMode === 'online' ? '北京时间 08:00 刷新' : '本地时间 00:00 刷新';
+  useEffect(() => {
+    if (!appMode) return;
+    let timer: number;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const next = new Date();
+      if (appMode === 'online') next.setUTCHours(24, 0, 0, 0);
+      else next.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(sync, Math.max(100, next.getTime() - Date.now() + 100));
+    };
+    function sync() {
+      if (document.hidden) return;
+      if (appMode === 'online') void refreshRewards();
+      else {
+        setOfflineSignIn(getOfflineCheckInState());
+        setOfflineRelief(getOfflineSubsidyState());
+      }
+      schedule();
+    }
+    schedule();
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('online', sync);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('online', sync);
+    };
+  }, [appMode, refreshRewards]);
 
   const enterOnlineLobby = useCallback((profile: UserProfile) => {
     setOnlineUser(userProfileToVM(profile));
@@ -516,6 +550,8 @@ export const App: React.FC = () => {
   }, []);
   const resetOnlineUser = useCallback(() => {
     lobbyRequest.current++;
+    rewardRequest.current?.abort();
+    rewardRequest.current = null;
     setOnlineShopItems([]);
     setOnlineSignInDays([]);
     setOnlineSignInStreak(0);
@@ -608,6 +644,7 @@ export const App: React.FC = () => {
           onlineRoomRef.current = msg.room;
           setOnlineRoom(msg.room);
           if (msg.room.config.roomMode === 'GOLD') {
+            balanceRevision.current++;
             setOnlineUser(user => {
               const self = msg.room.players.find(player => player?.userId === user?.id);
               return user && self && user.coins !== self.gold ? { ...user, coins: self.gold } : user;
@@ -1626,6 +1663,51 @@ export const App: React.FC = () => {
     return '模拟兑换成功，资产已到账';
   };
 
+  const openReward = async (kind: 'signIn' | 'relief') => {
+    if (appMode === 'offline') {
+      setOfflineSignIn(getOfflineCheckInState());
+      setOfflineRelief(getOfflineSubsidyState());
+    } else {
+      const ready = kind === 'signIn' ? onlineSignInDays.length : onlineReliefState.grantCoins;
+      if (!ready) {
+        showToast('正在同步奖励…');
+        const status = await refreshRewards();
+        if (!status || appModeRef.current !== 'online' || onlineRoomRef.current) return;
+        if (!status[kind]) {
+          showToast('奖励同步失败，请检查网络后重试');
+          return;
+        }
+      } else void refreshRewards();
+    }
+    setModal(current => current ?? kind);
+  };
+
+  const pendingReward = useRef<ReturnType<typeof getSession>>(null);
+  async function claimReward<T>(claim: (signal: AbortSignal) => Promise<T>) {
+    const session = getSession();
+    if (!session) throw new Error('请先登录');
+    if (pendingReward.current === session) throw new Error('正在确认上次领取结果，请稍候');
+    pendingReward.current = session;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const result = await claim(controller.signal);
+      if (session !== getSession()) throw new Error('账号已切换');
+      balanceRevision.current++;
+      return result;
+    } catch (error) {
+      if (session !== getSession()) throw new Error('账号已切换');
+      void refreshRewards();
+      if (controller.signal.aborted || error instanceof TypeError) {
+        throw new Error('领取结果待确认，请联网后核对余额和领取记录');
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
+      if (pendingReward.current === session) pendingReward.current = null;
+    }
+  }
+
   const handleClaimSignIn = async (): Promise<string> => {
     if (appMode === 'offline') {
       const res = claimOfflineCheckIn(offlineUser);
@@ -1634,30 +1716,17 @@ export const App: React.FC = () => {
       return `单机签到成功！获得 +${res.rewardCoins} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
     }
 
-    const session = getSession();
-    const res = await api.claimCheckIn();
-    if (session !== getSession()) throw new Error('账号已切换');
-    balanceRevision.current++;
-    setOnlineUser((u) =>
-      u
-        ? {
-            ...u,
-            coins: res.gold ?? u.coins + res.rewardGold,
-            roomCards: res.roomCards ?? u.roomCards + res.rewardRoomCards,
-          }
-        : u,
-    );
-    try {
-      const latest = await api.getCheckInStatus();
-      if (session !== getSession()) return '账号已切换';
-      setOnlineSignInDays(checkInToVM(latest));
-      setOnlineSignInStreak(latest.streakDays);
-      setOnlineCanSignInToday(!latest.checkedInToday);
-    } catch {
-      if (session !== getSession()) return '账号已切换';
-      setOnlineCanSignInToday(false);
-      setOnlineSignInStreak(res.streakDays);
-    }
+    const res = await claimReward(api.claimCheckIn);
+    setOnlineUser(user => user && {
+      ...user,
+      coins: res.gold ?? user.coins + res.rewardGold,
+      roomCards: res.roomCards ?? user.roomCards + res.rewardRoomCards,
+    });
+    setOnlineSignInDays(days => days.map(day => ({
+      ...day, claimed: day.day <= res.streakDays, isToday: false,
+    })));
+    setOnlineCanSignInToday(false);
+    setOnlineSignInStreak(res.streakDays);
     return `签到成功！获得 +${res.rewardGold} 金币${res.rewardRoomCards ? ` +${res.rewardRoomCards} 元宝` : ''}`;
   };
 
@@ -1669,24 +1738,14 @@ export const App: React.FC = () => {
       return `单机破产补助已到账！+${res.grantedCoins} 金币`;
     }
 
-    const session = getSession();
-    const res = await api.claimSubsidy();
-    if (session !== getSession()) throw new Error('账号已切换');
-    balanceRevision.current++;
+    const res = await claimReward(api.claimSubsidy);
     const granted = res.grantGold ?? res.grantedGold ?? onlineReliefState.grantCoins;
-    setOnlineUser((u) => (u ? { ...u, coins: res.gold ?? u.coins + granted } : u));
-    try {
-      const latest = await api.getSubsidyStatus();
-      if (session !== getSession()) return '账号已切换';
-      setOnlineReliefState({
-        remainingToday: Math.max(0, latest.dailyLimit - latest.claimedToday),
-        threshold: latest.thresholdGold,
-        grantCoins: latest.grantGold,
-      });
-    } catch {
-      if (session !== getSession()) return '账号已切换';
-      setOnlineReliefState((r) => ({ ...r, remainingToday: Math.max(0, r.remainingToday - 1) }));
-    }
+    setOnlineUser(user => user && { ...user, coins: res.gold ?? user.coins + granted });
+    setOnlineReliefState(state => ({
+      ...state,
+      remainingToday: Math.max(0, res.dailyLimit !== undefined && res.claimedToday !== undefined
+        ? res.dailyLimit - res.claimedToday : state.remainingToday - 1),
+    }));
     return `补助发放成功！+${granted} 金币`;
   };
 
@@ -2128,24 +2187,8 @@ export const App: React.FC = () => {
           onDiscardSavedOfflineMatch={handleDiscardSavedOfflineMatch}
           onRequireOnline={handleRequireOnline}
           onOpenShop={() => setModal('shop')}
-          onOpenSignIn={() => {
-            if (appMode === 'offline') setOfflineSignIn(getOfflineCheckInState());
-            else if (!onlineSignInDays.length) {
-              void refreshOnlineLobbyData();
-              showToast('正在同步签到奖励，请稍后重试');
-              return;
-            }
-            setModal('signIn');
-          }}
-          onOpenRelief={() => {
-            if (appMode === 'offline') setOfflineRelief(getOfflineSubsidyState());
-            else if (!onlineReliefState.grantCoins) {
-              void refreshOnlineLobbyData();
-              showToast('正在同步补助信息，请稍后重试');
-              return;
-            }
-            setModal('relief');
-          }}
+          onOpenSignIn={() => void openReward('signIn')}
+          onOpenRelief={() => void openReward('relief')}
           onOpenHistory={() => {
             if (appMode === 'offline') setOfflineHistory(loadOfflineHistory());
             setModal('history');
@@ -2236,9 +2279,11 @@ export const App: React.FC = () => {
         <ShopModal
           key={activeUser.id}
           offline={appMode === 'offline'}
-          onBalanceChange={(coins, roomCards) => {
-            balanceRevision.current++;
-            setOnlineUser(prev => prev?.id === activeUser.id ? { ...prev, coins, roomCards } : prev);
+          onClaimTask={async taskId => {
+            const result = await claimReward(signal => api.claimNoviceTask(taskId, signal));
+            setOnlineUser(prev => prev?.id === activeUser.id
+              ? { ...prev, coins: result.gold, roomCards: result.roomCards } : prev);
+            return result;
           }}
           items={appMode === 'offline' ? FALLBACK_SHOP_ITEMS : onlineShopItems}
           coins={activeUser.coins}
@@ -2251,6 +2296,7 @@ export const App: React.FC = () => {
 
       {modal === 'signIn' && (
         <SignInModal
+          resetLabel={resetLabel}
           days={appMode === 'offline' ? offlineSignIn.days : onlineSignInDays}
           streak={appMode === 'offline' ? offlineSignIn.streak : onlineSignInStreak}
           canClaimToday={appMode === 'offline' ? offlineSignIn.canClaimToday : onlineCanSignInToday}
@@ -2261,6 +2307,7 @@ export const App: React.FC = () => {
 
       {modal === 'relief' && activeUser && (
         <ReliefModal
+          resetLabel={resetLabel}
           coins={activeUser.coins}
           remainingToday={
             appMode === 'offline' ? offlineRelief.remainingToday : onlineReliefState.remainingToday

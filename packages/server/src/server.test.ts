@@ -457,6 +457,15 @@ test('Economy ledger idempotency, payment webhook signature/idempotency, checkin
       if (sPay.body.ok) assert.equal(sPay.body.data.roomCards, 20 + 25 + 30);
     }
 
+    // The eighth day opens a fresh cycle before the player claims again.
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    app.db.db.prepare(`INSERT INTO daily_checkins
+      (user_id, checkin_date, streak_day, reward_gold, reward_diamonds, created_at)
+      VALUES (?, ?, 7, 15000, 8, ?)`).run(userId, yesterday, Date.now() - 86400000);
+    const newCycle = app.economy.getCheckinStatus(userId);
+    assert.equal(newCycle.streakDays, 0);
+    assert.ok(newCycle.rewards.every(reward => !reward.claimed));
+
     // 4. Daily check-in (once per day)
     const ci1 = await api<{ streakDays: number; rewardGold: number }>(
       baseUrl,
@@ -465,6 +474,7 @@ test('Economy ledger idempotency, payment webhook signature/idempotency, checkin
       { token }
     );
     assert.equal(ci1.status, 200);
+    assert.ok(ci1.body.ok && ci1.body.data.streakDays === 1 && ci1.body.data.rewardGold === 2000);
     const ci2 = await api(baseUrl, 'POST', '/api/rewards/checkin', { token });
     assert.equal(ci2.status, 409);
 

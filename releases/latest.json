@@ -1,17 +1,17 @@
 {
-  "version": "2.11.8",
-  "versionCode": 28,
+  "version": "2.11.9",
+  "versionCode": 29,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "金币场显示入场范围、底分与每场服务费，余额不符时可切换场次或查看补助。",
-    "新增 AI 补位倒计时和取消确认，结算可查看实际金币变动、全场净额与余额。"
+    "签到和补助显示刷新时间、七日进度与实际奖励，跨日或返回前台自动同步。",
+    "修复新一轮签到仍显示已领取的问题，优化断网后余额核对和单机奖励保存。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=b324047096fd",
-  "sizeBytes": 6712506,
-  "sha256": "b324047096fd74e089228fc070c01baaa85c90bfb7e69419d9492f75d8cf766e",
-  "builtAt": "2026-12-13T08:17:04Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=cdee8cc50392",
+  "sizeBytes": 6712728,
+  "sha256": "cdee8cc5039224366e74a40f1efd16bbff6b62850f98c047cbd5dff345dd558c",
+  "builtAt": "2026-12-13T08:27:20Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

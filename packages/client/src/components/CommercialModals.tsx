@@ -108,9 +108,9 @@ const ledgerReasons: Record<string, string> = {
 
 type WalletTab = 'tasks' | 'ledger' | 'products';
 
-function WalletRecords({ tab, onBalanceChange }: {
+function WalletRecords({ tab, onClaimTask }: {
   tab: 'tasks' | 'ledger';
-  onBalanceChange: (coins: number, roomCards: number) => void;
+  onClaimTask: (taskId: string) => ReturnType<typeof api.claimNoviceTask>;
 }) {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [records, setRecords] = useState<LedgerEntry[]>([]);
@@ -148,8 +148,7 @@ function WalletRecords({ tab, onBalanceChange }: {
     setClaiming(task.id);
     setMessage('');
     try {
-      const result = await api.claimNoviceTask(task.id);
-      onBalanceChange(result.gold, result.roomCards);
+      const result = await onClaimTask(task.id);
       setTasks(prev => prev.map(t => t.id === task.id ? { ...t, claimed: true } : t));
       setMessage(`已到账 ${result.rewardGold} 金币、${result.rewardRoomCards} 元宝`);
       soundEngine.playAction('coin');
@@ -221,14 +220,14 @@ function WalletRecords({ tab, onBalanceChange }: {
 /* ===== 商城弹窗 (Shop Modal) ===== */
 export const ShopModal: React.FC<{
   offline: boolean;
-  onBalanceChange: (coins: number, roomCards: number) => void;
+  onClaimTask: (taskId: string) => ReturnType<typeof api.claimNoviceTask>;
   items: ShopItemVM[];
   coins: number;
   roomCards: number;
   onBuy: (item: ShopItemVM) => Promise<string>;
   onMaxTestAssets?: () => Promise<string>;
   onClose: () => void;
-}> = ({ items, offline, onBalanceChange, coins, roomCards, onBuy, onMaxTestAssets, onClose }) => {
+}> = ({ items, offline, onClaimTask, coins, roomCards, onBuy, onMaxTestAssets, onClose }) => {
   const [page, setPage] = useState<WalletTab>(offline ? 'products' : 'tasks');
   const tabs: [WalletTab, string][] = [['tasks', '新手任务'], ['ledger', '资产明细']];
   if (items.length) tabs.push(['products', '模拟兑换']);
@@ -295,7 +294,7 @@ export const ShopModal: React.FC<{
           </div>
         )}
         {currentPage !== 'products' ? (
-          <WalletRecords key={currentPage} tab={currentPage} onBalanceChange={onBalanceChange} />
+          <WalletRecords key={currentPage} tab={currentPage} onClaimTask={onClaimTask} />
         ) : <>
         {/* Test Edition Max-Assets Banner (single-line compact on <=400px height so Row 1 CTAs never clip!) */}
         {onMaxTestAssets && (
@@ -582,289 +581,126 @@ export const ShopModal: React.FC<{
   );
 };
 
-/* ===== 每日签到弹窗 (Daily Sign-in) ===== */
-export const SignInModal: React.FC<{
-  days: SignInDayVM[];
-  streak: number;
-  canClaimToday: boolean;
+/* ===== 每日签到与补助 ===== */
+const RewardClaimFooter: React.FC<{
+  remaining: number;
+  enabled: boolean;
+  label: string;
   onClaim: () => Promise<string>;
-  onClose: () => void;
-}> = ({ days, streak, canClaimToday, onClaim, onClose }) => {
+}> = ({ remaining, enabled, label, onClaim }) => {
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const vp = useViewport();
-  const isNarrowSignIn = vp.width <= 520;
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const pending = useRef(false);
+  const previousRemaining = useRef(remaining);
+  const revision = useRef(0);
 
-  const handleClaim = async () => {
+  // A claim uses up an opportunity. A replenished allowance starts a new day.
+  React.useLayoutEffect(() => {
+    if (remaining > previousRemaining.current) {
+      revision.current++;
+      setNotice(null);
+    }
+    previousRemaining.current = remaining;
+  }, [remaining]);
+
+  const claim = async () => {
+    if (!enabled || pending.current) return;
+    const request = revision.current;
+    pending.current = true;
     setBusy(true);
+    setNotice(null);
     try {
-      const res = await onClaim();
+      const text = await onClaim();
+      if (request !== revision.current) return;
       soundEngine.playAction('coin');
-      setMsg(res);
+      setNotice({ text, error: false });
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : '签到失败');
+      if (request === revision.current) {
+        setNotice({ text: e instanceof Error ? e.message : '领取失败，请重试', error: true });
+      }
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <ModalShell title="每日签到有礼" subtitle={`已连续签到 ${streak} 天 · 满 7 天赠送元宝豪礼`} onClose={onClose} width={560} ornament="imperial">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isNarrowSignIn ? 10 : 12 }}>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isNarrowSignIn ? 'repeat(3, minmax(0, 1fr))' : 'repeat(6, minmax(0, 1fr))',
-            gap: isNarrowSignIn ? 8 : 7,
-          }}
-        >
-          {days.map((d) =>
-            d.day === 7 ? (
-              <div
-                key={d.day}
-                className={d.isToday && !d.claimed ? 'claimable-sheen-card' : undefined}
-                style={{
-                  gridColumn: '1 / -1',
-                  borderRadius: 12,
-                  padding: isNarrowSignIn ? '8px 10px' : '9px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: isNarrowSignIn ? 8 : 12,
-                  opacity: d.claimed ? 0.78 : 1,
-                  border: d.isToday
-                    ? '1.5px solid #fde047'
-                    : d.claimed
-                      ? '1.5px solid #22c55e'
-                      : '1.5px solid rgba(245, 203, 92, 0.65)',
-                  background: d.isToday
-                    ? 'linear-gradient(95deg, rgba(168, 36, 20, 0.52), rgba(180, 115, 22, 0.44), rgba(56, 20, 8, 0.72))'
-                    : d.claimed
-                      ? 'linear-gradient(95deg, rgba(21, 128, 61, 0.36), rgba(12, 54, 34, 0.56))'
-                      : 'linear-gradient(95deg, rgba(92, 34, 14, 0.62), rgba(42, 16, 8, 0.78))',
-                  boxShadow: '0 4px 14px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,244,196,0.22)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: isNarrowSignIn ? 8 : 11, minWidth: 0 }}>
-                  <img
-                    src="./art/shop_imperial_bundle.webp"
-                    alt="七日御赐礼盒"
-                    draggable={false}
-                    decoding="async"
-                    loading="lazy"
-                    style={{
-                      width: isNarrowSignIn ? 44 : 54,
-                      height: isNarrowSignIn ? 44 : 54,
-                      borderRadius: 10,
-                      objectFit: 'cover',
-                      flexShrink: 0,
-                      border: '1.5px solid rgba(253,224,71,0.82)',
-                      boxShadow: '0 3px 10px rgba(0,0,0,0.6)',
-                    }}
-                  />
-                  <div style={{ textAlign: 'left', minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: isNarrowSignIn ? 12.5 : 13.5,
-                        fontWeight: 900,
-                        color: '#fef08a',
-                        fontFamily: 'var(--font-serif)',
-                        letterSpacing: 0.4,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      第 7 天 · 御赐尊享豪礼
-                    </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: isNarrowSignIn ? 7 : 10,
-                        flexWrap: 'wrap',
-                        marginTop: 3,
-                        fontSize: isNarrowSignIn ? 11.5 : 12.5,
-                        fontWeight: 900,
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#ffe066' }}>
-                        <GoldCoinSVG size={14} />+{d.rewardCoins.toLocaleString()} 金币
-                      </span>
-                      {d.rewardRoomCards ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#6ee7b7' }}>
-                          <YuanbaoSVG size={15} />+{d.rewardRoomCards} 元宝
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  style={{
-                    flexShrink: 0,
-                    padding: '4px 11px',
-                    borderRadius: 999,
-                    fontSize: 11,
-                    fontWeight: 800,
-                    background: d.claimed
-                      ? 'rgba(21, 128, 61, 0.5)'
-                      : d.isToday
-                        ? 'linear-gradient(180deg, #fde047, #d97706)'
-                        : 'rgba(0, 0, 0, 0.36)',
-                    color: d.claimed ? '#bbf7d0' : d.isToday ? '#2e1004' : '#f5cb5c',
-                    border: d.claimed ? '1px solid #4ade80' : '1px solid rgba(245,203,92,0.55)',
-                  }}
-                >
-                  {d.claimed ? '✓ 已领取' : d.isToday ? '今日可领' : '满7天解锁'}
-                </span>
-              </div>
-            ) : (
-              <div
-                key={d.day}
-                className={d.isToday && !d.claimed ? 'animate-pulse-gold' : undefined}
-                style={{
-                  position: 'relative',
-                  borderRadius: 10,
-                  padding: '9px 4px 6px',
-                  textAlign: 'center',
-                  opacity: d.claimed ? 0.74 : 1,
-                  filter: d.claimed ? 'saturate(0.84)' : undefined,
-                  border: d.isToday
-                    ? '1.5px solid #fde047'
-                    : d.claimed
-                      ? '1px solid rgba(74, 222, 128, 0.5)'
-                      : '1px solid rgba(230,182,71,0.3)',
-                  background: d.isToday
-                    ? 'linear-gradient(180deg, rgba(180, 115, 22, 0.42), rgba(76, 36, 10, 0.56))'
-                    : d.claimed
-                      ? 'rgba(21, 128, 61, 0.24)'
-                      : 'rgba(18, 6, 4, 0.54)',
-                  overflow: 'visible',
-                }}
-              >
-                {d.isToday && !d.claimed && (
-                  <span
-                    className="claimable-sheen-card"
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      borderRadius: 9,
-                      pointerEvents: 'none',
-                    }}
-                  />
-                )}
-                {d.isToday && !d.claimed && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: -7,
-                      right: 6,
-                      zIndex: 3,
-                      background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
-                      border: '1px solid #fde047',
-                      color: '#fffbeb',
-                      fontSize: 9,
-                      fontWeight: 900,
-                      padding: '0 5px',
-                      borderRadius: 999,
-                      lineHeight: '14px',
-                      boxShadow: '0 2px 5px rgba(0,0,0,0.65)',
-                    }}
-                  >
-                    今日
-                  </span>
-                )}
-                <div style={{ fontSize: 10.5, color: '#e6d3ad', fontWeight: 700, marginTop: 4 }}>第 {d.day} 天</div>
-                <img
-                  src={
-                    d.rewardRoomCards
-                      ? './art/shop_ingot_stack.webp'
-                      : d.day >= 4
-                        ? './art/shop_treasure_chest.webp'
-                        : './art/shop_coin_pouch.webp'
-                  }
-                  alt={`第${d.day}天奖励`}
-                  draggable={false}
-                  decoding="async"
-                  loading="lazy"
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: '50%',
-                    objectFit: 'cover',
-                    margin: '4px auto 2px',
-                    display: 'block',
-                    border: '1px solid rgba(245, 203, 92, 0.55)',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
-                  }}
-                />
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    gap: 2,
-                    fontSize: 12.5,
-                    fontWeight: 900,
-                    color: '#ffe066',
-                    margin: '2px 0',
-                  }}
-                >
-                  <GoldCoinSVG size={11} />+{d.rewardCoins}
-                </div>
-                <div style={{ fontSize: 9, color: '#d1fae5' }}>
-                  {d.rewardRoomCards ? `含${d.rewardRoomCards}元宝` : '金币'}
-                </div>
-                <div style={{ fontSize: 9.5, marginTop: 3, color: d.claimed ? '#4ade80' : '#f5cb5c', fontWeight: 700 }}>
-                  {d.claimed ? '✓ 已领' : d.isToday ? '今日可领' : '待解锁'}
-                </div>
-                {d.claimed && (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      top: 3,
-                      right: 3,
-                      transform: 'rotate(14deg)',
-                      border: '1px solid rgba(248, 113, 113, 0.9)',
-                      background: 'rgba(127, 29, 29, 0.88)',
-                      color: '#fecaca',
-                      fontFamily: 'var(--font-serif)',
-                      fontSize: 8.5,
-                      fontWeight: 900,
-                      padding: '0 4px',
-                      lineHeight: '13px',
-                      borderRadius: 4,
-                      pointerEvents: 'none',
-                      boxShadow: '0 1px 5px rgba(0,0,0,0.55)',
-                    }}
-                  >
-                    已签
-                  </span>
-                )}
-              </div>
-            ),
-          )}
+    <div style={{ display: 'grid', justifyItems: 'center', gap: 5 }}>
+      {notice && (
+        <div role={notice.error ? 'alert' : 'status'} style={{
+          color: notice.error ? '#fecaca' : '#bbf7d0', fontSize: 12, textAlign: 'center',
+          lineHeight: 1.4, maxHeight: '15dvh', overflowY: 'auto', overflowWrap: 'anywhere',
+        }}>
+          {notice.text}
         </div>
+      )}
+      <button type="button" disabled={!enabled || busy} onClick={claim}
+        className={enabled ? 'btn-gold' : 'btn-wood'}
+        style={{ width: 'min(100%, 310px)', minHeight: 44, padding: '6px 10px', fontSize: 14, color: enabled ? undefined : '#f3dfba' }}>
+        {busy ? '领取中…' : label}
+      </button>
+    </div>
+  );
+};
 
-        {msg && (
-          <div style={{ fontSize: 12, color: '#bbf7d0', textAlign: 'center' }}>{msg}</div>
-        )}
+export const SignInModal: React.FC<{
+  days: SignInDayVM[];
+  streak: number;
+  canClaimToday: boolean;
+  resetLabel?: string;
+  onClaim: () => Promise<string>;
+  onClose: () => void;
+}> = ({ days, streak, canClaimToday, resetLabel, onClaim, onClose }) => {
+  const vp = useViewport();
+  const short = vp.height <= 430;
+  const narrow = vp.width < 530;
+  const today = days.find(d => d.isToday && !d.claimed);
+  const progress = canClaimToday && today ? today.day - 1 : streak;
+  const available = canClaimToday && Boolean(today);
+  const label = available ? '立即签到领奖' : canClaimToday ? '正在同步签到奖励' : '今日已完成签到';
 
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <button
-            type="button"
-            disabled={!canClaimToday || busy}
-            onClick={handleClaim}
-            className={canClaimToday ? 'btn-gold' : 'btn-wood'}
-            style={{
-              padding: '9px 36px',
-              fontSize: 14,
-              color: canClaimToday ? undefined : '#cbb78e',
-            }}
-          >
-            {busy ? '领取中...' : canClaimToday ? '立即签到领奖' : '今日已完成签到'}
-          </button>
-        </div>
+  return (
+    <ModalShell title="每日签到有礼" subtitle={resetLabel} onClose={onClose} width={620} ornament="imperial"
+      footer={<RewardClaimFooter remaining={canClaimToday ? 1 : 0} enabled={available} label={label} onClaim={onClaim} />}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+        fontSize: 13, color: '#ffe594', marginBottom: short ? 5 : 10 }}>
+        <strong>本轮已签 {progress} / 7 天</strong>
+        <span>{available && today ? `今日可领第 ${today.day} 天` : canClaimToday ? '同步中' : '今日已领'}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 3 : 6}, minmax(0, 1fr))`, gap: short ? 5 : 7 }}>
+        {days.map(d => {
+          const finalDay = d.day === 7;
+          const claimable = available && d.day === today?.day;
+          const claimed = !claimable && (d.claimed || (!canClaimToday && d.day <= progress));
+          const artwork = finalDay ? './art/shop_imperial_bundle.webp'
+            : d.rewardRoomCards ? './art/shop_ingot_stack.webp' : './art/shop_coin_pouch.webp';
+          return (
+            <div key={d.day} className={claimable ? 'claimable-sheen-card' : undefined} style={{
+              gridColumn: finalDay ? '1 / -1' : undefined,
+              display: 'flex', flexDirection: finalDay ? 'row' : 'column', alignItems: 'center',
+              justifyContent: finalDay ? 'space-around' : 'space-between', gap: short ? 1 : 4,
+              borderRadius: 10, padding: short ? '3px 2px' : '7px 3px',
+              border: claimable ? '1px solid #fde047' : claimed ? '1px solid #43895c' : '1px solid rgba(230,182,71,.36)',
+              background: claimable ? 'linear-gradient(160deg, #97371d, #572506)' : claimed ? 'rgba(16,91,55,.42)' : 'rgba(28,9,4,.58)',
+              fontSize: short ? 11.5 : 12, lineHeight: 1.35, color: '#f3dfba', fontVariantNumeric: 'tabular-nums',
+            }}>
+              <strong>第 {d.day} 天</strong>
+              {(!short || finalDay) && (
+                <img src={artwork} alt="" draggable={false} style={{
+                  width: finalDay && !short ? 42 : 30, aspectRatio: '1', objectFit: 'cover',
+                  borderRadius: finalDay ? 8 : '50%', border: '1px solid #b68b42',
+                }} />
+              )}
+              <div style={{ textAlign: 'center', fontWeight: 800, overflowWrap: 'anywhere' }}>
+                <div style={{ color: '#ffe580' }}>{d.rewardCoins.toLocaleString('zh-CN')} 金币</div>
+                {Boolean(d.rewardRoomCards) && <div style={{ color: '#a7f3d0' }}>{d.rewardRoomCards} 元宝</div>}
+              </div>
+              <strong style={{ color: claimable ? '#fff4ad' : claimed ? '#86efac' : '#d6bb94' }}>
+                {claimed ? '✓ 已领' : claimable ? '今日可领' : '待解锁'}
+              </strong>
+            </div>
+          );
+        })}
       </div>
     </ModalShell>
   );
@@ -876,105 +712,44 @@ export const ReliefModal: React.FC<{
   remainingToday: number;
   threshold: number;
   grantCoins: number;
+  resetLabel?: string;
   onClaim: () => Promise<string>;
   onClose: () => void;
-}> = ({ coins, remainingToday, threshold, grantCoins, onClaim, onClose }) => {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const eligible = coins < threshold && remainingToday > 0;
+}> = ({ coins, remainingToday, threshold, grantCoins, resetLabel, onClaim, onClose }) => {
+  const { height } = useViewport();
+  const short = height <= 430;
+  const eligible = coins < threshold && remainingToday > 0 && grantCoins > 0;
+  const grant = grantCoins.toLocaleString('zh-CN');
+  const label = eligible ? `免费领取 ${grant} 金币` : grantCoins <= 0 ? '正在同步补助信息'
+    : remainingToday <= 0 ? '今日补助已领完' : '余额未低于领取门槛';
 
   return (
-    <ModalShell
-      title="牌友破产补助"
-      subtitle="手气不佳莫慌张，茶楼每日贴心送暖"
-      onClose={onClose}
-      width={460}
-      footer={
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 11.5, color: '#e6d3ad', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            当前余额：<GoldCoinSVG size={14} />
-            <strong style={{ color: '#fde047' }}>{formatAssetAmount(coins)}</strong>
-          </span>
-          <button
-            type="button"
-            disabled={!eligible || busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                const r = await onClaim();
-                soundEngine.playAction('coin');
-                setMsg(r);
-              } catch (e) {
-                setMsg(e instanceof Error ? e.message : '暂不符合领取条件');
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className={eligible ? 'btn-gold' : 'btn-wood'}
-            style={{
-              padding: '7px 22px',
-              fontSize: 13,
-              color: eligible ? undefined : '#cbb78e',
-            }}
-          >
-            {busy
-              ? '发放中...'
-              : eligible
-                ? `免费领取 ${grantCoins.toLocaleString()} 金币`
-                : coins >= threshold
-                  ? '金币充足，无需补助'
-                  : '今日补助已领完'}
-          </button>
-        </div>
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
-        <img
-          src="./art/ui_relief_lantern_pouch.webp"
-          alt="茶楼暖灯添金锦囊"
-          draggable={false}
-          decoding="async"
-          loading="lazy"
-          style={{
-            width: 108,
-            height: 108,
-            borderRadius: 16,
-            objectFit: 'cover',
-            border: '1.5px solid rgba(245, 203, 92, 0.62)',
-            boxShadow: '0 8px 22px rgba(0,0,0,0.65), 0 0 18px rgba(253, 224, 71, 0.22)',
-          }}
-        />
-        <div
-          className={eligible ? 'claimable-sheen-card' : undefined}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: 8,
-            width: '100%',
-            borderRadius: 10,
-            opacity: eligible ? 1 : 0.82,
-          }}
-        >
+    <ModalShell title="牌友破产补助" subtitle={resetLabel} onClose={onClose} width={460}
+      footer={<RewardClaimFooter remaining={remainingToday} enabled={eligible} label={label} onClaim={onClaim} />}>
+      <div style={{ display: 'flex', flexDirection: short ? 'row' : 'column', alignItems: 'center', gap: 12 }}>
+        <img src="./art/ui_relief_lantern_pouch.webp" alt="" draggable={false} style={{
+          width: short ? 78 : 96, aspectRatio: '1', objectFit: 'cover', borderRadius: 14,
+          border: '1px solid #b68b42', boxShadow: '0 5px 14px rgba(0,0,0,.5)',
+        }} />
+        <div style={{ width: '100%', minWidth: 0, background: 'rgba(0,0,0,.32)', border: '1px solid rgba(230,182,71,.36)',
+          borderRadius: 10, padding: '9px 12px', color: '#f3dfba', fontSize: 13 }}>
+          <div style={{ textAlign: 'center', borderBottom: '1px solid rgba(230,182,71,.32)', paddingBottom: 7, marginBottom: 6 }}>
+            金币余额低于 <strong style={{ color: '#ffe594' }}>{threshold.toLocaleString('zh-CN')}</strong> 时可领
+          </div>
           {[
-            ['触发门槛', `< ${threshold.toLocaleString()}`, '#fde047'],
-            ['单次补助', `+${grantCoins.toLocaleString()}`, '#6ee7b7'],
-            ['今日余次', `${remainingToday} 次`, '#fef08a'],
-          ].map(([label, val, col]) => (
-            <div
-              key={label}
-              style={{
-                background: 'rgba(0,0,0,0.34)',
-                border: '1px solid rgba(230,182,71,0.32)',
-                borderRadius: 10,
-                padding: '7px 6px',
-              }}
-            >
-              <div style={{ fontSize: 10.5, color: '#cbb78e' }}>{label}</div>
-              <div style={{ fontSize: 14, fontWeight: 900, color: col, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>{val}</div>
+            ['当前余额', `${coins.toLocaleString('zh-CN')} 金币`, '#ffe594'],
+            ['单次补助', `+${grant} 金币`, '#a7f3d0'],
+            ['今日剩余', `${remainingToday} 次`, '#fff1cc'],
+          ].map(([name, value, color]) => (
+            <div key={name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6,
+              padding: short ? '2px 0' : '4px 0', fontVariantNumeric: 'tabular-nums' }}>
+              <span>{name}</span>
+              <strong style={{ color, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {name === '单次补助' && <GoldCoinSVG size={16} />}{value}
+              </strong>
             </div>
           ))}
         </div>
-        {msg && <div style={{ fontSize: 12, color: '#fde68a' }}>{msg}</div>}
       </div>
     </ModalShell>
   );

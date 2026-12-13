@@ -33,16 +33,7 @@ export const OFFLINE_SUBSIDY_THRESHOLD = 1000;
 export const OFFLINE_SUBSIDY_GRANT = 2000;
 export const OFFLINE_SUBSIDY_DAILY_LIMIT = 3;
 
-function todayKey(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function yesterdayKey(): string {
-  const d = new Date(Date.now() - 86400_000);
+function dateKey(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -141,11 +132,49 @@ export function maxOutOfflineAssets(profile: UserProfileVM): UserProfileVM {
   return updated;
 }
 
+// Reward receipts share the profile's single localStorage write. Older installs
+// still have standalone receipts until the next claim of each kind.
+interface OfflineReceipts {
+  checkIn?: OfflineCheckInStore;
+  subsidy?: OfflineSubsidyStore;
+}
+
+function readReceipts(): OfflineReceipts {
+  const raw = localStorage.getItem(OFFLINE_PROFILE_KEY);
+  if (!raw) return {};
+  try {
+    const profile = JSON.parse(raw);
+    return isPlainObject(profile?.receipts) ? profile.receipts : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeProfile(profile: UserProfileVM, receipts: OfflineReceipts) {
+  localStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify({ ...profile, receipts }));
+}
+
+function latestRewardProfile(fallback: UserProfileVM) {
+  try {
+    return localStorage.getItem(OFFLINE_PROFILE_KEY) ? loadOfflineProfile() : fallback;
+  } catch {
+    throw new Error('无法读取单机余额，请检查设备存储权限');
+  }
+}
+
+function saveReward(profile: UserProfileVM, receipt: OfflineReceipts) {
+  try {
+    writeProfile(profile, { ...readReceipts(), ...receipt });
+  } catch {
+    throw new Error('单机奖励保存失败，请检查设备存储空间后重试');
+  }
+}
+
 export function saveOfflineProfile(profile: UserProfileVM) {
   try {
-    localStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify(profile));
+    writeProfile(profile, readReceipts());
   } catch {
-    // ignore storage quota errors
+    // Gameplay can continue when storage is unavailable.
   }
 }
 
@@ -158,17 +187,14 @@ interface OfflineCheckInStore {
 
 function readCheckInStore(): OfflineCheckInStore {
   try {
-    const raw = localStorage.getItem(OFFLINE_CHECKIN_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (isPlainObject(parsed)) {
-        const lastDate =
-          typeof parsed.lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastDate)
-            ? parsed.lastDate
-            : null;
-        const streakDays = finiteNonNegInt(parsed.streakDays, 0);
-        return { lastDate, streakDays };
-      }
+    const parsed: unknown = readReceipts().checkIn ?? JSON.parse(localStorage.getItem(OFFLINE_CHECKIN_KEY) || 'null');
+    if (isPlainObject(parsed)) {
+      const lastDate =
+        typeof parsed.lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastDate)
+          ? parsed.lastDate
+          : null;
+      const streakDays = finiteNonNegInt(parsed.streakDays, 0);
+      return { lastDate, streakDays };
     }
   } catch {
     // ignore
@@ -176,30 +202,32 @@ function readCheckInStore(): OfflineCheckInStore {
   return { lastDate: null, streakDays: 0 };
 }
 
-export function getOfflineCheckInState(): {
+export function getOfflineCheckInState(now = new Date()): {
   days: SignInDayVM[];
   streak: number;
   canClaimToday: boolean;
 } {
   const store = readCheckInStore();
-  const today = todayKey();
-  const yest = yesterdayKey();
+  const today = dateKey(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
   const checkedInToday = store.lastDate === today;
-  const effectiveStreak =
-    checkedInToday || store.lastDate === yest ? store.streakDays : 0;
-  const nextDay = (effectiveStreak % 7) + 1;
+  const cycle = CHECKIN_SCHEDULE.length;
+  const streak = checkedInToday
+    ? ((Math.max(1, store.streakDays) - 1) % cycle) + 1
+    : store.lastDate === dateKey(yesterday) ? store.streakDays % cycle : 0;
 
   const days: SignInDayVM[] = CHECKIN_SCHEDULE.map((r) => ({
     day: r.day,
     rewardCoins: r.gold,
     rewardRoomCards: r.roomCards || undefined,
-    claimed: checkedInToday ? r.day <= ((effectiveStreak - 1) % 7) + 1 : r.day < nextDay,
-    isToday: !checkedInToday && r.day === nextDay,
+    claimed: r.day <= streak,
+    isToday: !checkedInToday && r.day === streak + 1,
   }));
 
   return {
     days,
-    streak: effectiveStreak,
+    streak,
     canClaimToday: !checkedInToday,
   };
 }
@@ -210,26 +238,20 @@ export function claimOfflineCheckIn(profile: UserProfileVM): {
   rewardRoomCards: number;
   streak: number;
 } {
-  const state = getOfflineCheckInState();
+  const current = latestRewardProfile(profile);
+  const now = new Date();
+  const state = getOfflineCheckInState(now);
   if (!state.canClaimToday) {
     throw new Error('今日单机签到奖励已领取，明天再来吧！');
   }
   const todaySlot = state.days.find((d) => d.isToday) || state.days[0];
   const nextStreak = state.streak + 1;
-  try {
-    localStorage.setItem(
-      OFFLINE_CHECKIN_KEY,
-      JSON.stringify({ lastDate: todayKey(), streakDays: nextStreak }),
-    );
-  } catch {
-    // ignore
-  }
   const updated: UserProfileVM = {
-    ...profile,
-    coins: profile.coins + todaySlot.rewardCoins,
-    roomCards: profile.roomCards + (todaySlot.rewardRoomCards || 0),
+    ...current,
+    coins: current.coins + todaySlot.rewardCoins,
+    roomCards: current.roomCards + (todaySlot.rewardRoomCards || 0),
   };
-  saveOfflineProfile(updated);
+  saveReward(updated, { checkIn: { lastDate: dateKey(now), streakDays: nextStreak } });
   return {
     profile: updated,
     rewardCoins: todaySlot.rewardCoins,
@@ -245,20 +267,17 @@ interface OfflineSubsidyStore {
   claimedCount: number;
 }
 
-export function getOfflineSubsidyState(): {
+export function getOfflineSubsidyState(now = new Date()): {
   remainingToday: number;
   threshold: number;
   grantCoins: number;
 } {
-  const today = todayKey();
+  const today = dateKey(now);
   let claimed = 0;
   try {
-    const raw = localStorage.getItem(OFFLINE_SUBSIDY_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (isPlainObject(parsed) && parsed.date === today) {
-        claimed = finiteNonNegInt(parsed.claimedCount, 0);
-      }
+    const parsed: unknown = readReceipts().subsidy ?? JSON.parse(localStorage.getItem(OFFLINE_SUBSIDY_KEY) || 'null');
+    if (isPlainObject(parsed) && parsed.date === today) {
+      claimed = finiteNonNegInt(parsed.claimedCount, 0);
     }
   } catch {
     // ignore
@@ -275,27 +294,21 @@ export function claimOfflineSubsidy(profile: UserProfileVM): {
   grantedCoins: number;
   remainingToday: number;
 } {
-  const st = getOfflineSubsidyState();
-  if (profile.coins >= st.threshold) {
+  const current = latestRewardProfile(profile);
+  const now = new Date();
+  const st = getOfflineSubsidyState(now);
+  if (current.coins >= st.threshold) {
     throw new Error(`单机金币低于 ${st.threshold} 时才可领取补助`);
   }
   if (st.remainingToday <= 0) {
     throw new Error('今日单机破产补助次数已用完');
   }
   const claimedCount = OFFLINE_SUBSIDY_DAILY_LIMIT - st.remainingToday + 1;
-  try {
-    localStorage.setItem(
-      OFFLINE_SUBSIDY_KEY,
-      JSON.stringify({ date: todayKey(), claimedCount }),
-    );
-  } catch {
-    // ignore
-  }
   const updated: UserProfileVM = {
-    ...profile,
-    coins: profile.coins + st.grantCoins,
+    ...current,
+    coins: current.coins + st.grantCoins,
   };
-  saveOfflineProfile(updated);
+  saveReward(updated, { subsidy: { date: dateKey(now), claimedCount } });
   return {
     profile: updated,
     grantedCoins: st.grantCoins,

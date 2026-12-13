@@ -154,12 +154,12 @@ class HmacPaymentAdapter implements PaymentGatewayAdapter {
   }
 }
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function yesterdayStr(): string {
-  return new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+function rewardDates() {
+  const now = Date.now();
+  return {
+    today: new Date(now).toISOString().slice(0, 10),
+    yesterday: new Date(now - 86400_000).toISOString().slice(0, 10),
+  };
 }
 
 export class EconomyService {
@@ -754,8 +754,7 @@ export class EconomyService {
   }
 
   public getCheckinStatus(userId: string): DailyCheckInStatus {
-    const today = todayStr();
-    const yesterday = yesterdayStr();
+    const { today, yesterday } = rewardDates();
     const todayRow = this.db.db
       .prepare('SELECT streak_day FROM daily_checkins WHERE user_id = ? AND checkin_date = ?')
       .get(userId, today) as { streak_day: number } | undefined;
@@ -763,11 +762,7 @@ export class EconomyService {
       .prepare('SELECT streak_day FROM daily_checkins WHERE user_id = ? AND checkin_date = ?')
       .get(userId, yesterday) as { streak_day: number } | undefined;
 
-    const streakDays = todayRow
-      ? todayRow.streak_day
-      : yesterdayRow
-        ? yesterdayRow.streak_day
-        : 0;
+    const streakDays = todayRow?.streak_day ?? (yesterdayRow?.streak_day ?? 0) % CHECKIN_REWARDS.length;
 
     return {
       checkedInToday: Boolean(todayRow),
@@ -782,21 +777,20 @@ export class EconomyService {
   }
 
   public claimDailyCheckin(userId: string) {
-    const today = todayStr();
-    const yesterday = yesterdayStr();
+    const { today, yesterday } = rewardDates();
     return this.db.transaction(() => {
       const existing = this.db.db
         .prepare('SELECT * FROM daily_checkins WHERE user_id = ? AND checkin_date = ?')
         .get(userId, today);
       if (existing) {
-        throw new HttpError(409, 'ALREADY_CHECKED_IN', 'You have already checked in today');
+        throw new HttpError(409, 'ALREADY_CHECKED_IN', '今日已签到，请明天再来');
       }
 
       const prev = this.db.db
         .prepare('SELECT streak_day FROM daily_checkins WHERE user_id = ? AND checkin_date = ?')
         .get(userId, yesterday) as { streak_day: number } | undefined;
 
-      const streakDay = prev ? (prev.streak_day % 7) + 1 : 1;
+      const streakDay = prev ? (prev.streak_day % CHECKIN_REWARDS.length) + 1 : 1;
       const reward = CHECKIN_REWARDS[streakDay - 1];
       const now = Date.now();
 
@@ -886,10 +880,10 @@ export class EconomyService {
         .get(userId, taskId) as { progress: number; target: number; claimed: number } | undefined;
 
       if (!row || row.progress < def.target) {
-        throw new HttpError(400, 'TASK_NOT_COMPLETED', 'Task has not been completed yet');
+        throw new HttpError(400, 'TASK_NOT_COMPLETED', '任务尚未完成');
       }
       if (row.claimed === 1) {
-        throw new HttpError(409, 'TASK_ALREADY_CLAIMED', 'Task reward already claimed');
+        throw new HttpError(409, 'TASK_ALREADY_CLAIMED', '该任务奖励已领取');
       }
 
       this.db.db
@@ -924,7 +918,7 @@ export class EconomyService {
   }
 
   public getBankruptcyStatus(userId: string): BankruptcySubsidyStatus {
-    const today = todayStr();
+    const { today } = rewardDates();
     const user = this.db.db.prepare('SELECT gold FROM users WHERE id = ?').get(userId) as
       | { gold: number }
       | undefined;
@@ -945,7 +939,7 @@ export class EconomyService {
   }
 
   public claimBankruptcyRelief(userId: string) {
-    const today = todayStr();
+    const { today } = rewardDates();
     return this.db.transaction(() => {
       const user = this.db.db.prepare('SELECT gold FROM users WHERE id = ?').get(userId) as
         | { gold: number }
@@ -955,7 +949,7 @@ export class EconomyService {
         throw new HttpError(
           400,
           'NOT_BANKRUPT',
-          `Gold must be below ${BANKRUPTCY_THRESHOLD} to claim bankruptcy relief`
+          `金币低于 ${BANKRUPTCY_THRESHOLD} 时可领取补助`
         );
       }
 
@@ -968,7 +962,7 @@ export class EconomyService {
         throw new HttpError(
           429,
           'BANKRUPTCY_LIMIT_REACHED',
-          `Daily bankruptcy relief limit (${BANKRUPTCY_DAILY_LIMIT}) reached`
+          `今日补助已领满 ${BANKRUPTCY_DAILY_LIMIT} 次`
         );
       }
 

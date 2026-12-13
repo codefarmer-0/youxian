@@ -221,8 +221,8 @@ export const api = {
     }).catch(() => ({ loggedOut: true }));
   },
 
-  getProfile: async (): Promise<UserProfile> => {
-    const res = await request<{ user: UserProfile; compliance?: unknown }>('/api/me');
+  getProfile: async (signal?: AbortSignal): Promise<UserProfile> => {
+    const res = await request<{ user: UserProfile; compliance?: unknown }>('/api/me', { signal });
     return res.user;
   },
 
@@ -260,9 +260,9 @@ export const api = {
 
   getShopOptions: () => request<{ sandboxPayment: boolean }>('/api/shop/options'),
   getNoviceTasks: () => request<TaskItem[]>('/api/rewards/tasks'),
-  claimNoviceTask: (taskId: string) =>
+  claimNoviceTask: (taskId: string, signal?: AbortSignal) =>
     request<{ gold: number; roomCards: number; rewardGold: number; rewardRoomCards: number }>(
-      `/api/rewards/tasks/${encodeURIComponent(taskId)}/claim`, { method: 'POST' },
+      `/api/rewards/tasks/${encodeURIComponent(taskId)}/claim`, { signal, method: 'POST' },
     ),
   getLedger: () => request<LedgerEntry[]>('/api/ledger'),
   getShopItems: () => request<ShopItem[]>('/api/shop/products'),
@@ -292,27 +292,27 @@ export const api = {
     ),
 
   // ---- Daily Check-in & Bankruptcy Subsidy ----
-  getCheckInStatus: () => request<DailyCheckInStatus>('/api/rewards/checkin'),
+  getCheckInStatus: (signal?: AbortSignal) => request<DailyCheckInStatus>('/api/rewards/checkin', { signal }),
 
-  claimCheckIn: () =>
+  claimCheckIn: (signal?: AbortSignal) =>
     request<{
       streakDays: number;
       rewardGold: number;
       rewardRoomCards: number;
       gold: number;
       roomCards: number;
-    }>('/api/rewards/checkin', { method: 'POST', body: JSON.stringify({}) }),
+    }>('/api/rewards/checkin', { signal, method: 'POST', body: JSON.stringify({}) }),
 
-  getSubsidyStatus: () => request<BankruptcySubsidyStatus>('/api/rewards/bankruptcy'),
+  getSubsidyStatus: (signal?: AbortSignal) => request<BankruptcySubsidyStatus>('/api/rewards/bankruptcy', { signal }),
 
-  claimSubsidy: () =>
+  claimSubsidy: (signal?: AbortSignal) =>
     request<{
       grantGold?: number;
       grantedGold?: number;
       gold: number;
       claimedToday?: number;
       dailyLimit?: number;
-    }>('/api/rewards/bankruptcy/claim', { method: 'POST', body: JSON.stringify({}) }),
+    }>('/api/rewards/bankruptcy/claim', { signal, method: 'POST', body: JSON.stringify({}) }),
 
   getAnnouncements: () => request<Announcement[]>('/api/announcements'),
 
