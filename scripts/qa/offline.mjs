@@ -281,6 +281,60 @@ Session.prototype.recordFrame = function (...args) {
   recordFrame.apply(this, args);
 };
 
+function checkHosting(session, vm, log) {
+  const state = session.state;
+  const probe = { round: state.roundIndex, seq: state.seq };
+  if (!log.takeover && vm.canDiscard && session.aiTimer === null) {
+    log.takeover = probe;
+    session.toggleHosting(true);
+    const timer = session.aiTimer;
+    const pending = timers.get(timer);
+    assert.equal(session.aiTimerSeat, 0);
+    assert.equal(typeof pending, 'function');
+    probe.timer = timer;
+    session.toggleHosting(false);
+    assert.ok(!timers.has(timer));
+    // Re-enable hosting before invoking the cancelled callback. The stale callback
+    // must neither play nor clear the newly scheduled timer.
+    session.toggleHosting(true);
+    const replacementTimer = session.aiTimer;
+    const replacementPending = timers.get(replacementTimer);
+    assert.notEqual(replacementTimer, null);
+    assert.equal(typeof replacementPending, 'function');
+    const beforeStale = JSON.stringify(session.state);
+    pending();
+    assert.equal(JSON.stringify(session.state), beforeStale);
+    assert.equal(session.aiTimer, replacementTimer);
+    assert.equal(timers.get(replacementTimer), replacementPending);
+    assert.equal(timers.size, 1);
+    session.toggleHosting(false);
+    assert.equal(session.aiTimer, null);
+    assert.equal(timers.size, 0);
+    count('manualTakeover');
+    count('staleAiCallback');
+  } else if (!log.peerTimer && session.aiTimer !== null && session.aiTimerSeat !== 0) {
+    const timer = session.aiTimer;
+    const pending = timers.get(timer);
+    const seat = session.aiTimerSeat;
+    assert.ok([1, 2, 3].includes(seat));
+    assert.equal(typeof pending, 'function');
+    log.peerTimer = { ...probe, seat, timer, toggles: [] };
+    for (const enabled of [true, true, false, false, true, false]) {
+      session.toggleHosting(enabled);
+      log.peerTimer.toggles.push({ hosted: session.hosted, timer: session.aiTimer, seat: session.aiTimerSeat });
+      assert.equal(session.hosted, enabled);
+      assert.equal(session.aiTimer, timer);
+      assert.equal(session.aiTimerSeat, seat);
+      assert.equal(timers.get(timer), pending);
+      assert.equal(timers.size, 1);
+    }
+    count('peerTimerPreserved');
+  } else return;
+  assert.equal(session.hosted, false);
+  assert.ok(session.state === state);
+  assert.equal(session.state.seq, probe.seq);
+}
+
 function play(log, options, initialSeed) {
   storage.clear();
   timers.clear();
@@ -419,6 +473,9 @@ function play(log, options, initialSeed) {
           log.events.push({ saveContinued: true, round, seq: session.state.seq });
           count('saveContinued');
         }
+        if (!session.isStepping && !session.hosted && (!log.takeover || !log.peerTimer)) {
+          checkHosting(session, vm, log);
+        }
         const timer = session.stepTimer ?? session.aiTimer;
         if (timer === null) manual(session, vm);
         else {
@@ -500,6 +557,9 @@ for (const [lane, difficulty] of ['EASY', 'NORMAL', 'HARD'].entries()) {
     }, seed));
   }
 }
+assert.ok(stats.manualTakeover > 0);
+assert.equal(stats.staleAiCallback, stats.manualTakeover);
+assert.ok(stats.peerTimerPreserved > 0);
 assert.equal(stats.stateOnlyContinued, 1);
 assert.equal(stats.badHistoryIsolated, 1);
 assert.equal(stats.badReplayDiscarded, 4);

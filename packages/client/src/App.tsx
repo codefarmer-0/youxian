@@ -1067,6 +1067,11 @@ export const App: React.FC = () => {
           }
           break;
         case 'ERROR':
+          if (msg.code === 'STALE_HOSTING') {
+            setHostingAck(value => value + 1);
+            showToast(msg.message);
+            break;
+          }
           if (msg.requestId !== undefined && msg.requestId !== pendingJoin.current?.id) {
             // The last seat can succeed before automatic start fails.
             if (msg.code === 'INSUFFICIENT_ROOM_CARDS' && onlineRoomRef.current) showToast(msg.message);
@@ -2163,7 +2168,12 @@ export const App: React.FC = () => {
     }
     const table = activeTableRef.current;
     if (table?.mode !== 'online' || table.roomId !== onlineRoomRef.current?.roomId) return false;
-    return gameWs.send({ type: 'TOGGLE_AUTO_PLAY', enabled, roomId: table.roomId });
+    const game = table.rawSanitized;
+    if (!game || pendingLeave.current) return false;
+    return gameWs.send({
+      type: 'TOGGLE_AUTO_PLAY', enabled, roomId: table.roomId,
+      expectedRound: game.roundIndex, expectedSeq: game.seq,
+    });
   }, []);
 
   const handleRequestDismiss = useCallback(() => {

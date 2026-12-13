@@ -1,17 +1,17 @@
 {
-  "version": "2.11.18",
-  "versionCode": 38,
+  "version": "2.11.19",
+  "versionCode": 39,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "退出房间等待服务器确认，断线重连后核对座位，防止开局与退房同时发生时误退。",
-    "区分房主移交和解散等待房间，新增单人联机 AI 对局中途退出确认及费用说明。"
+    "修复托管与手动接管竞态，过期托管请求不会改变牌局状态。",
+    "取消托管不再重置其他座位的 AI 计时，旧回调不会误出牌，优化接管提示与三尺寸触控。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=fb73ce7a11b5",
-  "sizeBytes": 6723128,
-  "sha256": "fb73ce7a11b5d75a55d6a253788a56926856eb1e40b82f80ad64f20b191caa67",
-  "builtAt": "2026-12-13T11:02:27Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=38eb86d47ee6",
+  "sizeBytes": 6723659,
+  "sha256": "38eb86d47ee6180102a715a909d637219f9ecf1da35ba256a34ede5bee3e5c5a",
+  "builtAt": "2026-12-13T12:05:34Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

@@ -93,6 +93,7 @@ export class OfflinePracticeSession {
   private state: GameState;
   private hosted = false;
   private aiTimer: number | null = null;
+  private aiTimerSeat?: SeatIndex;
   private stepTimer: number | null = null;
   private isStepping = false;
   private remainingFrames: GameState[] = [];
@@ -556,26 +557,25 @@ export class OfflinePracticeSession {
       const aiDelayMs = getThemePrefs().aiThinkDelayMs;
       const delayMs =
         scheduledAction.type === 'PASS' && humanNeedsAction ? Math.min(350, aiDelayMs) : aiDelayMs;
-      this.aiTimer = window.setTimeout(() => {
+      this.aiTimerSeat = scheduledAction.seat;
+      const timer = window.setTimeout(() => {
+        if (this.aiTimer !== timer) return;
         this.aiTimer = null;
         if (this.disposed || this.savePaused || this.isStepping) return;
         if (scheduledAction.seat === 0 && !this.hosted) return;
         this.execute(scheduledAction, true);
       }, delayMs);
+      this.aiTimer = timer;
     }
   }
 
   toggleHosting(enabled = !this.hosted) {
     if (this.disposed || this.savePaused || this.hosted === enabled) return;
     this.hosted = enabled;
-    if (!this.hosted && this.aiTimer !== null) {
-      window.clearTimeout(this.aiTimer);
-      this.aiTimer = null;
-    }
     this.emit();
-    if (!this.isStepping) {
-      this.scheduleLoop();
-    }
+    // Toggling control does not restart another seat's pending decision.
+    if (this.aiTimer !== null && this.aiTimerSeat !== 0) return;
+    this.scheduleLoop();
   }
 
   discard(tileId: number) {

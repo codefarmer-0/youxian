@@ -570,7 +570,7 @@ const MiniDeckStackIcon: React.FC = () => (
   </svg>
 );
 
-const hostingLabel = (seat: SeatVM) => seat.autoPlayReason === 'TIMEOUT' ? '超时托管' : '托管中';
+const hostingLabel = (seat: SeatVM) => seat.autoPlayReason === 'TIMEOUT' ? '超时托管' : '主动托管';
 
 const TurnCountdownRing: React.FC<{
   deadlineAt?: number | null;
@@ -1633,6 +1633,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
   const [showReload, setShowReload] = useState(false);
   const [hostingPending, setHostingPending] = useState(false);
+  const hostingInFlight = useRef(false);
+  const [hostingNotice, setHostingNotice] = useState('');
+  const [takeoverGuard, setTakeoverGuard] = useState(false);
   useEffect(() => {
     if (!connectionLost) {
       setShowReload(false);
@@ -2189,25 +2192,66 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const hasWaitingList = state.seats.some(seat => seat.waitingForAction !== undefined);
   const isSeatActive = (seat: SeatVM) => state.phase === 'playing' && !state.roundResult &&
     (hasWaitingList ? seat.waitingForAction === true : seat.seatIndex === state.currentTurnSeat);
-  const isMyTurnDiscard = !connectionLost && state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  const manualPlayLocked = hostingPending || connectionLost || leavingRoom;
+  const isMyTurnDiscard = !manualPlayLocked && state.phase === 'playing' && state.canDiscard && state.currentTurnSeat === state.mySeat;
+  const hostingDisabled = hostingPending || takeoverGuard || connectionLost || leavingRoom || modalOpen ||
+    state.phase !== 'playing' || !!state.dismissVote || !!state.roundResult || !!state.finalResult;
+  const wasHosted = useRef(selfSeat.hosted);
+
   useLayoutEffect(() => {
+    hostingInFlight.current = false;
     setHostingPending(false);
-  }, [selfSeat.hosted, hostingAck, connectionLost, state.roomId, state.phase]);
+    setHostingNotice('');
+    setTakeoverGuard(false);
+    wasHosted.current = selfSeat.hosted;
+  }, [state.mode, state.roomId, state.roomCode, state.mySeat, state.phase, connectionLost]);
+
+  useLayoutEffect(() => {
+    hostingInFlight.current = false;
+    setHostingPending(false);
+    if (wasHosted.current && !selfSeat.hosted) {
+      setHostingNotice('已接管牌局，请手动操作');
+      // A second tap at the same position must not turn hosting back on.
+      setTakeoverGuard(true);
+    } else if (selfSeat.hosted) {
+      setHostingNotice('');
+      setTakeoverGuard(false);
+    }
+    wasHosted.current = selfSeat.hosted;
+  }, [selfSeat.hosted, hostingAck]);
+
+  useEffect(() => {
+    if (!takeoverGuard) return;
+    const timer = window.setTimeout(() => setTakeoverGuard(false), 400);
+    return () => window.clearTimeout(timer);
+  }, [takeoverGuard]);
+  useEffect(() => {
+    if (!hostingNotice) return;
+    const timer = window.setTimeout(() => setHostingNotice(''), 2200);
+    return () => window.clearTimeout(timer);
+  }, [hostingNotice]);
   useEffect(() => {
     if (!hostingPending) return;
     const timer = window.setTimeout(() => {
+      if (!hostingInFlight.current) return;
+      hostingInFlight.current = false;
       setHostingPending(false);
-      flashArrangeToast('托管状态尚未确认，请重试');
+      setHostingNotice('托管状态尚未确认，请重试');
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [hostingPending, flashArrangeToast]);
+  }, [hostingPending]);
+
   const toggleHosting = () => {
-    if (connectionLost || hostingPending) return;
+    if (hostingDisabled || hostingInFlight.current || dragSessionRef.current || hand3DDrag?.dragging) return;
+    const enabled = !selfSeat.hosted;
+    hostingInFlight.current = true;
+    setHostingPending(true);
+    setHostingNotice('');
     soundEngine.playClick();
-    if (state.mode === 'online') setHostingPending(true);
-    if (!onToggleHosting(!selfSeat.hosted)) {
+    if (!onToggleHosting(enabled)) {
+      hostingInFlight.current = false;
       setHostingPending(false);
-      flashArrangeToast('托管请求发送失败，请重试');
+      setHostingNotice('托管请求发送失败，请重试');
     }
   };
   // 理牌时预选的牌不能在新出牌回合被一次点击直接打出。
@@ -2219,7 +2263,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     [state.mustDiscardTileIds],
   );
   const canPlayTile = useCallback(
-    (tileId: number) => isMyTurnDiscard && (!discardableSet || discardableSet.has(tileId)),
+    (tileId: number) => !hostingInFlight.current && isMyTurnDiscard && (!discardableSet || discardableSet.has(tileId)),
     [isMyTurnDiscard, discardableSet],
   );
   const canPlayTileRef = useRef(canPlayTile);
@@ -2290,13 +2334,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   } | null>(null);
 
   useLayoutEffect(() => {
-    if (!connectionLost) return;
+    if (!manualPlayLocked) return;
     dragSessionRef.current = null;
     setDragState(null);
     setHand3DDrag(null);
     setSelectedTileId(null);
     setShowChiPicker(false);
     setShowCurrentTingPopover(false);
+  }, [manualPlayLocked]);
+
+  useLayoutEffect(() => {
+    if (!connectionLost) return;
     setRecordView(null);
     setShowChat(false);
     setShowMoreMenu(false);
@@ -2635,7 +2683,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (selectedStatusFeedback) {
       return `${lowDeckPrefix}${selectedStatusFeedback.text}`;
     }
-    if (selfSeat.hosted && !state.spotlightTile) return `${lowDeckPrefix}${hostingLabel(selfSeat)} · 电脑代打中`;
+    if (hostingPending) return selfSeat.hosted ? '正在接管，等待确认' : '正在申请托管，等待确认';
+    if (selfSeat.hosted && !state.spotlightTile) return `${lowDeckPrefix}${hostingLabel(selfSeat)} · 手动出牌即可接管`;
     if (isMyTurnDiscard) {
       return `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
     }
@@ -2662,6 +2711,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.phase,
     state.deckRemaining,
     selectedStatusFeedback,
+    hostingPending,
     selfSeat,
     isMyTurnDiscard,
     isTrue3D,
@@ -2890,7 +2940,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const hasAnyWufuAlarm =
     state.phase === 'playing' && !state.roundResult && state.seats.some((s) => s.wufuAlarm);
   const hasActionPrompt = Boolean(
-    !state.roundResult &&
+    !manualPlayLocked && !state.roundResult &&
       state.actionPrompt &&
       (state.actionPrompt.canHu ||
         state.actionPrompt.canPeng ||
@@ -2932,19 +2982,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const compactTakeover = vp.width <= 740 || vp.height <= 430;
   const showTakeover = !compactTakeover && selfSeat.hosted && state.phase === 'playing' && !state.roundResult &&
     !connectionLost && !hasActionPrompt && !showManualArrangeBar && !isAnyDragging && !showCurrentTingPopover;
-  const hostingButton = state.phase !== 'waiting' && (
+  const hostingButton = state.phase === 'playing' && (
     <button
       type="button"
-      aria-label={selfSeat.hosted ? '接管牌局' : undefined}
-      disabled={hostingPending}
+      aria-label={selfSeat.hosted && !hostingPending ? '接管牌局' : undefined}
+      aria-busy={hostingPending}
+      disabled={hostingDisabled}
       onClick={toggleHosting}
       className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
       style={{
-        minHeight: selfSeat.hosted ? 44 : 30,
-        minWidth: selfSeat.hosted ? 64 : 40,
+        minHeight: 44,
+        minWidth: 64,
+        touchAction: 'manipulation',
+        opacity: hostingPending ? 0.9 : undefined,
         lineHeight: 1.25,
         padding: tightHud ? '0 5px' : '0 9px', borderRadius: 999, whiteSpace: 'nowrap',
-        fontSize: selfSeat.hosted ? 12 : 11, fontWeight: 800,
+        fontSize: 12, fontWeight: 800,
         color: selfSeat.hosted ? '#2b1004' : '#fae8be',
       }}
     >
@@ -2953,7 +3006,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <span style={{ display: 'block', fontSize: 11 }}>{hostingLabel(selfSeat)}</span>
           <span>{hostingPending ? '接管中…' : '接管牌局'}</span>
         </>
-      ) : hostingPending ? '确认中' : '托管'}
+      ) : hostingPending ? '申请中…' : takeoverGuard ? '已接管' : '托管'}
     </button>
   );
 
@@ -3208,11 +3261,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             protectedKanKinds={protectedKanKinds}
             sortWaveSeq={sortWaveSeq}
             activePropEvent={activePropEvent}
-            onSelectTile={handle3DSelectTile}
+            onSelectTile={manualPlayLocked ? undefined : handle3DSelectTile}
             onDiscard={handle3DDiscard}
-            onMoveTileToColumn={handle3DMoveTileToColumn}
-            onSplitTileToNewColumn={handle3DSplitTileToNewColumn}
-            onDragStateChange={setHand3DDrag}
+            onMoveTileToColumn={manualPlayLocked ? undefined : handle3DMoveTileToColumn}
+            onSplitTileToNewColumn={manualPlayLocked ? undefined : handle3DSplitTileToNewColumn}
+            onDragStateChange={manualPlayLocked ? undefined : setHand3DDrag}
             onWebGLFallback={handle3DWebGLFallback}
           />
         </Suspense>
@@ -4579,7 +4632,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       )}
 
       {/* ===== Viewport-Centered Chi / Bi Combination Picker Panel (Zero overlap with right seat or Hu preview!) ===== */}
-      {!connectionLost && !state.roundResult && state.actionPrompt?.canChi && showChiPicker && chiCount > 1 && (
+      {!manualPlayLocked && !state.roundResult && state.actionPrompt?.canChi && showChiPicker && chiCount > 1 && (
         <div
           style={{
             position: 'fixed',
@@ -4645,6 +4698,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   type="button"
                   className="tactile-pill"
                   onClick={() => {
+                    if (hostingInFlight.current) return;
                     soundEngine.playAction('chi');
                     setShowChiPicker(false);
                     onActionChi(opt);
@@ -4725,7 +4779,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       )}
 
       {/* ===== Dedicated Imperial Lacquer Decision Card for 四清听五福 主动报警 ===== */}
-      {!connectionLost && !state.roundResult && state.actionPrompt?.canAlarm && (
+      {!manualPlayLocked && !state.roundResult && state.actionPrompt?.canAlarm && (
         <div
           className="animate-pop"
           style={{
@@ -4792,6 +4846,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (hostingInFlight.current) return;
                 soundEngine.playAction('wufu');
                 onActionAlarm?.();
               }}
@@ -4816,6 +4871,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (hostingInFlight.current) return;
                 soundEngine.playAction('pass');
                 onActionPass();
               }}
@@ -4841,7 +4897,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       )}
 
       {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (Strict horizontal centerline alignment!) ===== */}
-      {!connectionLost && !state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
+      {!manualPlayLocked && !state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
         <div
           style={{
             position: 'absolute',
@@ -4994,6 +5050,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    if (hostingInFlight.current) return;
                     onActionHu();
                   }}
                   className="game-seal-3d seal-hu animate-pulse-gold"
@@ -5037,6 +5094,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (hostingInFlight.current) return;
                   onActionPeng();
                 }}
                 className="game-seal-3d seal-peng animate-pulse-gold action-seal-enter"
@@ -5056,6 +5114,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (hostingInFlight.current) return;
                   const opts = state.actionPrompt?.chiOptions || [];
                   if (opts.length === 1) {
                     onActionChi(opts[0]);
@@ -5082,6 +5141,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (hostingInFlight.current) return;
                   soundEngine.playAction('pass');
                   setShowChiPicker(false);
                   onActionPass();
@@ -5213,6 +5273,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (2D DOM in 2D/Fallback mode; transparent pass-through in True 3D Hand mode!) */}
         <div
           ref={handZoneRef}
+          inert={manualPlayLocked}
           style={{
             position: 'relative',
             perspective: isHand3D ? undefined : '950px',
@@ -5422,6 +5483,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (!canPlayTileRef.current(selectedTileId)) return;
                 soundEngine.playTileClack();
                 onDiscard(selectedTileId);
                 setSelectedTileId(null);
@@ -5634,7 +5696,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <button
             type="button"
             className="tactile-pill"
-            disabled={hostingPending}
+            disabled={hostingDisabled}
             onClick={toggleHosting}
             style={{
               pointerEvents: 'auto',
@@ -5799,6 +5861,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               右⇄
             </button>
           </div>
+        </div>
+      )}
+
+      {hostingNotice && (
+        <div role="status" style={{
+          position: 'absolute', zIndex: 64, right: 'max(12px, var(--safe-right))',
+          top: `calc(max(6px, var(--safe-top)) + ${vp.isNarrowPortrait && !dismissPortraitTip ? 90 : 50}px)`,
+          pointerEvents: 'none', padding: '5px 10px', borderRadius: 12,
+          background: '#261009', color: '#ffedae', border: '1px solid #efbe54',
+          fontSize: 13, fontWeight: 800, lineHeight: 1.4,
+        }}>
+          {hostingNotice}
         </div>
       )}
 

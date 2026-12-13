@@ -81,6 +81,7 @@ interface InternalRoom {
   turnTimer: ReturnType<typeof setTimeout> | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
   aiStartedAt: number;
+  aiTimerSeat?: SeatIndex;
   disconnectedAt: Partial<Record<SeatIndex, number>>;
   dissolveTimer: ReturnType<typeof setTimeout> | null;
   roundEndTimer: ReturnType<typeof setTimeout> | null;
@@ -1027,13 +1028,29 @@ export class RoomManager implements RoomApiHooks {
     else this.broadcastToRoom(room, message);
   }
 
-  public toggleAutoPlay(userId: string, enabled: boolean, roomId?: string): void {
+  public toggleAutoPlay(
+    userId: string,
+    enabled: boolean,
+    roomId?: string,
+    expectedRound?: number,
+    expectedSeq?: number,
+  ): void {
     const room = this.requireUserRoom(userId);
     if (roomId !== undefined && roomId !== room.roomId) return;
     const seat = this.findUserSeat(room, userId);
     if (seat === null) return;
     const player = room.players[seat];
     if (!player) return;
+    // A late opt-in must not hand a new decision to the computer. Taking back
+    // control stays valid even if the previous action has already resolved.
+    if (enabled && (expectedRound !== undefined || expectedSeq !== undefined)) {
+      const state = room.gameState;
+      if (!state || room.status !== 'PLAYING' || isRoundOver(state) ||
+          (expectedRound !== undefined && expectedRound !== state.roundIndex) ||
+          (expectedSeq !== undefined && expectedSeq !== state.seq)) {
+        throw new HttpError(409, 'STALE_HOSTING', '牌局已变化，本次托管未开启，请重新确认');
+      }
+    }
     if (player.isAutoPlay === enabled) {
       // A retry acknowledges the existing state without restarting either timer.
       this.sendPlayerPresence(room, seat, userId);
@@ -1045,7 +1062,7 @@ export class RoomManager implements RoomApiHooks {
     if (room.status !== 'PLAYING' || !room.gameState || room.isStepping) return;
     if (!getWaitingSeats(room.gameState).includes(seat)) return;
     if (!enabled) {
-      if (room.aiTimer) {
+      if (room.aiTimer && room.aiTimerSeat === seat) {
         clearTimeout(room.aiTimer);
         room.aiTimer = null;
       }
@@ -2000,22 +2017,18 @@ export class RoomManager implements RoomApiHooks {
     });
     if (aiReadySeat === undefined) return;
 
-    // Preview AI decision: silent PASS while other seats are still pending uses short delay
-    // so multiple AIs passing doesn't stall 6s, while all visible actions (DISCARD/PENG/CHI/
-    // SAO/PAO/TI/HU or solo PASS advancing deck draw) strictly use the room's configured AI delay.
-    const previewDecision = chooseAiAction(state, aiReadySeat, 'HARD');
-    if (!previewDecision) return;
+    // Only simultaneous claims need a preview to shorten a silent pass.
     const effectiveAiDelay = this.getEffectiveAiDelayMs(room);
-    const isSilentPass =
-      state.phase === 'WAIT_CLAIM' &&
-      previewDecision.type === 'PASS' &&
-      waiting.length > 1;
+    const isSilentPass = state.phase === 'WAIT_CLAIM' && waiting.length > 1 &&
+      chooseAiAction(state, aiReadySeat, 'HARD')?.type === 'PASS';
     const delayMs = isSilentPass
       ? Math.min(350, effectiveAiDelay)
       : effectiveAiDelay;
 
+    room.aiTimerSeat = aiReadySeat;
     room.aiStartedAt = startedAt;
-    room.aiTimer = setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (room.aiTimer !== timer) return;
       room.aiTimer = null;
       if (!room.gameState || room.status !== 'PLAYING' || room.isStepping || isRoundOver(room.gameState)) return;
       const actor = room.players[aiReadySeat];
@@ -2033,6 +2046,7 @@ export class RoomManager implements RoomApiHooks {
         }
       }
     }, Math.max(0, startedAt + delayMs - Date.now()));
+    room.aiTimer = timer;
   }
 
   private handleTurnTimeout(room: InternalRoom): void {

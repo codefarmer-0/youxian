@@ -12,6 +12,7 @@ const seats = [0, 1, 2, 3];
 const aiDelay = 75;
 const turnTimeoutMs = 1500;
 let events;
+const presenceRooms = new WeakMap();
 
 async function connect(url, seat, token) {
   const socket = new WebSocket(url);
@@ -25,6 +26,7 @@ async function connect(url, seat, token) {
     if (message.type === 'PLAYER_PRESENCE' && snapshot?.players[message.seat]) {
       const { isOnline, isAutoPlay, autoPlayReason } = message;
       Object.assign(snapshot.players[message.seat], { isOnline, isAutoPlay, autoPlayReason });
+      presenceRooms.set(message, structuredClone(snapshot));
     }
     queue.push(message);
     wake?.();
@@ -58,9 +60,10 @@ async function connect(url, seat, token) {
       events.push({ seat, join });
       send('JOIN_ROOM', join);
     },
-    toggle(enabled, roomId) {
-      events.push({ seat, toggle: { enabled, roomId } });
-      send('TOGGLE_AUTO_PLAY', { enabled, roomId });
+    toggle(enabled, roomId, version) {
+      const toggle = { enabled, roomId, ...version };
+      events.push({ seat, toggle });
+      send('TOGGLE_AUTO_PLAY', toggle);
     },
     action(action, expectedRound, expectedSeq) {
       const packet = { action, expectedRound, expectedSeq };
@@ -97,7 +100,31 @@ function checkPresence(message, seat, enabled, reason, online = true) {
   assert.equal(message.autoPlayReason, reason);
 }
 
-async function checkToggle(clients, room, views, previousRoomId) {
+async function checkStaleHosting(client, room) {
+  const state = room.gameState;
+  const { roundIndex, seq } = state;
+  const deadline = room.turnDeadlineAt;
+  const timer = room.turnTimer;
+  const players = structuredClone(room.players);
+  assert.ok(roundIndex > 1);
+  for (const version of [
+    { expectedRound: roundIndex - 1, expectedSeq: seq },
+    { expectedRound: roundIndex, expectedSeq: seq - 1 },
+    { expectedRound: roundIndex - 1 },
+    { expectedSeq: seq - 1 },
+  ]) {
+    client.toggle(true, room.roomId, version);
+    assert.equal((await client.receive('ERROR')).code, 'STALE_HOSTING');
+    assert.deepEqual(room.players, players);
+    assert.ok(room.gameState === state && room.turnTimer === timer);
+    assert.equal(room.turnDeadlineAt, deadline);
+    assert.ok(!room.aiTimer);
+    count('staleHosting');
+  }
+  assert.ok(!events.some(e => ['PLAYER_PRESENCE', 'GAME_STATE'].includes(e.message?.type)));
+}
+
+async function checkToggle(manager, clients, room, views, previousRoomId) {
   const [seat] = views[0].waitingSeats;
   const client = clients[seat];
   const state = room.gameState;
@@ -113,22 +140,53 @@ async function checkToggle(clients, room, views, previousRoomId) {
   assert.equal(room.turnDeadlineAt, deadline);
   count('staleRoomToggle');
 
-  // Retry without roomId as a legacy client. Neither retry may restart a timer.
-  for (const enabled of [true, false]) {
-    client.toggle(enabled, room.roomId);
-    const confirmations = await Promise.all(clients.map(c => c.receive('PLAYER_PRESENCE')));
-    for (const [index, message] of confirmations.entries()) {
-      checkPresence(message, seat, enabled);
-      checkTable(clients[index], views[index]);
-    }
+  // Observe the real handler between WS frames, before cancellation clears the timer.
+  const original = manager.toggleAutoPlay;
+  const turnTimer = room.turnTimer;
+  const timers = [];
+  const trace = [];
+  events.push({ hostingTimers: trace, deadline, round: state.roundIndex, seq: state.seq });
+  manager.toggleAutoPlay = function (...args) {
+    original.apply(this, args);
     const timer = room.aiTimer;
-    assert.equal(Boolean(timer), enabled);
-    client.toggle(enabled);
-    checkPresence(await client.receive('PLAYER_PRESENCE'), seat, enabled);
-    assert.ok(room.aiTimer === timer);
-    assert.equal(room.turnDeadlineAt, deadline);
-    count('toggleRetryAck');
+    if (timer && !timers.includes(timer)) timers.push(timer);
+    trace.push({
+      enabled: room.players[seat].isAutoPlay, timerId: timers.indexOf(timer) + 1,
+      timerSeat: timer ? room.aiTimerSeat : null, deadline: room.turnDeadlineAt,
+      sameTurnTimer: room.turnTimer === turnTimer, seq: room.gameState.seq,
+    });
+  };
+  const version = { expectedRound: state.roundIndex, expectedSeq: state.seq };
+  const legacy = stats.staleRoomToggle === 1;
+  try {
+    // Flush four distinct WS frames together, without scheduling a client round trip in the AI window.
+    const transport = client.socket._socket;
+    transport.cork();
+    try {
+      client.toggle(true, room.roomId, legacy ? undefined : version);
+      client.toggle(true);
+      client.toggle(false, room.roomId, legacy ? undefined : { ...version, expectedSeq: state.seq - 1 });
+      client.toggle(false);
+    } finally {
+      transport.uncork();
+    }
+    for (const enabled of [true, false]) {
+      const replies = await Promise.all(clients.map(c => c.receive('PLAYER_PRESENCE')));
+      for (const [index, message] of replies.entries()) {
+        checkPresence(message, seat, enabled);
+        checkTable({ userId: clients[index].userId, snapshot: presenceRooms.get(message) }, views[index]);
+      }
+      checkPresence(await client.receive('PLAYER_PRESENCE'), seat, enabled);
+      count('toggleRetryAck');
+    }
+  } finally {
+    manager.toggleAutoPlay = original;
   }
+  assert.deepEqual(trace, [true, true, false, false].map(enabled => ({
+    enabled, timerId: enabled ? 1 : 0, timerSeat: enabled ? seat : null,
+    deadline, sameTurnTimer: true, seq: state.seq,
+  })));
+  count(legacy ? 'legacyHosting' : 'staleDisable');
   await delay(aiDelay + 50);
   for (const peer of clients) {
     const replies = events.slice(start).filter(e => e.seat === peer.seat && e.message?.type === 'PLAYER_PRESENCE');
@@ -814,7 +872,10 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
         if (!goldCase && !clubId && previousRoomId && round === 3 && !stats.dissolveRejected) {
           await checkDissolve(clients, room, views, previousRoomId, all);
         }
-        if (previousRoomId && round === 1) await checkToggle(clients, room, views, previousRoomId);
+        if (previousRoomId && round === 1) await checkToggle(app.rooms, clients, room, views, previousRoomId);
+        if (!goldCase && round > 1 && !stats.staleHosting) {
+          await waitingProbe('staleHosting', () => checkStaleHosting(client, room));
+        }
         await stale(client, room, action, round, view.seq - 1, 'staleSeq');
         if (round > 1) await stale(client, room, action, round - 1, view.seq, 'staleRound');
         if (round === 1 && n % 30 === 0) {
@@ -1001,6 +1062,10 @@ if (gold) {
   assert.equal(stats.dissolveIgnored, 10);
   assert.equal(stats.staleVoteIgnored, 1);
   assert.equal(stats.votePastDeadline, 1);
+  assert.equal(stats.staleHosting, 4);
+  assert.equal(stats.legacyHosting, 1);
+  assert.ok(stats.staleDisable > 0);
+  assert.equal(stats.staleDisable + stats.legacyHosting, stats.cancelNoAction);
   assert.ok(stats.cancelNoAction > 0);
   assert.equal(stats.staleRoomToggle, stats.cancelNoAction);
   assert.equal(stats.toggleRetryAck, stats.cancelNoAction * 2);

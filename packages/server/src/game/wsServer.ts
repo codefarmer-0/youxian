@@ -272,7 +272,7 @@ export function attachWebSocketServer(params: {
             break;
           case 'TOGGLE_AUTO_PLAY':
             if (typeof msg.enabled !== 'boolean') throw new HttpError(400, 'BAD_REQUEST', '托管状态无效');
-            rooms.toggleAutoPlay(user.id, msg.enabled, msg.roomId);
+            rooms.toggleAutoPlay(user.id, msg.enabled, msg.roomId, msg.expectedRound, msg.expectedSeq);
             break;
           case 'CHAT_QUICK':
             if (typeof msg.quickId !== 'string') {
