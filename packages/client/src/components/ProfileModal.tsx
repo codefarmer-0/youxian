@@ -68,7 +68,7 @@ export const ProfileModal: React.FC<{
         >
           {appMode === 'online' ? (
             user.realNameVerified ? (
-              <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名防沉迷认证</span>
+              <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>✓ 已登记</span>
             ) : (
               <button
                 type="button"
@@ -80,7 +80,7 @@ export const ProfileModal: React.FC<{
                   onOpenRealName?.();
                 }}
               >
-                前往实名认证
+                实名与联机时长
               </button>
             )
           ) : (

@@ -60,12 +60,7 @@ function envBool(name: string, fallback: boolean): boolean {
 
 export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
-  const defaultTestMaxAssets =
-    process.env.TEST_MAX_ASSETS !== undefined
-      ? envBool('TEST_MAX_ASSETS', nodeEnv !== 'production')
-      : nodeEnv !== 'production';
-
-  return {
+  const config: ServerConfig = {
     nodeEnv,
     host: process.env.HOST ?? '0.0.0.0',
     port: envInt('PORT', 3100),
@@ -83,7 +78,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     adminPassword: process.env.ADMIN_PASSWORD ?? '',
     corsOrigin: process.env.CORS_ORIGIN ?? '*',
     sandboxPayment: envBool('SANDBOX_PAYMENT', nodeEnv !== 'production'),
-    testMaxAssets: defaultTestMaxAssets,
+    testMaxAssets: envBool('TEST_MAX_ASSETS', nodeEnv !== 'production'),
     antiAddictionStrict: envBool('ANTI_ADDICTION_STRICT', false),
     turnTimeoutMs: envInt('TURN_TIMEOUT_MS', 20000),
     roundEndAutoNextMs: envInt('ROUND_END_AUTO_NEXT_MS', 15000),
@@ -106,4 +101,11 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     alipayPublicKey: process.env.ALIPAY_PUBLIC_KEY ?? 'sandbox-alipay-key',
     ...overrides,
   };
+  if (config.nodeEnv === 'production') {
+    config.sandboxPayment = false;
+    config.testMaxAssets = false;
+    // Capacitor Android 的 WebView 来源。浏览器同源访问无需跨域许可。
+    if (!config.corsOrigin.trim() || config.corsOrigin.trim() === '*') config.corsOrigin = 'https://localhost';
+  }
+  return config;
 }

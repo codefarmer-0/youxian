@@ -5,6 +5,7 @@ type MsgListener = (msg: ServerMessage) => void;
 type StatusListener = (status: 'connected' | 'reconnecting' | 'disconnected') => void;
 
 export class GameWsClient {
+  private readonly url = getWsUrl();
   private ws: WebSocket | null = null;
   private token: string | null = null;
   private listeners = new Set<MsgListener>();
@@ -46,10 +47,11 @@ export class GameWsClient {
     }
 
     try {
-      const ws = new WebSocket(getWsUrl());
+      const ws = new WebSocket(this.url);
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         this.reconnectAttempts = 0;
         if (this.token) {
           this.rawSend({ type: 'AUTH', token: this.token });
@@ -58,6 +60,7 @@ export class GameWsClient {
       };
 
       ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as ServerMessage;
           if (msg.type === 'AUTH_OK') {
@@ -75,6 +78,7 @@ export class GameWsClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.ws = null;
         this.stopHeartbeat();
         // Never carry stale in-match actions across a disconnect/reconnect boundary

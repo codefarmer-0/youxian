@@ -13,9 +13,49 @@ import {
 import { ServerConfigControl } from './ServerConfigControl';
 import { ModalShell } from './ModalShell';
 import { AmbientDust3D } from './AmbientDust3D';
+import { getSavedToken } from '../services/api';
 import { APP_VERSION } from '../services/updater';
 import { AudioSettings, soundEngine } from '../utils/audio';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
+
+function documentUrl(value?: string) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const notices = [
+  {
+    title: '用户服务说明',
+    url: documentUrl(import.meta.env.VITE_USER_AGREEMENT_URL),
+    sections: [
+      ['单机游玩', '选择单机模式即可与电脑对局，无需注册或勾选联机同意项。已有本机存档时，可以继续上次的单机对局。'],
+      ['联机登录', '游客一键进入会在当前服务器创建新的游客资料。也可以注册账号，之后用账号和密码登录。登录页的“服务器”可切换联机地址，各服务器分别保存登录凭证。'],
+      ['房间与对局', '联机后可以匹配或与好友约局。同房玩家能看到你的昵称、头像和公开的出牌操作，也能收到你发送的聊天消息。'],
+      ['切换模式', '从联机切到单机会保留本机登录凭证。切回联机时，应用会尝试用已有凭证恢复登录。'],
+    ],
+  },
+  {
+    title: '隐私说明',
+    url: documentUrl(import.meta.env.VITE_PRIVACY_POLICY_URL),
+    sections: [
+      ['账号与游客', '账号登录会向所选服务器发送账号和密码。注册还会发送昵称，留空时使用账号作为昵称。服务器加盐计算并保存密码摘要。游客登录由服务器生成游客编号和昵称。'],
+      ['登录与本机存储', '登录成功后，应用在本机保存访问令牌和刷新令牌，用于身份验证。再次启动时可能自动恢复联机登录。本机还会保存服务器地址、上次使用的模式、音效和主题设置。'],
+      ['单机数据', '单机昵称、战绩和未完成的对局保存在本机。清除应用或网站数据可能导致这些记录和游客登录凭证丢失。'],
+      ['房间语音', '在联机牌桌按住“按住说话”时，应用会请求使用麦克风。松开发送，录满 15 秒会自动发送。要取消，请在录满前上滑至出现取消提示后松开。服务器将录音、音频格式和时长转发给同房玩家，玩家可以回放。'],
+    ],
+  },
+];
+
+const noticeLinkStyle: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', minHeight: 40, padding: '0 4px',
+  color: '#ffe28c', fontSize: 13, fontWeight: 700, textDecoration: 'underline',
+  textUnderlineOffset: 4, whiteSpace: 'nowrap',
+};
 
 interface LoginScreenProps {
   loading: boolean;
@@ -52,19 +92,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [nickname, setNickname] = useState('');
   const [offlineNickname, setOfflineNickname] = useState(defaultOfflineNickname);
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
+  const [notice, setNotice] = useState<(typeof notices)[number] | null>(null);
+  const noticeTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const vp = useViewport();
+  const compactEntry = vp.isUltraShort || (vp.isNarrowPortrait && vp.height <= 640);
   const fs = useFullscreen();
   const bgmOn = audio.bgmEnabled && !audio.muted;
 
   const ensureAgreed = (): boolean => {
     if (!agreed) {
-      setLocalError('请先勾选同意《用户协议与隐私政策》');
+      setLocalError('请先阅读并勾选同意，再联机');
       return false;
     }
     return true;
+  };
+
+  const closeNotice = () => {
+    setNotice(null);
+    noticeTrigger.current?.focus();
   };
 
   const handleGuestStart = async () => {
@@ -100,7 +148,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         justifyContent: 'space-between',
         padding:
           'max(8px, var(--safe-top)) max(16px, var(--safe-right)) max(6px, var(--safe-bottom)) max(16px, var(--safe-left))',
-        overflow: 'hidden',
+        overflowX: 'hidden',
+        overflowY: 'auto',
         position: 'relative',
         backgroundColor: '#160906',
         backgroundImage: `radial-gradient(ellipse at 50% 45%, rgba(20, 10, 6, 0.14) 0%, rgba(12, 5, 3, 0.56) 72%, rgba(8, 3, 2, 0.84) 100%), url(./art/login_bg.webp)`,
@@ -215,7 +264,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           flexDirection: vp.isNarrowPortrait ? 'column' : 'row',
           alignItems: 'center',
           justifyContent: vp.isNarrowPortrait ? 'center' : 'space-around',
-          gap: vp.isUltraShort ? 12 : 'clamp(16px, 4vw, 48px)',
+          gap: compactEntry ? 12 : 'clamp(16px, 4vw, 48px)',
           padding: '4px 0',
         }}
       >
@@ -245,7 +294,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 display: 'flex',
                 alignItems: 'flex-end',
                 justifyContent: 'center',
-                height: vp.isUltraShort ? 74 : 96,
+                height: compactEntry ? 74 : 96,
                 position: 'relative',
                 zIndex: 2,
                 filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.68))',
@@ -368,7 +417,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           {/* Authentic Xianyi Penghu Rule Highlight Strip */}
-          {!vp.isUltraShort && (
+          {!compactEntry && (
             <div
               style={{
                 marginTop: 7,
@@ -427,11 +476,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Right Floating Native Game Action Stack (NO heavy black web card!) */}
         <div
           style={{
-            width: 'min(330px, 90vw)',
+            width: 'min(330px, 100%)',
+            minWidth: 'min(276px, 100%)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'stretch',
-            gap: vp.isUltraShort ? 8 : 11,
+            gap: compactEntry ? 6 : 11,
           }}
         >
           {/* Floating Translucent Jade/Crimson Dual-Mode Switcher Pills */}
@@ -565,7 +615,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     color: '#2e1004',
                   }}
                 >
-                  {loading ? '正在进入茶楼...' : '游客一键进入'}
+                  {loading ? '正在进入茶楼...' : getSavedToken() ? '恢复联机登录' : '游客一键进入'}
                 </span>
                 <span style={{ fontSize: 10, fontWeight: 800, color: '#5c260a', marginTop: -1 }}>
                   快速匹配 · 好友约局
@@ -579,7 +629,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => {
                     soundEngine.playClick();
                     setLocalError(null);
-                    setAuthDialog('login');
+                    if (ensureAgreed()) setAuthDialog('login');
                   }}
                   className="game-hud-plaque tactile-pill"
                   style={{
@@ -597,7 +647,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => {
                     soundEngine.playClick();
                     setLocalError(null);
-                    setAuthDialog('register');
+                    if (ensureAgreed()) setAuthDialog('register');
                   }}
                   className="game-hud-plaque tactile-pill"
                   style={{
@@ -708,8 +758,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           )}
 
           {/* Error Toast + 1-Tap Offline Fallback */}
-          {(localError || error) && (
+          {entryMode === 'online' && (localError || error) && (
             <div
+              role="alert"
               style={{
                 fontSize: 11.5,
                 color: '#fecaca',
@@ -739,51 +790,51 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          {/* Bespoke Gilded Guofeng Agreement Check (replaces native browser checkbox!) */}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={agreed}
-            onClick={() => {
-              soundEngine.playClick();
-              setAgreed((v) => !v);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              minHeight: 28,
-              fontSize: 10.5,
-              color: '#f0dec0',
-              textShadow: '0 1px 3px rgba(0,0,0,0.9)',
-              cursor: 'pointer',
-              padding: '4px 8px',
-            }}
-          >
-            <span
-              style={{
-                width: 15,
-                height: 15,
-                borderRadius: 4,
-                border: agreed ? '1.5px solid #fde047' : '1.5px solid rgba(236,190,82,0.55)',
-                background: agreed
-                  ? 'linear-gradient(180deg, #eab308, #a16207)'
-                  : 'rgba(20, 8, 5, 0.72)',
-                color: '#2b1004',
-                fontSize: 10.5,
-                fontWeight: 900,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: agreed ? '0 0 8px rgba(250,204,21,0.45)' : 'inset 0 1px 3px rgba(0,0,0,0.7)',
-                flexShrink: 0,
-              }}
-            >
-              {agreed ? '✓' : ''}
-            </span>
-            <span>已同意《用户服务协议》《隐私政策》及实名规范</span>
-          </button>
+          {entryMode === 'online' && (
+            <div style={{
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center',
+              gap: 4, background: 'rgba(30, 12, 6, 0.9)', borderRadius: 12,
+              border: '1px solid rgba(242, 196, 86, 0.46)',
+            }}>
+              <label
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 42,
+                  padding: '0 4px', cursor: 'pointer', fontSize: 13, color: '#fff4d6',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  aria-label="我同意用户服务说明和隐私说明"
+                  onChange={(event) => {
+                    setAgreed(event.target.checked);
+                    setLocalError(null);
+                    soundEngine.playClick();
+                  }}
+                  style={{ width: 20, height: 20, margin: 0, accentColor: '#facc55', cursor: 'pointer' }}
+                />
+                我同意
+              </label>
+              {notices.map((item) => item.url ? (
+                <a key={item.title} href={item.url} target="_blank" rel="noopener noreferrer" style={noticeLinkStyle}>
+                  {item.title}
+                </a>
+              ) : (
+                <button
+                  key={item.title}
+                  type="button"
+                  aria-haspopup="dialog"
+                  style={noticeLinkStyle}
+                  onClick={(event) => {
+                    noticeTrigger.current = event.currentTarget;
+                    setNotice(item);
+                  }}
+                >
+                  {item.title}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -802,6 +853,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       >
         抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。本游戏严禁任何形式赌博，虚拟金币与元宝不可兑换现金。
       </div>
+
+      {notice && (
+        <ModalShell
+          title={notice.title}
+          width={480}
+          onClose={closeNotice}
+          footer={
+            <button type="button" autoFocus className="btn-gold" onClick={closeNotice} style={{ minHeight: 40, width: '100%', fontSize: 14 }}>
+              返回登录页
+            </button>
+          }
+        >
+          {notice.sections.map(([heading, text]) => (
+            <section key={heading} style={{ marginBottom: 12, fontSize: 14, lineHeight: 1.7, color: '#fff4da' }}>
+              <strong style={{ color: '#ffe28c' }}>{heading}</strong>
+              <p style={{ margin: '3px 0 0' }}>{text}</p>
+            </section>
+          ))}
+        </ModalShell>
+      )}
 
       {/* Unified Native Chinese Scroll Plaque ModalShell for Account Login / Register / Server / Nickname */}
       {authDialog && (

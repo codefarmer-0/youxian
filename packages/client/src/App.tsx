@@ -11,6 +11,7 @@ import {
   type SeatIndex,
   type PlayerActionInput,
   type ServerMessage,
+  type UserProfile,
 } from '@youxian/shared';
 import {
   DEFAULT_ROOM_CONFIG,
@@ -48,7 +49,7 @@ import {
 import { isNativeCapacitorApp } from './services/serverConfig';
 import { getThemePrefs, useThemePrefs } from './utils/themePrefs';
 import { useViewport } from './utils/fullscreen';
-import { api, clearTokens, getSavedToken, saveTokens } from './services/api';
+import { api, clearTokens, getSavedToken, restoreSession, saveTokens } from './services/api';
 import { gameWs } from './services/wsClient';
 import {
   buildTableStateVM,
@@ -467,6 +468,14 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const enterOnlineLobby = useCallback((profile: UserProfile, token: string) => {
+    setOnlineUser(userProfileToVM(profile));
+    setAppMode('online');
+    writeLastMode('online');
+    gameWs.connect(token);
+    refreshOnlineLobbyData();
+  }, [refreshOnlineLobbyData]);
+
   // Auto-restore last mode on mount (zero backend requests if last mode was offline!)
   useEffect(() => {
     const lastMode = readLastMode();
@@ -480,21 +489,20 @@ export const App: React.FC = () => {
       return;
     }
 
-    const token = getSavedToken();
-    if (!token) return;
-    api
-      .getProfile()
-      .then((profile) => {
-        setOnlineUser(userProfileToVM(profile));
-        setAppMode('online');
-        writeLastMode('online');
-        gameWs.connect(token);
-        refreshOnlineLobbyData();
-      })
-      .catch(() => {
-        clearTokens();
-      });
-  }, [refreshOnlineLobbyData]);
+    if (!getSavedToken()) return;
+    let active = true;
+    setAuthLoading(true);
+    restoreSession().then(profile => {
+      const token = getSavedToken();
+      if (!active || !profile || !token || appModeRef.current !== null) return;
+      enterOnlineLobby(profile, token);
+    }).catch(() => {
+      if (active) setAuthError('暂时无法恢复联机登录，凭证已保留，请检查网络后重试');
+    }).finally(() => {
+      if (active) setAuthLoading(false);
+    });
+    return () => { active = false; };
+  }, [enterOnlineLobby]);
 
   // Subscribe to WebSocket messages (online mode)
   const onlineRoomRef = useRef<RoomSnapshot | null>(null);
@@ -910,13 +918,19 @@ export const App: React.FC = () => {
     setAuthLoading(true);
     setAuthError(null);
     try {
+      if (getSavedToken()) {
+        const profile = await restoreSession();
+        const token = getSavedToken();
+        if (profile && token) {
+          if (appModeRef.current !== null) return;
+          enterOnlineLobby(profile, token);
+          return;
+        }
+      }
       const res = await api.guestLogin();
+      if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      setOnlineUser(userProfileToVM(res.user));
-      setAppMode('online');
-      writeLastMode('online');
-      gameWs.connect(res.tokens.accessToken);
-      refreshOnlineLobbyData();
+      enterOnlineLobby(res.user, res.tokens.accessToken);
     } catch {
       setAuthError('无法连接联机服务器，您可一键切入单机模式离线畅玩');
     } finally {
@@ -929,12 +943,9 @@ export const App: React.FC = () => {
     setAuthError(null);
     try {
       const res = await api.login(username, password);
+      if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      setOnlineUser(userProfileToVM(res.user));
-      setAppMode('online');
-      writeLastMode('online');
-      gameWs.connect(res.tokens.accessToken);
-      refreshOnlineLobbyData();
+      enterOnlineLobby(res.user, res.tokens.accessToken);
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : '联机登录失败，请检查账号密码或网络连接');
     } finally {
@@ -947,12 +958,9 @@ export const App: React.FC = () => {
     setAuthError(null);
     try {
       const res = await api.register(username, password, nickname);
+      if (appModeRef.current !== null) return;
       saveTokens(res.tokens.accessToken, res.tokens.refreshToken);
-      setOnlineUser(userProfileToVM(res.user));
-      setAppMode('online');
-      writeLastMode('online');
-      gameWs.connect(res.tokens.accessToken);
-      refreshOnlineLobbyData();
+      enterOnlineLobby(res.user, res.tokens.accessToken);
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : '注册失败，请检查网络后重试');
     } finally {
@@ -990,19 +998,19 @@ export const App: React.FC = () => {
 
     // Switching Offline -> Online
     resetTableTransients();
-    const savedToken = getSavedToken();
-    if (savedToken) {
+    if (getSavedToken()) {
       try {
-        const profile = await api.getProfile();
-        setOnlineUser(userProfileToVM(profile));
-        setAppMode('online');
-        writeLastMode('online');
-        gameWs.connect(savedToken);
-        refreshOnlineLobbyData();
-        showToast('已无缝切回联机大厅');
-        return;
+        const profile = await restoreSession();
+        const token = getSavedToken();
+        if (appModeRef.current !== 'offline' || offlineRef.current) return;
+        if (profile && token) {
+          enterOnlineLobby(profile, token);
+          showToast('已切回联机大厅');
+          return;
+        }
       } catch {
-        clearTokens();
+        showToast('暂时无法连接，已保留登录凭证，请稍后重试');
+        return;
       }
     }
     // No active online token -> present Login screen focused on Online tab
@@ -1645,11 +1653,12 @@ export const App: React.FC = () => {
   };
 
   const handleRealName = async (realName: string, idNumber: string) => {
-    if (appMode === 'online') {
-      const updated = await api.verifyRealName(realName, idNumber);
-      setOnlineUser(userProfileToVM(updated));
-    }
-    showToast('实名认证已完成！');
+    const token = getSavedToken();
+    if (appMode !== 'online' || !token) return;
+    const updated = await api.verifyRealName(realName, idNumber);
+    if (token !== getSavedToken() || appModeRef.current !== 'online') return;
+    setOnlineUser(userProfileToVM(updated));
+    showToast('测试登记已完成');
   };
 
   // ---- Stable Callbacks for GameTableScreen (prevents React.memo busting on SeatPlate / QuickChatDrawer / Table3DCanvas!) ----

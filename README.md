@@ -62,7 +62,7 @@ npm run dev:client
 ```
 
 ### 内置开发测试账号
-服务端首次初始化 SQLite 数据库时会自动写入以下测试账号（生产上线前请删除或改密）：
+开发环境初始化 SQLite 数据库时会写入以下测试账号。生产环境停用内置测试账号。
 
 | 角色 | 用户名 | 密码 | 初始资产 | 实名状态 |
 | --- | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ npm run dev:client
 - `GET /api/shop/products` — 商城礼包列表
 - `POST /api/shop/orders` / `GET /api/shop/orders` — 创建订单与历史订单
 - `POST /api/shop/orders/:orderNo/sandbox-pay` — 沙箱支付（仅 `SANDBOX_PAYMENT=true` 可用）
-- `POST /api/shop/callback/:provider` — 微信/支付宝回调验签与幂等发货网关（`X-Signature` HMAC-SHA256 验签）
+- `POST /api/shop/callback/:provider` — 开发环境的支付回调与幂等发货模拟接口（`X-Signature` HMAC-SHA256 验签）
 - `GET /api/rewards/checkin` / `POST /api/rewards/checkin` — 每日连续 7 天签到
 - `GET /api/rewards/tasks` / `POST /api/rewards/tasks/:taskId/claim` — 新手成长任务
 - `GET /api/rewards/bankruptcy` / `POST /api/rewards/bankruptcy/claim` — 破产补助（金币低于 1000 时每日限领 3 次）
@@ -174,6 +174,10 @@ docker compose up -d --build
 - SQLite 数据持久化于 Docker Volume `youxian_data`（`/app/data/youxian-penghu.sqlite`，开启 WAL 模式）
 
 ---
+
+## 生产服务状态
+
+`NODE_ENV=production` 强制关闭测试满资产、模拟支付、测试微信与短信登录及模拟实名登记。当前开放游客和账号登录。生产环境跨域来源缺省为 Android WebView 的 `https://localhost`。登录页可通过 `VITE_USER_AGREEMENT_URL` 和 `VITE_PRIVACY_POLICY_URL` 指向正式协议，缺省显示内置服务与隐私说明。
 
 ## 商用上线前检查清单（Production Go-Live Checklist）
 

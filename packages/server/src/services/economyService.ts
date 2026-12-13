@@ -331,6 +331,7 @@ export class EconomyService {
   }
 
   public listShopProducts(): ShopItem[] {
+    if (this.config.nodeEnv === 'production') return [];
     const rows = this.db.db
       .prepare('SELECT * FROM shop_products WHERE enabled = 1 ORDER BY sort_order ASC')
       .all() as Array<{
@@ -355,6 +356,13 @@ export class EconomyService {
     }));
   }
 
+  // 当前提供的签名和下单适配器仅用于开发联调。
+  private requirePaymentAdapter(provider: PaymentProvider): void {
+    if (provider !== 'sandbox' && this.config.nodeEnv === 'production') {
+      throw new HttpError(503, 'PAYMENT_UNAVAILABLE', '支付服务暂未开放');
+    }
+  }
+
   public createOrder(
     userId: string,
     productId: string,
@@ -362,6 +370,7 @@ export class EconomyService {
     rawIdempotencyKey?: string
   ): OrderWithPayParams {
     const provider = this.normalizeProvider(rawProvider);
+    this.requirePaymentAdapter(provider);
     if (provider === 'sandbox' && !this.config.sandboxPayment) {
       throw new HttpError(403, 'SANDBOX_DISABLED', 'Sandbox payment mode is disabled');
     }
@@ -534,6 +543,7 @@ export class EconomyService {
     signature: string;
     skipSignatureCheck?: boolean;
   }): { order: OrderRecord; deduplicated: boolean; gold: number; roomCards: number } {
+    this.requirePaymentAdapter(params.provider);
     const adapter = this.adapters[params.provider];
     if (!adapter) {
       throw new HttpError(400, 'INVALID_PROVIDER', 'Unsupported payment provider');
@@ -832,7 +842,10 @@ export class EconomyService {
       claimed: number;
     }>;
     const map = new Map(rows.map((r) => [r.task_id, r]));
-    return NOVICE_TASKS.map((def) => {
+    const tasks = NOVICE_TASKS.filter(def =>
+      def.id !== 'task_real_name' || this.config.nodeEnv !== 'production' || map.has(def.id)
+    );
+    return tasks.map((def) => {
       const state = map.get(def.id);
       return {
         id: def.id,

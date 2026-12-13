@@ -28,7 +28,10 @@ export interface YouxianServerApp {
 
 export function createServerApp(overrides: Partial<ServerConfig> = {}): YouxianServerApp {
   const config = loadConfig(overrides);
-  const db = new AppDatabase(config.dbPath, { testMaxAssets: config.testMaxAssets });
+  const db = new AppDatabase(config.dbPath, {
+    testMaxAssets: config.testMaxAssets,
+    seedTestUsers: config.nodeEnv !== 'production',
+  });
   const auth = new AuthService(db, config);
   auth.ensureBootstrapAdmin();
   const economy = new EconomyService(db, config);

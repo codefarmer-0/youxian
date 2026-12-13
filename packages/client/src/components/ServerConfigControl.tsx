@@ -3,6 +3,7 @@ import {
   DEFAULT_APK_SERVER_URL,
   getCustomServerUrl,
   isNativeCapacitorApp,
+  normalizeServerUrl,
   resetCustomServerUrl,
   setCustomServerUrl,
   subscribeServerConfig,
@@ -29,6 +30,10 @@ export const ServerConfigControl: React.FC<{
 
   const handleSave = () => {
     soundEngine.playClick();
+    if (urlInput.trim() && !normalizeServerUrl(urlInput)) {
+      setStatus({ ok: false, text: '请输入有效的服务器地址' });
+      return;
+    }
     const saved = setCustomServerUrl(urlInput);
     setUrlInput(saved);
     setStatus({
@@ -57,9 +62,7 @@ export const ServerConfigControl: React.FC<{
     soundEngine.playClick();
     setTesting(true);
     setStatus(null);
-    const saved = setCustomServerUrl(urlInput);
-    setUrlInput(saved);
-    const res = await testServerConnection(saved);
+    const res = await testServerConnection(urlInput);
     setStatus({ ok: res.ok, text: res.message });
     setTesting(false);
   };
@@ -142,7 +145,7 @@ export const ServerConfigControl: React.FC<{
           className="btn-gold"
           style={{ padding: dense ? '2px 9px' : '3px 10px', fontSize: 11 }}
         >
-          保存地址
+          保存并切换
         </button>
         <button
           type="button"

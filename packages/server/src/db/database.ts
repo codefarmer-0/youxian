@@ -39,7 +39,7 @@ export class AppDatabase {
   private readonly testMaxAssets: boolean;
   private txDepth = 0;
 
-  constructor(dbPath: string, options: { testMaxAssets?: boolean } = {}) {
+  constructor(dbPath: string, options: { testMaxAssets?: boolean; seedTestUsers?: boolean } = {}) {
     this.dbPath = dbPath;
     this.testMaxAssets = Boolean(options.testMaxAssets);
     if (dbPath !== ':memory:') {
@@ -53,7 +53,7 @@ export class AppDatabase {
       this.db.exec('PRAGMA synchronous = NORMAL;');
     }
     this.migrate();
-    this.seedDefaults();
+    this.seedDefaults(options.seedTestUsers ?? true);
   }
 
   public transaction<T>(fn: () => T): T {
@@ -327,7 +327,7 @@ export class AppDatabase {
     );
   }
 
-  private seedDefaults(): void {
+  private seedDefaults(seedTestUsers: boolean): void {
     const now = Date.now();
 
     const products = [
@@ -441,6 +441,8 @@ export class AppDatabase {
           now
         );
     }
+
+    if (!seedTestUsers) return;
 
     // Seed built-in QA / demo accounts if not present
     const demoPass = hashPassword('Demo123456');

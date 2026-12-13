@@ -16,6 +16,7 @@ export function isNativeCapacitorApp(): boolean {
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  if (trimmed.includes('://') && !/^https?:\/\//i.test(trimmed)) return '';
   let withScheme = trimmed;
   if (!/^https?:\/\//i.test(withScheme)) {
     const isLocalOrIp =
@@ -23,7 +24,13 @@ export function normalizeServerUrl(raw: string): string {
       /^\d{1,3}(?:\.\d{1,3}){3}([:/]|$)/.test(withScheme);
     withScheme = `${isLocalOrIp ? 'http' : 'https'}://${withScheme}`;
   }
-  return withScheme.replace(/\/+$/, '');
+  try {
+    const url = new URL(withScheme);
+    if (url.username || url.password || url.search || url.hash) return '';
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
 }
 
 export function getCustomServerUrl(): string {
@@ -36,12 +43,16 @@ export function getCustomServerUrl(): string {
 
 export function setCustomServerUrl(raw: string): string {
   const normalized = normalizeServerUrl(raw);
+  if (raw.trim() && !normalized) return getCustomServerUrl();
+  const previous = getApiBaseUrl();
   try {
     if (normalized) localStorage.setItem(SERVER_URL_KEY, normalized);
     else localStorage.removeItem(SERVER_URL_KEY);
   } catch {
     // ignore storage errors
   }
+  // Reload the lobby and its WebSocket together when switching servers.
+  if (previous !== getApiBaseUrl()) window.location.reload();
   listeners.forEach((fn) => fn(normalized));
   return normalized;
 }
@@ -57,8 +68,10 @@ export function subscribeServerConfig(fn: (url: string) => void): () => void {
 
 /** Resolved HTTP API base URL ("" means same-origin in normal browser; APK defaults to official domain) */
 export function getApiBaseUrl(): string {
-  const custom = getCustomServerUrl();
-  if (custom) return custom;
+  return getCustomServerUrl() || getDefaultApiBaseUrl();
+}
+
+function getDefaultApiBaseUrl(): string {
   const envBase = (import.meta.env?.VITE_API_BASE as string | undefined) || '';
   if (envBase.trim()) return envBase.trim().replace(/\/+$/, '');
   if (isNativeCapacitorApp()) return DEFAULT_APK_SERVER_URL;
@@ -88,7 +101,10 @@ export async function testServerConnection(
   candidateRaw?: string,
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
   const normalizedCandidate = candidateRaw !== undefined ? normalizeServerUrl(candidateRaw) : '';
-  const base = normalizedCandidate || getApiBaseUrl();
+  if (candidateRaw?.trim() && !normalizedCandidate) {
+    return { ok: false, latencyMs: 0, message: '请输入有效的服务器地址' };
+  }
+  const base = candidateRaw === undefined ? getApiBaseUrl() : normalizedCandidate || getDefaultApiBaseUrl();
   const url = `${base}/health`;
   const start = performance.now();
   const ctrl = new AbortController();
@@ -100,7 +116,7 @@ export async function testServerConnection(
       return { ok: false, latencyMs, message: `服务返回 HTTP ${res.status}` };
     }
     const data = (await res.json().catch(() => null)) as { ok?: boolean; service?: string } | null;
-    if (data && data.ok === false) {
+    if (data?.ok !== true) {
       return { ok: false, latencyMs, message: '服务端状态异常' };
     }
     return {

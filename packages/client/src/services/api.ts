@@ -18,8 +18,23 @@ import type {
 
 import { getApiBaseUrl } from './serverConfig';
 
-const TOKEN_KEY = 'yxph_access_token_v1';
-const REFRESH_KEY = 'yxph_refresh_token_v1';
+// Keep credentials scoped to the server that issued them, including during a tab switch.
+const sessionBase = getApiBaseUrl();
+function sessionKey(legacyKey: string) {
+  const key = `${legacyKey}:${sessionBase}`;
+  try {
+    const old = localStorage.getItem(legacyKey);
+    if (old) {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, old);
+      localStorage.removeItem(legacyKey);
+    }
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  return key;
+}
+const TOKEN_KEY = sessionKey('yxph_access_token_v1');
+const REFRESH_KEY = sessionKey('yxph_refresh_token_v1');
 
 export function getSavedToken(): string | null {
   try {
@@ -55,17 +70,19 @@ export function clearTokens() {
   }
 }
 
+class UnauthorizedError extends Error {}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getSavedToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   };
-  if (token) {
+  if (token && !path.startsWith('/api/auth/')) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+  const res = await fetch(`${sessionBase}${path}`, {
     ...init,
     headers,
   });
@@ -84,7 +101,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if ('ok' in json) {
     if (!json.ok) {
-      throw new Error((json as { message?: string }).message || '请求失败');
+      const message = (json as { message?: string }).message || '请求失败';
+      if (res.status === 401) throw new UnauthorizedError(message);
+      throw new Error(message);
     }
     return (json as { data: T }).data;
   }
@@ -100,6 +119,39 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   return json as unknown as T;
+}
+
+async function restoreProfile(token: string): Promise<UserProfile | null> {
+  try {
+    const profile = await api.getProfile();
+    return token === getSavedToken() ? profile : null;
+  } catch (error) {
+    if (!(error instanceof UnauthorizedError)) throw error;
+  }
+  if (token !== getSavedToken()) return null;
+  const refreshToken = getSavedRefreshToken();
+  if (refreshToken) {
+    try {
+      const result = await request<AuthResponse>('/api/auth/refresh', {
+        method: 'POST', body: JSON.stringify({ refreshToken }),
+      });
+      if (token !== getSavedToken() || refreshToken !== getSavedRefreshToken()) return null;
+      saveTokens(result.tokens.accessToken, result.tokens.refreshToken);
+      return result.user;
+    } catch (error) {
+      if (!(error instanceof UnauthorizedError)) throw error;
+    }
+  }
+  if (token === getSavedToken() && refreshToken === getSavedRefreshToken()) clearTokens();
+  return null;
+}
+
+let restoring: Promise<UserProfile | null> | null = null;
+export function restoreSession() {
+  const token = getSavedToken();
+  if (!token) return Promise.resolve(null);
+  restoring ??= restoreProfile(token).finally(() => { restoring = null; });
+  return restoring;
 }
 
 export const api = {
@@ -142,6 +194,13 @@ export const api = {
     });
     return 'user' in res && res.user ? res.user : (res as UserProfile);
   },
+
+  getComplianceStatus: () => request<{
+    verificationAvailable?: boolean;
+    remainingMinutesToday: number;
+    canPlayNow: boolean;
+    restrictionReason?: string;
+  }>('/api/compliance/status'),
 
   verifyRealName: async (realName: string, idCard: string): Promise<UserProfile> => {
     await request('/api/compliance/real-name', {

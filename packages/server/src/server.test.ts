@@ -1432,32 +1432,45 @@ test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev
   assert.equal(loadConfig({ nodeEnv: 'production' }).sandboxPayment, false);
 
   const tmpDb = path.join(os.tmpdir(), `youxian-maxassets-${Date.now()}.sqlite`);
-  // First create DB in prod mode so demo starts at 50,000 / 100
+  // Production overrides stale test flags on a clean database.
   const prodApp = createServerApp({
     port: 0,
     host: '127.0.0.1',
     dbPath: tmpDb,
     nodeEnv: 'production',
-    testMaxAssets: false,
+    testMaxAssets: true,
+    sandboxPayment: true,
+    corsOrigin: '*',
   });
   const prodInfo = await prodApp.start();
   try {
-    const prodDemo = await api<{
-      user: { gold: number; roomCards: number };
-      tokens: { accessToken: string };
-    }>(prodInfo.baseUrl, 'POST', '/api/auth/login', {
+    const url = prodInfo.baseUrl;
+    const preflight = await fetch(`${url}/api/me`, { method: 'OPTIONS', headers: { Origin: 'https://localhost' } });
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://localhost');
+    const demo = await api(url, 'POST', '/api/auth/login', {
       body: { username: 'demo', password: 'Demo123456' },
     });
-    assert.equal(prodDemo.status, 200);
-    assert.equal(prodDemo.body.ok, true);
-    if (!prodDemo.body.ok) return;
-    assert.equal(prodDemo.body.data.user.gold, 50000);
-    assert.equal(prodDemo.body.data.user.roomCards, 100);
-
-    // Production mode must block POST /api/dev/max-assets with 403 TEST_MODE_DISABLED
-    const blocked = await api(prodInfo.baseUrl, 'POST', '/api/dev/max-assets', {
-      token: prodDemo.body.data.tokens.accessToken,
-    });
+    assert.equal(demo.status, 401);
+    const guest = await api<{
+      user: { gold: number; roomCards: number };
+      tokens: { accessToken: string };
+    }>(url, 'POST', '/api/auth/guest', { body: {} });
+    assert.ok(guest.body.ok);
+    assert.equal(guest.body.data.user.gold, 10000);
+    assert.equal(guest.body.data.user.roomCards, 20);
+    const token = guest.body.data.tokens.accessToken;
+    const status = await api<{verificationAvailable: boolean}>(url, 'GET', '/api/compliance/status', { token });
+    assert.ok(status.body.ok);
+    assert.equal(status.body.data.verificationAvailable, false);
+    assert.equal((await api(url, 'POST', '/api/compliance/real-name', { token, body: {} })).status, 503);
+    const options = await api<{sandboxPayment: boolean}>(url, 'GET', '/api/shop/options');
+    assert.ok(options.body.ok);
+    assert.equal(options.body.data.sandboxPayment, false);
+    for (const provider of ['sandbox', 'wechat', 'alipay']) {
+      const order = await api(url, 'POST', '/api/shop/orders', { token, body: { provider } });
+      assert.equal(order.status, provider === 'sandbox' ? 403 : 503);
+    }
+    const blocked = await api(url, 'POST', '/api/dev/max-assets', { token });
     assert.equal(blocked.status, 403);
     assert.equal(blocked.body.ok, false);
     if (!blocked.body.ok) assert.equal(blocked.body.code, 'TEST_MODE_DISABLED');
@@ -1465,7 +1478,7 @@ test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev
     await prodApp.stop();
   }
 
-  // Reopen same SQLite DB with testMaxAssets: true -> existing demo boosted & new users start maxed
+  // Reopen same SQLite DB with testMaxAssets: true -> seed demo and start new users maxed
   const testApp = createServerApp({
     port: 0,
     host: '127.0.0.1',
@@ -1476,7 +1489,7 @@ test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev
   });
   const { baseUrl, wsUrl } = await testApp.start();
   try {
-    // Existing demo boosted on startup
+    // Development creates demo on startup
     const demoLogin = await api<{
       user: { id: string; gold: number; roomCards: number };
       tokens: { accessToken: string };
@@ -1589,6 +1602,18 @@ test('Test-mode max assets (999,999,999 gold / 9,999,999 yuanbao), POST /api/dev
     await ws.close();
   } finally {
     await testApp.stop();
+  }
+  const reopened = createServerApp({ port: 0, host: '127.0.0.1', dbPath: tmpDb, nodeEnv: 'production' });
+  const reopenedInfo = await reopened.start();
+  try {
+    for (const [username, password, expected] of [
+      ['demo', 'Demo123456', 401], ['admin', 'Admin123456', 401], ['rich_player', 'Password123', 200],
+    ] as const) {
+      const login = await api(reopenedInfo.baseUrl, 'POST', '/api/auth/login', { body: { username, password } });
+      assert.equal(login.status, expected);
+    }
+  } finally {
+    await reopened.stop();
     for (const suffix of ['', '-wal', '-shm']) {
       if (fs.existsSync(`${tmpDb}${suffix}`)) fs.unlinkSync(`${tmpDb}${suffix}`);
     }

@@ -136,6 +136,17 @@ async function play(log, app, url, clients, tokens) {
         assert.notEqual(other, undefined);
         await stale(client, room, { type: 'DISCARD', tileId: other }, round, view.seq, 'lateAfterTimeout');
         client.send('TOGGLE_AUTO_PLAY', { enabled: false });
+        // If the same seat can claim immediately, taking control restarts its timer.
+        // Every seat must receive the same view as before, with a fresh deadline.
+        if (views[seat].waitingSeats.includes(seat)) {
+          const resumed = await all('GAME_STATE');
+          for (const [index, message] of resumed.entries()) {
+            assert.deepEqual(message.state, views[index]);
+            assert.ok(message.turnDeadlineAt > 0);
+            assert.equal(message.turnDeadlineAt, resumed[0].turnDeadlineAt);
+          }
+          count('resumedTimer');
+        }
         client.send('PING', { ts: 43 });
         await client.receive('PONG');
         assert.equal(room.players[seat].isAutoPlay, false);

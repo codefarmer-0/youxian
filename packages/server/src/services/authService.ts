@@ -36,6 +36,9 @@ class DefaultWeChatAdapter implements WeChatAuthAdapter {
   constructor(private readonly config: ServerConfig) {}
 
   async exchangeCode(code: string): Promise<{ openid: string; nickname: string; avatar: string }> {
+    if (this.config.nodeEnv === 'production') {
+      throw new HttpError(503, 'WECHAT_UNAVAILABLE', '微信登录暂未开放，请使用账号登录');
+    }
     if (!code || code.trim().length < 4) {
       throw new HttpError(400, 'INVALID_WECHAT_CODE', 'Invalid WeChat authorization code');
     }
@@ -56,31 +59,20 @@ class DefaultWeChatAdapter implements WeChatAuthAdapter {
 }
 
 class DefaultPhoneAdapter implements PhoneAuthAdapter {
-  private readonly codes = new Map<string, { code: string; expiresAt: number }>();
-
   constructor(private readonly config: ServerConfig) {}
 
   async sendCode(phone: string): Promise<{ codeSent: boolean; debugCode?: string }> {
     if (!/^1\d{10}$/.test(phone)) {
       throw new HttpError(400, 'INVALID_PHONE', 'Please provide a valid 11-digit China mobile number');
     }
-    const code = this.config.nodeEnv === 'production' ? randomDigits(6) : '123456';
-    this.codes.set(phone, { code, expiresAt: Date.now() + 5 * 60_000 });
-    return {
-      codeSent: true,
-      ...(this.config.nodeEnv !== 'production' ? { debugCode: code } : {}),
-    };
+    if (this.config.nodeEnv === 'production') {
+      throw new HttpError(503, 'SMS_UNAVAILABLE', '短信登录暂未开放，请使用账号登录');
+    }
+    return { codeSent: true, debugCode: '123456' };
   }
 
-  async verifyCode(phone: string, code: string): Promise<boolean> {
-    if (this.config.nodeEnv !== 'production' && code === '123456') {
-      return true;
-    }
-    const entry = this.codes.get(phone);
-    if (!entry || entry.expiresAt < Date.now()) return false;
-    if (entry.code !== code) return false;
-    this.codes.delete(phone);
-    return true;
+  async verifyCode(_phone: string, code: string): Promise<boolean> {
+    return this.config.nodeEnv !== 'production' && code === '123456';
   }
 }
 
@@ -170,6 +162,11 @@ export class AuthService {
     const user = this.getUserById(userId);
     if (!user) {
       throw new HttpError(401, 'USER_NOT_FOUND', 'User not found');
+    }
+    // 老数据库可能仍有开发账号，所有登录、刷新和令牌校验都在这里拦截。
+    if (this.config.nodeEnv === 'production' && (user.id === 'user_demo_1' || user.id === 'user_admin_1')) {
+      const configuredAdmin = this.config.adminPassword && user.username === this.config.adminUsername && user.role === 'admin';
+      if (!configuredAdmin) throw new HttpError(401, 'INVALID_CREDENTIALS', '开发账号已停用');
     }
     if (user.banned_until > Date.now()) {
       throw new HttpError(
@@ -444,6 +441,9 @@ export class AuthService {
 
   public verifyRealName(userId: string, realName: string, idCard: string): RealNameComplianceStatus {
     const user = this.requireActiveUser(userId);
+    if (this.config.nodeEnv === 'production') {
+      throw new HttpError(503, 'VERIFICATION_UNAVAILABLE', '实名认证服务暂未开放');
+    }
     const cleanName = realName.trim();
     if (cleanName.length < 2 || cleanName.length > 20) {
       throw new HttpError(400, 'INVALID_REAL_NAME', 'Real name must be 2-20 characters');
@@ -513,7 +513,7 @@ export class AuthService {
         canPlayNow: remaining > 0,
         remainingMinutesToday: remaining,
         restrictionReason:
-          remaining <= 0 ? '游客体验时长已满，请完成实名认证后继续游戏。' : undefined,
+          remaining <= 0 ? '今日联机体验时长已用完，可切换到单机模式。' : undefined,
       };
     }
 

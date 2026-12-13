@@ -21,6 +21,7 @@ import {
 } from '../utils/themePrefs';
 import { useViewport } from '../utils/fullscreen';
 import { detectWebGLSupport } from '../utils/webglSupport';
+import { api } from '../services/api';
 import { APP_VERSION, APP_VERSION_CODE, type UpdateCheckResult } from '../services/updater';
 import { formatAssetAmount } from './CurrencyUI';
 import { TileSVG } from './TileSVG';
@@ -1372,9 +1373,9 @@ export const SettingsModal: React.FC<{
                   padding: isCompactH ? '4px 9px' : '8px 10px',
                 }}
               >
-                <span style={{ fontSize: isCompactH ? 11.5 : 12.5, fontWeight: 700 }}>实名防沉迷认证</span>
+                <span style={{ fontSize: isCompactH ? 11.5 : 12.5, fontWeight: 700 }}>实名与联机时长</span>
                 {realNameVerified ? (
-                  <span style={{ fontSize: 11.5, color: '#6ee7b7', fontWeight: 700 }}>✓ 已完成实名认证</span>
+                  <span style={{ fontSize: 11.5, color: '#6ee7b7', fontWeight: 700 }}>✓ 已登记</span>
                 ) : (
                   <button
                     type="button"
@@ -1385,7 +1386,7 @@ export const SettingsModal: React.FC<{
                       onOpenRealName();
                     }}
                   >
-                    前往认证
+                    查看状态
                   </button>
                 )}
               </div>
@@ -1420,6 +1421,19 @@ export const RealNameModal: React.FC<{
 }> = ({ onClose, onSubmit }) => {
   const [name, setName] = useState('');
   const [idCard, setIdCard] = useState('');
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof api.getComplianceStatus>> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    api.getComplianceStatus().then(result => {
+      if (active) setStatus(result);
+    }).catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => { active = false; };
+  }, [attempt]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1427,11 +1441,11 @@ export const RealNameModal: React.FC<{
     e.preventDefault();
     setErr(null);
     if (name.trim().length < 2) {
-      setErr('请输入真实姓名');
+      setErr('请输入测试姓名');
       return;
     }
     if (!/^\d{17}[\dXx]$/.test(idCard.trim())) {
-      setErr('请输入 18 位有效身份证号');
+      setErr('请输入 18 位测试号码');
       return;
     }
     setBusy(true);
@@ -1445,8 +1459,28 @@ export const RealNameModal: React.FC<{
     }
   };
 
+  if (status?.verificationAvailable !== true) {
+    return (
+      <ModalShell title="实名与联机时长" onClose={onClose} width={420}>
+        <div role="status" style={{ textAlign: 'center', lineHeight: 1.8, padding: 12 }}>
+          {failed ? (
+            <>
+              <p>暂时无法获取服务状态</p>
+              <button className="btn-gold" onClick={() => setAttempt(value => value + 1)}>重试</button>
+            </>
+          ) : status ? (
+            <>
+              <p>{status.canPlayNow ? `今日联机体验剩余 ${status.remainingMinutesToday} 分钟` : status.restrictionReason || '当前无法联机'}</p>
+              <p>实名认证服务暂未开放</p>
+            </>
+          ) : '正在查询联机时长…'}
+        </div>
+      </ModalShell>
+    );
+  }
+
   return (
-    <ModalShell title="实名认证 (合规防沉迷)" subtitle="依据国家新闻出版署规定，请完成实名信息登记" onClose={onClose} width={420}>
+    <ModalShell title="测试登记" subtitle="仅用于开发测试，请使用虚构姓名和测试号码" onClose={onClose} width={420}>
       <form onSubmit={handleGo} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 2 }}>
           <img
@@ -1466,7 +1500,7 @@ export const RealNameModal: React.FC<{
         </div>
         <input
           type="text"
-          placeholder="真实姓名"
+          placeholder="测试姓名"
           value={name}
           onChange={(e) => setName(e.target.value)}
           style={{
@@ -1481,7 +1515,7 @@ export const RealNameModal: React.FC<{
         />
         <input
           type="text"
-          placeholder="18位身份证号"
+          placeholder="18位测试号码"
           value={idCard}
           onChange={(e) => setIdCard(e.target.value)}
           style={{
@@ -1496,7 +1530,7 @@ export const RealNameModal: React.FC<{
         />
         {err && <div style={{ fontSize: 12, color: '#fca5a5' }}>{err}</div>}
         <button type="submit" disabled={busy} className="btn-gold" style={{ height: 38, fontSize: 14 }}>
-          {busy ? '核验中...' : '提交实名认证'}
+          {busy ? '核验中...' : '提交测试登记'}
         </button>
       </form>
     </ModalShell>

@@ -1,18 +1,18 @@
 {
-  "version": "2.11.1",
-  "versionCode": 21,
+  "version": "2.11.2",
+  "versionCode": 22,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "按顺位提示吃碰胡，区分明摸与弃牌，修复触控取消误出牌和托管冲突。",
-    "修正跟醒预览与单机飘分，完善存档续局、多局回放和牌河显示。",
-    "优化窄屏手牌和操作区，新增联机任务领取与资产明细。"
+    "登录页新增服务与隐私说明，优化小屏阅读和主动勾选操作。",
+    "修复断网丢失登录、测试连接误保存地址，按服务器分别保留登录凭证。",
+    "联机大厅可查今日体验时长，正式服务关闭模拟支付与测试实名登记。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=324cdb892c4f",
-  "sizeBytes": 6702731,
-  "sha256": "324cdb892c4f0187c1b3988b9a83a7450d137058f9e9bdb1c39e5c6d63d81baa",
-  "builtAt": "2026-12-13T06:28:17Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=2bc9eb172913",
+  "sizeBytes": 6704887,
+  "sha256": "2bc9eb172913d6c85f7536390af54608970f6d520872c8a9b62898ee9abca43d",
+  "builtAt": "2026-12-13T06:45:55Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

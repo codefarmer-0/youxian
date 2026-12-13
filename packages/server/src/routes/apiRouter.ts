@@ -477,7 +477,7 @@ export function createApiHandler(ctx: ApiContext) {
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.auth.getComplianceStatus(user.id) },
+          { ok: true, data: { ...ctx.auth.getComplianceStatus(user.id), verificationAvailable: ctx.config.nodeEnv !== 'production' } },
           ctx.config.corsOrigin
         );
         return;

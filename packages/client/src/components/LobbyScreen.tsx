@@ -451,7 +451,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                       borderRadius: 999,
                     }}
                   >
-                    已实名
+                    已登记
                   </span>
                 ) : (
                   <button
@@ -470,7 +470,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                       borderRadius: 999,
                     }}
                   >
-                    未实名
+                    查时长
                   </button>
                 ))}
             </div>
