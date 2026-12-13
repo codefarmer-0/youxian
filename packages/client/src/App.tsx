@@ -829,6 +829,14 @@ export const App: React.FC = () => {
         case 'DISSOLVE_UPDATE':
           inFlightActionRef.current = null;
           setOnlineRoom((prev) => (prev ? { ...prev, dissolveVote: msg.vote } : prev));
+          if (msg.vote) {
+            setModal(null);
+          } else if (msg.rejectedBy !== undefined) {
+            const player = onlineRoomRef.current?.players[msg.rejectedBy];
+            showToast(`${player?.nickname || '牌友'}拒绝解散，继续对局`);
+          } else if (msg.dissolved && msg.settledRounds) {
+            showToast(`房间已解散，已结算 ${msg.settledRounds} 局`);
+          }
           if (msg.dissolved && !msg.settledRounds) {
             showToast('房间已解散，返回大厅');
             resetTableTransients();
@@ -1337,6 +1345,7 @@ export const App: React.FC = () => {
     : null;
   const shouldShowHuCelebration = Boolean(
     activeTable?.roundResult &&
+      !activeTable.dismissVote &&
       !activeTable.roundResult.isDraw &&
       !themePrefs.reducedMotion &&
       currentRoundKey &&
@@ -1580,8 +1589,7 @@ export const App: React.FC = () => {
       } else if (room.dissolveVote) {
         showToast('多人对局中，请完成当前解散房间表决');
       } else {
-        gameWs.send({ type: 'REQUEST_DISSOLVE' });
-        showToast('多人对局中不可强退，已为您发起解散房间表决');
+        handleRequestDismiss();
       }
       return;
     }
@@ -2009,11 +2017,17 @@ export const App: React.FC = () => {
   }, []);
 
   const handleRequestDismiss = useCallback(() => {
-    gameWs.send({ type: 'REQUEST_DISSOLVE' });
-  }, []);
+    const room = onlineRoomRef.current;
+    if (!room || !gameWs.send({ type: 'REQUEST_DISSOLVE', roomId: room.roomId })) {
+      showToast('解散申请发送失败，请检查连接后重试');
+    }
+  }, [showToast]);
 
-  const handleVoteDismiss = useCallback((agree: boolean) => {
-    gameWs.send({ type: 'VOTE_DISSOLVE', agree });
+  const handleVoteDismiss = useCallback((agree: boolean, voteId?: string) => {
+    const table = activeTableRef.current;
+    const vote = table?.dismissVote;
+    if (!table || !vote || vote.voteId !== voteId || vote.votes[table.mySeat] !== 'pending') return false;
+    return gameWs.send({ type: 'VOTE_DISSOLVE', roomId: table.roomId, voteId, agree });
   }, []);
 
   const handleUpdateAudio = useCallback((patch: Partial<AudioSettings>) => {

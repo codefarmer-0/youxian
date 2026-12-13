@@ -1001,6 +1001,51 @@ test('WS two-human room chat & dissolve vote workflow', async () => {
   }
 });
 
+test('A dissolve vote survives round advance and settles only completed rounds on expiry', async () => {
+  const { app, baseUrl, wsUrl } = await startTestApp();
+  const clients: WsTestClient[] = [];
+  try {
+    for (const nickname of ['表决甲', '表决乙', '表决丙', '表决丁']) {
+      const guest = await api<{ tokens: { accessToken: string } }>(baseUrl, 'POST', '/api/auth/guest', { body: { nickname } });
+      assert.ok(guest.body.ok);
+      const client = await WsTestClient.connect(`${wsUrl}?token=${guest.body.data.tokens.accessToken}`);
+      clients.push(client);
+      await client.waitFor(m => m.type === 'AUTH_OK');
+    }
+    const [owner, peer] = clients;
+    owner.send({ type: 'CREATE_ROOM', config: { totalRounds: 4, autoWinSpecialHand: false, mustHu: false } });
+    const created = await owner.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(m => m.type === 'ROOM_STATE');
+    const { roomCode, roomId } = created.room;
+    for (const client of clients.slice(1)) {
+      client.send({ type: 'JOIN_ROOM', roomCode });
+      await client.waitFor(m => m.type === 'ROOM_STATE');
+    }
+    await owner.waitFor(m => m.type === 'GAME_STATE');
+    for (const client of clients) client.send({ type: 'TOGGLE_AUTO_PLAY', enabled: true, roomId });
+    const first = await owner.waitFor<Extract<ServerMessage, { type: 'ROUND_SETTLEMENT' }>>(m => m.type === 'ROUND_SETTLEMENT');
+    for (const client of clients) {
+      client.send({ type: 'TOGGLE_AUTO_PLAY', enabled: false, roomId });
+      await client.waitFor(m => m.type === 'PLAYER_PRESENCE' && !m.isAutoPlay && m.seat === clients.indexOf(client));
+    }
+    owner.send({ type: 'REQUEST_DISSOLVE', roomId });
+    const started = await peer.waitFor<Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>>(m => m.type === 'DISSOLVE_UPDATE');
+    assert.ok(started.vote?.voteId);
+    for (const client of clients) client.send({ type: 'NEXT_ROUND', expectedRound: 1, roomId });
+    await peer.waitFor(m => m.type === 'GAME_STATE' && m.state.roundIndex === 2);
+    assert.equal(app.rooms.getRoomInfo(roomCode).dissolveVote?.voteId, started.vote.voteId);
+    for (const client of clients) {
+      await client.waitFor(m => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true && m.settledRounds === 1);
+      const final = await client.waitFor<Extract<ServerMessage, { type: 'MATCH_SETTLEMENT' }>>(m => m.type === 'MATCH_SETTLEMENT');
+      assert.equal(final.summary.totalRoundsPlayed, 1);
+      for (const player of final.summary.players) assert.equal(player.totalScore, first.result.totalScores[player.seat]);
+    }
+    assert.equal(app.rooms.getRuntimeStats().activeRooms, 0);
+  } finally {
+    await Promise.all(clients.map(client => client.close()));
+    await app.stop();
+  }
+});
+
 test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
   const app = createServerApp({
     port: 0,

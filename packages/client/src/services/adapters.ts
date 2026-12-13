@@ -375,6 +375,8 @@ export function dissolveVoteToVM(
     mappedVotes[Number(k)] = v === 'AGREE' ? 'agree' : v === 'REJECT' ? 'reject' : 'pending';
   }
   return {
+    voteId: vote.voteId,
+    durationMs: vote.durationMs,
     initiatorSeat: vote.initiatorSeat,
     initiatorName: room?.players[vote.initiatorSeat]?.nickname || `座位${vote.initiatorSeat + 1}`,
     expiresAt: vote.expiresAt,
@@ -485,8 +487,8 @@ export function buildTableStateVM(params: {
           }
         : null,
     actionPrompt: game ? buildActionPromptVM(game) : null,
-    turnCountdownSec,
-    turnDeadlineAt: turnDeadlineAt ?? null,
+    turnCountdownSec: room?.dissolveVote ? 0 : turnCountdownSec,
+    turnDeadlineAt: room?.dissolveVote ? null : turnDeadlineAt ?? null,
     connectionStatus,
     roundResult,
     finalResult: finalResult && game?.roundResult && game.roundResult.roundIndex === finalResult.totalRounds

@@ -10,6 +10,7 @@ import { checkAction, checkRivers, checkRiverView, checkRiverVM, checkRoundRecor
 
 const seats = [0, 1, 2, 3];
 const aiDelay = 75;
+const turnTimeoutMs = 1500;
 let events;
 
 async function connect(url, seat, token) {
@@ -20,6 +21,7 @@ async function connect(url, seat, token) {
     const message = JSON.parse(raw);
     if (message.type !== 'AUTH_OK') events.push({ seat, message });
     if (message.type === 'ROOM_STATE') snapshot = structuredClone(message.room);
+    if (message.type === 'DISSOLVE_UPDATE' && snapshot) snapshot.dissolveVote = message.vote;
     if (message.type === 'PLAYER_PRESENCE' && snapshot?.players[message.seat]) {
       const { isOnline, isAutoPlay, autoPlayReason } = message;
       Object.assign(snapshot.players[message.seat], { isOnline, isAutoPlay, autoPlayReason });
@@ -63,18 +65,22 @@ async function connect(url, seat, token) {
   };
 }
 
-function checkTable(client, game) {
+function checkTable(client, game, turnDeadlineAt = null) {
   const room = client.snapshot;
   assert.equal(room.players[game.viewerSeat].userId, client.userId);
   const vm = buildTableStateVM({
     room, game, myUserId: client.userId, mode: 'online', connectionStatus: 'connected',
-    turnCountdownSec: 0, roundResult: null, finalResult: null,
+    turnCountdownSec: turnDeadlineAt ? 1 : 0, turnDeadlineAt, roundResult: null, finalResult: null,
   });
   for (const seat of seats) {
     const shown = vm.seats[seat];
     assert.equal(shown.waitingForAction, game.waitingSeats.includes(seat));
     assert.equal(shown.autoPlayReason, room.players[seat].autoPlayReason);
     assert.equal(shown.hosted, room.players[seat].isAutoPlay);
+  }
+  if (turnDeadlineAt) {
+    assert.equal(vm.turnDeadlineAt, room.dissolveVote ? null : turnDeadlineAt);
+    assert.equal(vm.turnCountdownSec, room.dissolveVote ? 0 : 1);
   }
   count('tableViews');
 }
@@ -128,6 +134,98 @@ async function checkToggle(clients, room, views, previousRoomId) {
   assert.equal(room.players[seat].isAutoPlay, false);
   assert.equal(room.turnDeadlineAt, deadline);
   count('cancelNoAction');
+}
+
+// Two votes on the same decision. The old deadline must expire while the first vote is open.
+async function checkDissolve(clients, room, views, previousRoomId, all) {
+  const { roomId, gameState } = room;
+  const [actor] = views[0].waitingSeats;
+  const send = (seat, type, fields) => {
+    events.push({ seat, dissolve: { type, ...fields } });
+    clients[seat].send(type, fields);
+  };
+  async function ignored(seat, type, fields) {
+    const before = structuredClone(room.dissolveVote);
+    send(seat, type, fields);
+    clients[seat].send('PING', { ts: 46 });
+    await clients[seat].receive('PONG');
+    assert.deepEqual(room.dissolveVote, before);
+    count('dissolveIgnored');
+  }
+  async function update() {
+    const messages = await all('DISSOLVE_UPDATE');
+    for (const msg of messages) assert.deepEqual(msg.vote, messages[0].vote);
+    return messages[0].vote;
+  }
+
+  assert.notEqual(previousRoomId, roomId);
+  await ignored(0, 'REQUEST_DISSOLVE', { roomId: previousRoomId });
+  // Spend part of the turn so a fresh full timer cannot pass the resume check.
+  await delay(300);
+  let previousVoteId;
+  for (const legacy of [false, true]) {
+    const deadline = room.turnDeadlineAt;
+    assert.ok(deadline > Date.now());
+    const start = events.length;
+    send(0, 'REQUEST_DISSOLVE', legacy ? {} : { roomId });
+    const vote = await update();
+    assert.equal(typeof vote.voteId, 'string');
+    assert.ok(vote.voteId.length && vote.voteId !== previousVoteId);
+    assert.ok(Number.isFinite(vote.durationMs) && vote.durationMs > turnTimeoutMs);
+    assert.equal(vote.initiatorSeat, 0);
+    assert.deepEqual(vote.votes, { 0: 'AGREE', 1: 'PENDING', 2: 'PENDING', 3: 'PENDING' });
+    const remaining = deadline - (vote.expiresAt - vote.durationMs);
+    assert.ok(remaining > 0 && remaining < turnTimeoutMs - 200);
+    assert.equal(room.turnDeadlineAt, null);
+    for (const peer of clients) {
+      assert.deepEqual(peer.snapshot.dissolveVote, vote);
+      checkTable(peer, views[peer.seat], deadline);
+    }
+    const ids = { roomId, voteId: vote.voteId };
+    await ignored(1, 'REQUEST_DISSOLVE', { roomId });
+    await ignored(2, 'VOTE_DISSOLVE', { ...ids, roomId: previousRoomId, agree: false });
+    if (previousVoteId) {
+      await ignored(2, 'VOTE_DISSOLVE', { roomId, voteId: previousVoteId, agree: false });
+      count('staleVoteIgnored');
+    }
+    send(1, 'VOTE_DISSOLVE', legacy ? { agree: true } : { ...ids, agree: true });
+    const agreed = await update();
+    assert.deepEqual(agreed, { ...vote, votes: { ...vote.votes, 1: 'AGREE' } });
+    await ignored(1, 'VOTE_DISSOLVE', { ...ids, agree: true });
+    await ignored(1, 'VOTE_DISSOLVE', { ...ids, agree: false });
+    if (!legacy) {
+      await delay(turnTimeoutMs + 100);
+      assert.ok(Date.now() > deadline);
+      count('votePastDeadline');
+    }
+    assert.deepEqual(room.dissolveVote, agreed);
+    assert.equal(room.turnDeadlineAt, null);
+    assert.equal(room.players[actor].isAutoPlay, false);
+    assert.ok(!events.slice(start).some(e => ['GAME_STATE', 'PLAYER_PRESENCE'].includes(e.message?.type)));
+
+    send(2, 'VOTE_DISSOLVE', legacy ? { agree: false } : { ...ids, agree: false });
+    const rejected = await update();
+    assert.deepEqual(rejected, { ...agreed, votes: { ...agreed.votes, 2: 'REJECT' } });
+    const closed = await all('DISSOLVE_UPDATE');
+    const restored = await all('GAME_STATE');
+    assert.equal(room.dissolveVote, null);
+    assert.ok(room.gameState === gameState);
+    for (const [seat, msg] of restored.entries()) {
+      assert.equal(closed[seat].vote, null);
+      assert.equal(closed[seat].dissolved, false);
+      assert.equal(closed[seat].rejectedBy, 2);
+      assert.deepEqual(msg.state, views[seat]);
+      assert.equal(msg.turnDeadlineAt, room.turnDeadlineAt);
+      assert.ok(msg.turnDeadlineAt > msg.serverTime);
+      // The timer restarts between sending the close notification and the resumed state.
+      const resumedAt = msg.turnDeadlineAt - remaining;
+      assert.ok(resumedAt >= closed[seat].serverTime && resumedAt <= msg.serverTime);
+      checkTable(clients[seat], msg.state, msg.turnDeadlineAt);
+    }
+    events.push({ voteId: vote.voteId, deadline, remaining, restoredDeadline: room.turnDeadlineAt });
+    previousVoteId = vote.voteId;
+    count('dissolveRejected');
+  }
 }
 
 // A pong on the same socket is a barrier after the stale packet.
@@ -432,6 +530,9 @@ async function play(log, app, { baseUrl, wsUrl }, clients, tokens, standings, go
       const probe = !tested && action.type === 'DISCARD';
       if (probe) {
         tested = true;
+        if (!goldCase && !clubId && previousRoomId && round === 3 && !stats.dissolveRejected) {
+          await checkDissolve(clients, room, views, previousRoomId, all);
+        }
         if (previousRoomId && round === 1) await checkToggle(clients, room, views, previousRoomId);
         await stale(client, room, action, round, view.seq - 1, 'staleSeq');
         if (round > 1) await stale(client, room, action, round - 1, view.seq, 'staleRound');
@@ -558,7 +659,7 @@ while (stats.matches < target) {
   const app = createServerApp({
     host: '127.0.0.1', port: 0, dbPath: ':memory:', nodeEnv: 'test', testMaxAssets: !gold,
     matchmakingAiFillMs: 30000, httpRateLimitPerMin: 360,
-    aiActionDelayMs: aiDelay, turnTimeoutMs: 1500, wsRateLimitPerSec: 10000,
+    aiActionDelayMs: aiDelay, turnTimeoutMs, wsRateLimitPerSec: 10000,
   });
   const clients = [], tokens = [];
   try {
@@ -603,6 +704,10 @@ if (gold) {
   assert.equal(stats.goldSettlements, 48);
   assert.equal(stats.replaysChecked, 12);
 } else {
+  assert.equal(stats.dissolveRejected, 2);
+  assert.equal(stats.dissolveIgnored, 10);
+  assert.equal(stats.staleVoteIgnored, 1);
+  assert.equal(stats.votePastDeadline, 1);
   assert.ok(stats.cancelNoAction > 0);
   assert.equal(stats.staleRoomToggle, stats.cancelNoAction);
   assert.equal(stats.toggleRetryAck, stats.cancelNoAction * 2);

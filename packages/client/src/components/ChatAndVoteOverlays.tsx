@@ -529,162 +529,141 @@ export const DismissVoteModal: React.FC<{
   vote: DismissVoteVM;
   seats: SeatVM[];
   mySeat: number;
-  onVote: (agree: boolean) => void;
-}> = ({ vote, seats, mySeat, onVote }) => {
+  connected: boolean;
+  onVote: (agree: boolean, voteId?: string) => boolean;
+}> = ({ vote, seats, mySeat, connected, onVote }) => {
   const vp = useViewport();
-  const isNarrowPortrait = vp.width <= 430;
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const totalSecRef = useRef<{ expiresAt: number; totalSec: number }>({
-    expiresAt: vote.expiresAt,
-    totalSec: Math.max(30, Math.ceil((vote.expiresAt - Date.now()) / 1000)),
-  });
+  const short = vp.height <= 430;
+  const [now, setNow] = useState(Date.now);
+  const [submission, setSubmission] = useState<'idle' | 'sending' | 'failed'>('idle');
+  const sending = useRef(false);
+  const myStatus = vote.votes[mySeat];
+  const { voteId, expiresAt, durationMs } = vote;
+  const voteKey = voteId ?? expiresAt;
 
-  if (totalSecRef.current.expiresAt !== vote.expiresAt) {
-    totalSecRef.current = {
-      expiresAt: vote.expiresAt,
-      totalSec: Math.max(30, Math.ceil((vote.expiresAt - Date.now()) / 1000)),
+  React.useLayoutEffect(() => {
+    sending.current = false;
+    setSubmission('idle');
+  }, [voteKey, mySeat, myStatus, connected]);
+
+  React.useLayoutEffect(() => {
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const current = Date.now();
+      setNow(current);
+      const left = expiresAt - current;
+      if (left > 0) timer = window.setTimeout(refresh, left % 1000 || 1000);
     };
-  }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, [expiresAt]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
+  const remaining = Math.max(0, expiresAt - now);
+  const seconds = Math.ceil(remaining / 1000);
+  const rejected = Object.values(vote.votes).includes('reject');
+  const disabled = !connected || !remaining || rejected || myStatus !== 'pending' || submission === 'sending';
+  const submit = (agree: boolean) => {
+    if (disabled || sending.current || Date.now() >= expiresAt) return;
+    sending.current = true;
+    soundEngine.playClick();
+    const sent = onVote(agree, voteId);
+    sending.current = sent;
+    setSubmission(sent ? 'sending' : 'failed');
+  };
 
-  const myStatus = vote.votes[mySeat] || 'pending';
-  const remainSec = Math.max(0, Math.ceil((vote.expiresAt - nowMs) / 1000));
-  const totalSec = Math.max(30, totalSecRef.current.totalSec);
-  const pct = Math.max(0, Math.min(100, (remainSec / totalSec) * 100));
+  let message = '请选择是否解散';
+  if (!connected) message = '正在重连，等待同步';
+  else if (rejected) message = '有人拒绝，继续牌局';
+  else if (!remaining) message = '已到期，等待结果';
+  else if (myStatus === 'agree') message = '已同意，等待其他玩家';
+  else if (!myStatus) message = '等待同步表决状态';
+  else if (submission === 'sending') message = '已发送，等待确认';
+  else if (submission === 'failed') message = '发送失败，请重试';
 
   return (
     <ModalShell
-      title="申请解散房间"
-      subtitle={`玩家「${vote.initiatorName}」发起解散表决 · 剩余 ${remainSec} 秒`}
+      title="解散房间表决"
       onClose={() => {}}
       hideClose
-      width={440}
+      width={520}
       footer={
-        myStatus === 'pending' ? (
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onVote(false);
-              }}
-              className="btn-wood"
-              style={{ padding: '7px 22px', fontSize: 13 }}
-            >
-              拒绝继续打
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onVote(true);
-              }}
-              className="btn-red"
-              style={{ padding: '7px 22px', fontSize: 13 }}
-            >
-              同意解散
-            </button>
+        <div style={{ display: 'grid', gap: short ? 5 : 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+            <span role="status" style={{ fontSize: 13, color: submission === 'failed' ? '#ffb4a3' : '#fff0ca' }}>
+              {message}
+            </span>
+            <strong role="timer" style={{ fontSize: 14, color: seconds <= 5 ? '#ffad91' : '#fde68a', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+              剩余 {seconds} 秒
+            </strong>
           </div>
-        ) : (
-          <div style={{ textAlign: 'center', fontSize: 12, color: '#fde68a', fontWeight: 700 }}>
-            您已表决，等待其他牌友响应...
+          {durationMs && durationMs > 0 ? (
+            <div style={{ height: 4, borderRadius: 4, background: '#150904', overflow: 'hidden' }}>
+              <div style={{ height: '100%', width: `${Math.min(100, remaining / durationMs * 100)}%`, background: seconds <= 5 ? '#fa8066' : '#f5cb5c' }} />
+            </div>
+          ) : null}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            {[false, true].map(agree => (
+              <button
+                key={String(agree)}
+                type="button"
+                disabled={disabled}
+                onClick={() => submit(agree)}
+                className={agree ? 'btn-red' : 'btn-wood'}
+                style={{ minHeight: 44, padding: '6px 4px', fontSize: 15, opacity: disabled ? 0.6 : 1, touchAction: 'manipulation' }}
+              >
+                {agree ? '同意解散' : '拒绝解散'}
+              </button>
+            ))}
           </div>
-        )
+        </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {/* Golden Countdown Progress Bar */}
-        <div
-          style={{
-            width: '100%',
-            height: 6,
-            borderRadius: 999,
-            background: 'rgba(0,0,0,0.48)',
-            border: '1px solid rgba(245,203,92,0.42)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              height: '100%',
-              background: 'linear-gradient(90deg, #b91c1c 0%, #f59e0b 50%, #fef08a 100%)',
-              transformOrigin: 'left center',
-              transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`,
-              transition: 'transform 0.5s linear',
-            }}
-          />
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isNarrowPortrait ? '1fr' : '1fr 1fr',
-            gap: isNarrowPortrait ? 6 : 8,
-          }}
-        >
-          {seats.map((s) => {
-            const st = vote.votes[s.seatIndex] || 'pending';
+      <div style={{ display: 'grid', gap: short ? 7 : 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: vp.width <= 480 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: short ? 5 : 8 }}>
+          {seats.map(seat => {
+            const status = vote.votes[seat.seatIndex];
+            const mine = seat.seatIndex === mySeat;
+            const initiator = seat.seatIndex === vote.initiatorSeat;
+            const nickname = seat.nickname || (initiator && vote.initiatorName) || `座位${seat.seatIndex + 1}`;
+            const color = status === 'agree' ? '#86efac' : status === 'reject' ? '#ffac9c' : '#fef08a';
             return (
               <div
-                key={s.seatIndex}
+                key={seat.seatIndex}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  padding: isNarrowPortrait ? '5px 10px' : '6px 9px',
-                  minHeight: isNarrowPortrait ? 38 : undefined,
-                  borderRadius: 10,
-                  background: 'rgba(0,0,0,0.34)',
-                  border:
-                    st === 'agree'
-                      ? '1px solid rgba(74,222,128,0.45)'
-                      : st === 'reject'
-                        ? '1px solid rgba(248,113,113,0.45)'
-                        : '1px solid rgba(230,182,71,0.25)',
-                  fontSize: 12,
+                  display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
+                  padding: short ? '4px 7px' : '8px', borderRadius: 10,
+                  background: mine ? 'rgba(146, 64, 14, 0.4)' : 'rgba(0,0,0,0.34)',
+                  border: `1px solid ${mine ? '#f5cb5c' : 'rgba(230,182,71,0.3)'}`,
+                  fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                  <PlayerAvatar seed={s.avatar || s.userId} name={s.nickname} size={isNarrowPortrait ? 26 : 28} isDealer={s.isDealer} />
-                  <span style={{ color: '#fff6df', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {s.nickname}
+                <PlayerAvatar seed={seat.avatar || seat.userId} name={nickname} size={short ? 24 : 30} />
+                <span title={nickname} style={{ flex: 1, minWidth: 0, color: '#fff6df', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {nickname}
+                </span>
+                {(mine || initiator) && (
+                  <span style={{ color: '#fde68a', fontSize: 12 }}>
+                    {mine && '本人'}{mine && initiator && '·'}{initiator && '发起人'}
                   </span>
-                </div>
-                <span
-                  style={{
-                    color: st === 'agree' ? '#86efac' : st === 'reject' ? '#fecaca' : '#fef08a',
-                    background:
-                      st === 'agree'
-                        ? 'rgba(21, 128, 61, 0.34)'
-                        : st === 'reject'
-                          ? 'rgba(185, 28, 28, 0.36)'
-                          : 'rgba(146, 64, 14, 0.34)',
-                    border:
-                      st === 'agree'
-                        ? '1px solid rgba(74, 222, 128, 0.55)'
-                        : st === 'reject'
-                          ? '1px solid rgba(248, 113, 113, 0.55)'
-                          : '1px solid rgba(253, 224, 71, 0.48)',
-                    borderRadius: 999,
-                    padding: '1.5px 8px',
-                    fontWeight: 800,
-                    fontSize: 10.5,
-                    lineHeight: 1.35,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                  }}
-                >
-                  {st === 'agree' ? '✓ 同意' : st === 'reject' ? '✕ 拒绝' : '表决中'}
+                )}
+                <span style={{ color, fontSize: 12 }}>
+                  {status === 'agree' ? '已同意' : status === 'reject' ? '已拒绝' : '待表决'}
                 </span>
               </div>
             );
           })}
+        </div>
+        <div style={{ color: '#fff0ca', fontSize: 13, lineHeight: short ? 1.45 : 1.65 }}>
+          <div><strong style={{ color: '#fde68a' }}>超时或离线默认同意</strong>，一人拒绝即继续牌局。</div>
+          <div>解散后仅结算已完成的局。</div>
+          <div>表决期间，手动操作倒计时暂停，自动托管继续。</div>
         </div>
       </div>
     </ModalShell>

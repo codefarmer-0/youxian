@@ -257,10 +257,11 @@ export function attachWebSocketServer(params: {
             rooms.handleNextRound(user.id, msg.expectedRound, msg.roomId);
             break;
           case 'REQUEST_DISSOLVE':
-            rooms.requestDissolve(user.id);
+            rooms.requestDissolve(user.id, msg.roomId);
             break;
           case 'VOTE_DISSOLVE':
-            rooms.voteDissolve(user.id, Boolean(msg.agree));
+            if (typeof msg.agree !== 'boolean') throw new HttpError(400, 'BAD_REQUEST', '解散表决选项无效');
+            rooms.voteDissolve(user.id, msg.agree, msg.roomId, msg.voteId);
             break;
           case 'TOGGLE_AUTO_PLAY':
             if (typeof msg.enabled !== 'boolean') throw new HttpError(400, 'BAD_REQUEST', '托管状态无效');

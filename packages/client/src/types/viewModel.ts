@@ -190,6 +190,8 @@ export interface FlyingPropVM {
 }
 
 export interface DismissVoteVM {
+  voteId?: string;
+  durationMs?: number;
   initiatorSeat: number;
   initiatorName: string;
   expiresAt: number;

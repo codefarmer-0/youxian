@@ -1,18 +1,18 @@
 {
-  "version": "2.11.14",
-  "versionCode": 34,
+  "version": "2.11.15",
+  "versionCode": 35,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "牌桌区分超时托管和主动托管，断线重连后可直接接管牌局。",
-    "优化最后五秒倒计时，切回前台时刷新剩余时间，改善小屏接管按钮。",
-    "托管请求按房间核对，重复开关返回确认，接管后清除超时提示。"
+    "好友房和茶楼表决期间暂停手动操作倒计时，拒绝解散后恢复剩余时间。",
+    "修复跨局解散倒计时失效，避免重复投票、迟到票影响新表决。",
+    "优化解散弹窗，展示发起人、各座投票状态、表决期限和结算范围。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=f8b10426c4b8",
-  "sizeBytes": 6718848,
-  "sha256": "f8b10426c4b8128b1d959803664712909ba69497717ac79bf1f0a2bfc89f9ed8",
-  "builtAt": "2026-12-13T09:34:00Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=f2fa57d8f6bd",
+  "sizeBytes": 6719515,
+  "sha256": "f2fa57d8f6bd35191814533fbc71c0662f13a0b4808330ea5bae160f5acadf3a",
+  "builtAt": "2026-12-13T10:29:22Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

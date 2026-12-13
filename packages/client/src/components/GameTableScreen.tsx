@@ -103,7 +103,7 @@ interface GameTableScreenProps {
   onSendPropChat: (propId: string, targetSeat: SeatIndex) => void;
   onVoiceError: (message: string) => void;
   onRequestDismiss: () => void;
-  onVoteDismiss: (agree: boolean) => void;
+  onVoteDismiss: (agree: boolean, voteId?: string) => boolean;
   onLeaveTable: () => void;
   onUpdateAudio: (patch: Partial<AudioSettings>) => void;
   onOpenQuickScoring: () => void;
@@ -6396,7 +6396,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {state.dismissVote && (
         <Suspense fallback={null}>
           <DismissVoteModal
+            key={state.dismissVote.voteId}
             vote={state.dismissVote}
+            connected={state.connectionStatus === 'connected'}
             seats={state.seats}
             mySeat={state.mySeat}
             onVote={onVoteDismiss}

@@ -66,6 +66,7 @@ interface InternalRoom {
   players: [RoomPlayerInfo | null, RoomPlayerInfo | null, RoomPlayerInfo | null, RoomPlayerInfo | null];
   gameState: GameState | null;
   turnDeadlineAt: number | null;
+  pausedTurnMs?: number;
   dissolveVote: DissolveVoteState | null;
   nextRoundReadySeats: Set<SeatIndex>;
   createdAt: number;
@@ -1012,8 +1013,9 @@ export class RoomManager implements RoomApiHooks {
     this.schedulePendingAiActions(room);
   }
 
-  public requestDissolve(userId: string): void {
+  public requestDissolve(userId: string, roomId?: string): void {
     const room = this.requireUserRoom(userId);
+    if (roomId !== undefined && roomId !== room.roomId) return;
     const seat = this.findUserSeat(room, userId);
     if (seat === null) return;
 
@@ -1049,9 +1051,19 @@ export class RoomManager implements RoomApiHooks {
       }
     }
 
+    const now = Date.now();
+    // The vote covers manual controls. Preserve the remaining time for this decision.
+    if (room.turnTimer && room.turnDeadlineAt !== null) {
+      room.pausedTurnMs = Math.max(1, room.turnDeadlineAt - now);
+      clearTimeout(room.turnTimer);
+      room.turnTimer = null;
+      room.turnDeadlineAt = null;
+    }
     room.dissolveVote = {
+      voteId: randomId('vote'),
+      durationMs: this.config.dissolveTimeoutMs,
       initiatorSeat: seat,
-      expiresAt: Date.now() + this.config.dissolveTimeoutMs,
+      expiresAt: now + this.config.dissolveTimeoutMs,
       votes,
     };
 
@@ -1066,13 +1078,18 @@ export class RoomManager implements RoomApiHooks {
     }
   }
 
-  public voteDissolve(userId: string, agree: boolean): void {
+  public voteDissolve(userId: string, agree: boolean, roomId?: string, voteId?: string): void {
     const room = this.requireUserRoom(userId);
-    if (!room.dissolveVote) return;
+    const vote = room.dissolveVote;
+    if (!vote || (roomId !== undefined && room.roomId !== roomId)) return;
+    if (voteId !== undefined && voteId !== vote.voteId) return;
+    if (Date.now() >= vote.expiresAt) {
+      this.finalizeDissolve(room);
+      return;
+    }
     const seat = this.findUserSeat(room, userId);
-    if (seat === null) return;
-
-    room.dissolveVote.votes[seat] = agree ? 'AGREE' : 'REJECT';
+    if (seat === null || vote.votes[seat] !== 'PENDING') return;
+    vote.votes[seat] = agree ? 'AGREE' : 'REJECT';
     this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: room.dissolveVote });
     this.checkDissolveOutcome(room);
   }
@@ -1632,7 +1649,8 @@ export class RoomManager implements RoomApiHooks {
 
   private advanceToNextRound(room: InternalRoom): void {
     if (!room.gameState || room.gameState.phase !== 'ROUND_END') return;
-    this.clearRoomTimers(room);
+    // An active room vote keeps its original deadline across round boundaries.
+    this.clearTurnTimers(room);
 
     const prevState = room.gameState;
     room.currentRoundSeed = prevState.rngState;
@@ -1896,7 +1914,13 @@ export class RoomManager implements RoomApiHooks {
   }
 
   private startHumanTurnTimer(room: InternalRoom): void {
-    const timeoutMs = Math.min(this.config.turnTimeoutMs, room.config.turnTimeoutSec * 1000);
+    const timeoutMs = room.pausedTurnMs ?? Math.min(this.config.turnTimeoutMs, room.config.turnTimeoutSec * 1000);
+    if (room.dissolveVote) {
+      room.pausedTurnMs = timeoutMs;
+      room.turnDeadlineAt = null;
+      return;
+    }
+    delete room.pausedTurnMs;
     room.turnDeadlineAt = Date.now() + timeoutMs;
     room.turnTimer = setTimeout(() => this.handleTurnTimeout(room), timeoutMs);
   }
@@ -2082,13 +2106,18 @@ export class RoomManager implements RoomApiHooks {
   private checkDissolveOutcome(room: InternalRoom): void {
     if (!room.dissolveVote) return;
     const values = Object.values(room.dissolveVote.votes);
-    if (values.includes('REJECT')) {
+    const rejectedBy = ALL_SEATS.find(seat => room.dissolveVote?.votes[seat] === 'REJECT');
+    if (rejectedBy !== undefined) {
       if (room.dissolveTimer) {
         clearTimeout(room.dissolveTimer);
         room.dissolveTimer = null;
       }
       room.dissolveVote = null;
-      this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: null, dissolved: false });
+      this.broadcastToRoom(room, { type: 'DISSOLVE_UPDATE', vote: null, dissolved: false, rejectedBy });
+      if (room.pausedTurnMs !== undefined) {
+        this.startHumanTurnTimer(room);
+        this.broadcastSanitizedGameState(room);
+      }
       return;
     }
     if (values.every((v) => v === 'AGREE')) {
@@ -2125,6 +2154,7 @@ export class RoomManager implements RoomApiHooks {
   }
 
   private clearTurnTimers(room: InternalRoom): void {
+    delete room.pausedTurnMs;
     if (room.turnTimer) {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;

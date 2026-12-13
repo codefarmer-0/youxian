@@ -406,6 +406,8 @@ export interface RoomPlayerInfo {
 }
 
 export interface DissolveVoteState {
+  voteId?: string;
+  durationMs?: number;
   initiatorSeat: SeatIndex;
   expiresAt: number;
   votes: Record<number, 'AGREE' | 'REJECT' | 'PENDING'>;

@@ -35,8 +35,8 @@ export type ClientMessage =
       expectedSeq?: number;
     }
   | { type: 'NEXT_ROUND'; expectedRound?: number; roomId?: string }
-  | { type: 'REQUEST_DISSOLVE' }
-  | { type: 'VOTE_DISSOLVE'; agree: boolean }
+  | { type: 'REQUEST_DISSOLVE'; roomId?: string }
+  | { type: 'VOTE_DISSOLVE'; agree: boolean; roomId?: string; voteId?: string }
   | { type: 'TOGGLE_AUTO_PLAY'; enabled: boolean; roomId?: string }
   | { type: 'CHAT_QUICK'; quickId: string }
   | { type: 'CHAT_EMOJI'; emojiId: string }
@@ -71,7 +71,7 @@ export type ServerMessage =
   | { type: 'ACTION_EFFECT'; payload: ActionEffectPayload }
   | { type: 'ROUND_SETTLEMENT'; result: RoundResult }
   | { type: 'MATCH_SETTLEMENT'; summary: MatchSummary }
-  | { type: 'DISSOLVE_UPDATE'; serverTime?: number; vote: DissolveVoteState | null; dissolved?: boolean; settledRounds?: number }
+  | { type: 'DISSOLVE_UPDATE'; serverTime?: number; vote: DissolveVoteState | null; dissolved?: boolean; settledRounds?: number; rejectedBy?: SeatIndex }
   | {
       type: 'CHAT_BROADCAST';
       seat: SeatIndex;
