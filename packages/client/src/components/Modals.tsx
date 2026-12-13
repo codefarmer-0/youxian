@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { GOLD_TIER_CONFIGS, type GoldTier, type SeatIndex } from '@youxian/shared';
+import {
+  ACTION_BASE_SCORES, ACTION_DISCARD_PACKAGE_SCORES, GOLD_TIER_CONFIGS,
+  HU_BASE_SCORES, HU_DISCARD_PACKAGE_SCORES, HU_TYPE_LABELS,
+  type GoldTier, type SeatIndex,
+} from '@youxian/shared';
 import {
   AI_DIFFICULTY_META,
   DEFAULT_ROOM_CONFIG,
@@ -16,6 +20,7 @@ import {
   useThemePrefs,
 } from '../utils/themePrefs';
 import { useViewport } from '../utils/fullscreen';
+import { detectWebGLSupport } from '../utils/webglSupport';
 import { APP_VERSION, APP_VERSION_CODE, type UpdateCheckResult } from '../services/updater';
 import { formatAssetAmount } from './CurrencyUI';
 import { TileSVG } from './TileSVG';
@@ -43,6 +48,8 @@ export const CreateRoomModal: React.FC<{
     baseScore: initial === DEFAULT_ROOM_CONFIG ? themePrefs.customBaseScore : (initial.baseScore || themePrefs.customBaseScore),
     aiActionDelayMs: initial.aiActionDelayMs ?? themePrefs.aiThinkDelayMs,
   });
+  const hasCustomExt = cfg.xingMode !== 'none' || cfg.maxCap !== 0 || cfg.zhongZhuang;
+  const [showExtRules, setShowExtRules] = useState<boolean>(hasCustomExt);
   const vp = useViewport();
   const isCompactH = vp.height <= 430;
   const isPortrait = vp.isNarrowPortrait;
@@ -141,8 +148,8 @@ export const CreateRoomModal: React.FC<{
 
   return (
     <ModalShell
-      title="创建攸县碰胡房间"
-      subtitle={isCompactH ? undefined : '正宗湖南攸县四人碰胡 · 自由定制房规'}
+      title="创建闲逸碰胡房间"
+      subtitle={isCompactH ? undefined : '标准闲逸碰胡四人局 · 可选扩展房规'}
       onClose={onClose}
       width={590}
       footer={
@@ -166,35 +173,63 @@ export const CreateRoomModal: React.FC<{
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
+        {/* Standard Xianyi Rules Status Bar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: isCompactH ? '4px 8px' : '6px 10px',
+            borderRadius: 9,
+            background: hasCustomExt
+              ? 'rgba(146, 64, 14, 0.28)'
+              : 'rgba(16, 104, 68, 0.28)',
+            border: hasCustomExt
+              ? '1px solid rgba(251, 191, 36, 0.45)'
+              : '1px solid rgba(110, 231, 183, 0.42)',
+            fontSize: isCompactH ? 10.5 : 11,
+            color: hasCustomExt ? '#fef08a' : '#d1fae5',
+          }}
+        >
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <strong style={{ color: hasCustomExt ? '#fde047' : '#6ee7b7' }}>
+              {hasCustomExt ? '已启用扩展房规：' : '闲逸标准规则：'}
+            </strong>
+            {hasCustomExt
+              ? `${cfg.xingMode === 'fan' ? '翻醒 ' : cfg.xingMode === 'gen' ? '跟醒 ' : ''}${cfg.zhongZhuang ? '中庄连中 ' : ''}${cfg.maxCap ? `${cfg.maxCap}封顶` : ''}`.trim()
+              : '起手坎落桌 · 碰后跑包付 · 双龙即止 · 四清主动报警'}
+          </span>
+          {hasCustomExt && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setCfg({ ...cfg, xingMode: 'none', maxCap: 0, zhongZhuang: false, lianZhong: false });
+              }}
+              style={{
+                padding: '1px 7px',
+                borderRadius: 999,
+                fontSize: 10,
+                fontWeight: 800,
+                background: 'rgba(253, 224, 71, 0.2)',
+                border: '1px solid rgba(253, 224, 71, 0.6)',
+                color: '#fef08a',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              恢复闲逸标准
+            </button>
+          )}
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
           <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>局数人数</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
             <OptionBtn active={cfg.rounds === 4} label="4人 · 4局 (快速)" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
             <OptionBtn active={cfg.rounds === 8} label="4人 · 8局 (1元宝)" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
             <OptionBtn active={cfg.rounds === 16} label="4人 · 16局 (2元宝)" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
-          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>醒牌玩法</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
-            <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒 (下张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
-            <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒 (同张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
-            <OptionBtn active={cfg.xingMode === 'none'} label="无醒" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
-          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
-            {[64, 128, 256, 0].map((cap) => (
-              <OptionBtn
-                key={cap}
-                active={cfg.maxCap === cap}
-                label={cap === 0 ? '不封顶' : `${cap}分封顶`}
-                onClick={() => setCfg({ ...cfg, maxCap: cap })}
-              />
-            ))}
           </div>
         </div>
 
@@ -222,20 +257,14 @@ export const CreateRoomModal: React.FC<{
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
-          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>特色选项</span>
+          <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>核心选项</span>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: isPortrait ? 'repeat(auto-fit, minmax(112px, 1fr))' : 'repeat(3, minmax(0, 1fr))',
+              gridTemplateColumns: isPortrait ? 'repeat(auto-fit, minmax(112px, 1fr))' : 'repeat(2, minmax(0, 1fr))',
               gap: isCompactH ? 4 : 6,
             }}
           >
-            <TogglePill
-              checked={cfg.zhongZhuang}
-              label="中庄 / 连中"
-              desc="连庄翻倍"
-              onToggle={() => setCfg({ ...cfg, zhongZhuang: !cfg.zhongZhuang, lianZhong: !cfg.zhongZhuang })}
-            />
             <TogglePill
               checked={cfg.biHu}
               label="有胡必胡"
@@ -273,11 +302,79 @@ export const CreateRoomModal: React.FC<{
 
         <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
           <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>房费支付</span>
-          <div style={{ display: 'flex', gap: isCompactH ? 5 : 7 }}>
-            <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
-            <OptionBtn active={cfg.payMode === 'aa'} label="AA均摊" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
+          <div style={{ display: 'flex', gap: isCompactH ? 5 : 7, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', gap: isCompactH ? 5 : 7 }}>
+              <OptionBtn active={cfg.payMode === 'host'} label="房主支付" onClick={() => setCfg({ ...cfg, payMode: 'host' })} />
+              <OptionBtn active={cfg.payMode === 'aa'} label="AA均摊" onClick={() => setCfg({ ...cfg, payMode: 'aa' })} />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setShowExtRules((v) => !v);
+              }}
+              style={{
+                background: 'rgba(18, 6, 4, 0.5)',
+                border: '1px solid rgba(230,182,71,0.34)',
+                borderRadius: 8,
+                padding: isCompactH ? '2.5px 8px' : '4px 10px',
+                fontSize: 11,
+                fontWeight: 700,
+                color: '#e6c57a',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {showExtRules ? '收起扩展房规 ▲' : '扩展房规（醒牌/连中/封顶）▼'}
+            </button>
           </div>
         </div>
+
+        {showExtRules && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: isCompactH ? 4 : 7,
+              padding: isCompactH ? '6px 8px' : '8px 10px',
+              borderRadius: 10,
+              background: 'rgba(12, 5, 3, 0.56)',
+              border: '1px dashed rgba(230, 182, 71, 0.34)',
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 11.5, color: '#d4b46e', fontWeight: 700 }}>醒牌玩法</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
+                <OptionBtn active={cfg.xingMode === 'none'} label="无醒 (闲逸标准)" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
+                <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒 (下张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
+                <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒 (同张加番)" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 11.5, color: '#d4b46e', fontWeight: 700 }}>单局封顶</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactH ? 5 : 7 }}>
+                {[0, 64, 128, 256].map((cap) => (
+                  <OptionBtn
+                    key={cap}
+                    active={cfg.maxCap === cap}
+                    label={cap === 0 ? '不封顶 (标准)' : `${cap}分封顶`}
+                    onClick={() => setCfg({ ...cfg, maxCap: cap })}
+                  />
+                ))}
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '76px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+              <span style={{ fontSize: isCompactH ? 11 : 11.5, color: '#d4b46e', fontWeight: 700 }}>连庄加倍</span>
+              <div>
+                <TogglePill
+                  checked={cfg.zhongZhuang}
+                  label="中庄 / 连中"
+                  desc="连庄额外翻倍（标准闲逸默认关闭）"
+                  onToggle={() => setCfg({ ...cfg, zhongZhuang: !cfg.zhongZhuang, lianZhong: !cfg.zhongZhuang })}
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </ModalShell>
   );
@@ -868,6 +965,7 @@ export const SettingsModal: React.FC<{
                   <button
                     type="button"
                     className={themePrefs.renderMode === '3d' ? 'btn-gold' : 'btn-wood'}
+                    disabled={!detectWebGLSupport()}
                     style={{ padding: '4px 11px', fontSize: 11 }}
                     onClick={() => {
                       soundEngine.playClick();
@@ -1412,7 +1510,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const isNarrow = vp.width < 520;
 
   return (
-    <ModalShell title="湖南攸县碰胡玩法说明" subtitle="正宗四人碰胡子规则图解" onClose={onClose} width={600}>
+    <ModalShell title="闲逸碰胡规则与番型" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={600}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.6, color: '#f3e5c8' }}>
         {/* 3 Segmented Tabs */}
         <div
@@ -1420,17 +1518,20 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
             gap: 5,
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
             padding: 3,
             borderRadius: 11,
-            background: 'rgba(12, 5, 3, 0.62)',
+            background: '#21100b',
             border: '1px solid rgba(236, 190, 82, 0.34)',
           }}
         >
           {(
             [
               ['deck', '字牌与发牌'],
-              ['actions', '吃碰扫跑提'],
-              ['hu', '经典胡型加番'],
+              ['actions', '局中算分'],
+              ['hu', '胡牌番型'],
             ] as const
           ).map(([id, label]) => {
             const active = tab === id;
@@ -1439,9 +1540,11 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 key={id}
                 type="button"
                 className="segmented-tab-btn"
+                aria-pressed={active}
                 data-active={active ? 'true' : undefined}
-                onClick={() => {
+                onClick={(event) => {
                   soundEngine.playClick();
+                  event.currentTarget.closest('[data-modal-scroll]')?.scrollTo(0, 0);
                   setTab(id);
                 }}
                 style={{
@@ -1468,15 +1571,18 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <TileSVG value={10} isBig={true} size="xs" />
               </div>
               <div>
-                <div style={{ color: '#fde047', fontWeight: 800, marginBottom: 2 }}>80 张传统湖南字牌（闲逸碰胡权威规则）</div>
+                <div style={{ color: '#fde047', fontWeight: 800, marginBottom: 2 }}>80 张湖南字牌</div>
                 小写「一~十」、大写「壹~拾」各 4 张。其中<strong style={{ color: '#fca5a5' }}>二、七、十 / 贰、柒、拾</strong>为朱砂红字，其余为墨黑字。
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : 'repeat(3, 1fr)', gap: 8 }}>
               {[
-                ['4 人发牌与起手分', '庄家起手 15 张（不示众）、闲家各 14 张，余 23 张底牌。起手每坎「起手摸」每人 2 倍，起手提每人 10 倍。'],
-                ['明暗展示规范', '手坎暗放不示众、暗偎全暗、亮偎「两暗一明」、提牌「三暗一明」、跑牌四张全明，严防信息泄露。'],
-                ['零胡息与五福报警', '无 15 胡息门槛；凑齐「四清」且手牌仅剩一对时自动触发「五福报警」，随后成胡按五福/跑双 40 倍大番！'],
+                ['4 人随机定庄与砌牌', '4人对局随机坐庄。庄家砌15张（最后1张不示众）、闲家各14张，留23张在墩上。起手坎每人2倍，起手提每人10倍。'],
+                ['明暗展示规范', '发完牌后坎牌展于牌桌不示众、提牌三暗一明示众；暗偎不示众、臭偎两暗一明示众、跑牌四张全明、碰/吃全明。'],
+                ['过张与吃牌下比', '吃牌后手中不能留存吃的那张牌（须下比成组）；有机会吃/碰而未吃/碰为过张，过张后不能再吃、碰；过碰后又偎为臭偎。'],
+                ['对、坎与提', '相同的两张为一对，起手三张为一坎，四张为一提。'],
+                ['一句话', '同大小的连续三张，例如四五六。二七十和贰柒拾也算一句话。'],
+                ['摸牌与胡牌', '除偎牌外，摸牌先明示。可胡牌墩摸出并明示的牌，也可胡其他人打出的牌。'],
               ].map(([t, d]) => (
                 <div key={t} style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.24)', borderRadius: 9, padding: '8px 10px', contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>{t}</div>
@@ -1488,108 +1594,15 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         )}
 
         {tab === 'actions' && (
-          <div key="rules-actions" className="tab-panel-fade" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ background: 'rgba(16, 104, 68, 0.3)', border: '1px solid rgba(110, 231, 183, 0.4)', borderRadius: 9, padding: '6px 10px', fontSize: 11.5 }}>
-              <strong style={{ color: '#6ee7b7' }}>动作优先级与有胡必胡：</strong>
-              胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；<strong>有胡必胡（默认开启）</strong>：可胡时不可过，多家同胡按自摸 &gt; 下家 &gt; 对家 &gt; 上家顺位抢胡。
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 8 }}>
-              <div style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', flexDirection: isNarrow ? 'column' : 'row', gap: isNarrow ? 6 : 9, alignItems: isNarrow ? 'flex-start' : 'center' }}>
-                <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
-                  <TileSVG value={2} isBig={true} size="xs" />
-                  <TileSVG value={7} isBig={true} size="xs" />
-                  <TileSVG value={10} isBig={true} size="xs" />
-                </div>
-                <div style={{ fontSize: 11.5, lineHeight: 1.55 }}>
-                  <strong style={{ color: '#fde047' }}>基础喜分（摸 / 放）：</strong>碰 1/3 倍 · 偎(扫) 2 倍 · 跑 4/12 倍 · 提 8 倍 · 起手摸 2 倍 · 起手提 10 倍。吃牌同张须下比，过张成臭。
-                </div>
-              </div>
-              <div style={{ background: 'rgba(18, 6, 4, 0.56)', border: '1px solid rgba(230,182,71,0.26)', borderRadius: 9, padding: '8px 10px', display: 'flex', flexDirection: isNarrow ? 'column' : 'row', gap: isNarrow ? 6 : 9, alignItems: isNarrow ? 'flex-start' : 'center' }}>
-                <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
-                  <TileSVG value={5} isBig={false} size="xs" />
-                  <TileSVG value={5} isBig={false} size="xs" />
-                  <TileSVG value={5} isBig={false} size="xs" />
-                  <TileSVG value={5} isBig={false} size="xs" />
-                </div>
-                <div style={{ fontSize: 11.5, lineHeight: 1.55 }}>
-                  <strong style={{ color: '#fde047' }}>三大 &amp; 四清喜分：</strong>已有 2 组碰/偎/坎/跑/提再碰偎为<strong>三大</strong>（碰 5/15 倍 · 偎 6 倍）；已有 3 组为<strong>四清</strong>（碰 5/30 倍 · 偎 6 倍）！
-                </div>
-              </div>
-            </div>
+          <div key="rules-actions" className="tab-panel-fade">
+            <ScoreTable kind="actions" />
+            <RuleNotes entries={actionNotes} />
           </div>
         )}
-
         {tab === 'hu' && (
-          <div key="rules-hu" className="tab-panel-fade" style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 7 }}>
-            {(
-              [
-                {
-                  title: '常规胡型（自摸 / 放炮）',
-                  body: (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
-                      <span style={{ whiteSpace: 'nowrap' }}>平胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>4/12</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>碰胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>5/15</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>偎胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>6</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>跑/破跑胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>8/24</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>提胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>12</strong></span>
-                    </div>
-                  ),
-                },
-                {
-                  title: '三大 & 四清成胡',
-                  body: (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
-                      <span style={{ whiteSpace: 'nowrap' }}>碰三大胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>9/27</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>偎三大胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>10</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>碰四清胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>9/42</strong>（包付 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>42倍</strong>）</span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>偎四清胡 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>10</strong></span>
-                    </div>
-                  ),
-                },
-                {
-                  title: '天地胡 & 特级大番',
-                  body: (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 8px', alignItems: 'baseline' }}>
-                      <span style={{ whiteSpace: 'nowrap' }}>天胡每人 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>20倍</strong>（消起手龙/坎分）</span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>地胡庄家包付 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>24倍</strong></span>
-                      <span style={{ color: 'rgba(230,182,71,0.55)' }}>·</span>
-                      <span style={{ whiteSpace: 'nowrap' }}>小七对/双龙/五福/跑双均 <strong style={{ color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>40倍</strong> 大番</span>
-                    </div>
-                  ),
-                },
-                {
-                  title: '有胡必胡 & 顺位抢胡',
-                  body: (
-                    <div style={{ lineHeight: 1.55 }}>
-                      <strong style={{ color: '#fde047' }}>有胡必胡</strong>（默认开启：可胡不可过，多家同胡按 <span style={{ whiteSpace: 'nowrap' }}>自摸 &gt; 下家 &gt; 对家 &gt; 上家</span> 顺位抢胡）；叠加红胡/黑胡/对子胡翻倍、中庄连中与翻醒/跟醒。
-                    </div>
-                  ),
-                },
-              ] as const
-            ).map(({ title, body }) => (
-              <div
-                key={title}
-                style={{
-                  background: 'rgba(18, 6, 4, 0.56)',
-                  border: '1px solid rgba(230,182,71,0.28)',
-                  borderRadius: 9,
-                  padding: '8px 10px',
-                  contentVisibility: 'auto',
-                  containIntrinsicSize: 'auto 68px',
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 4 }}>{title}</div>
-                <div style={{ fontSize: 11, color: '#f3e5c8', lineHeight: 1.55 }}>{body}</div>
-              </div>
-            ))}
+          <div key="rules-hu" className="tab-panel-fade">
+            <ScoreTable kind="hu" />
+            <RuleNotes entries={huNotes} />
           </div>
         )}
       </div>
@@ -1826,9 +1839,9 @@ export const OfflineSetupModal: React.FC<{
                 <OptionBtn active={cfg.rounds === 8} label="8局" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
                 <OptionBtn active={cfg.rounds === 16} label="16局" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
                 <span aria-hidden="true" style={{ width: 1, height: 14, background: 'rgba(245, 203, 92, 0.34)' }} />
+                <OptionBtn active={cfg.xingMode === 'none'} label="无醒(标准)" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
                 <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
                 <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
-                <OptionBtn active={cfg.xingMode === 'none'} label="无醒" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
               </div>
             </div>
 
@@ -1858,11 +1871,11 @@ export const OfflineSetupModal: React.FC<{
             <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
               <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>单局封顶</span>
               <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap' }}>
-                {[64, 128, 256, 0].map((cap) => (
+                {[0, 64, 128, 256].map((cap) => (
                   <OptionBtn
                     key={cap}
                     active={cfg.maxCap === cap}
-                    label={cap === 0 ? '不封顶' : `${cap}分封顶`}
+                    label={cap === 0 ? '不封顶(标准)' : `${cap}分封顶`}
                     onClick={() => setCfg({ ...cfg, maxCap: cap })}
                   />
                 ))}
@@ -1997,119 +2010,84 @@ export const OnlineRequiredModal: React.FC<{
   </ModalShell>
 );
 
-/* ===== 牌桌牌型速查浮窗 (In-Table Quick Scoring Reference — 闲逸碰胡权威倍数表) ===== */
-const SCORING_ACTION_ITEMS = [
-  ['起手摸(坎) / 起手提', '2倍 / 10倍', false],
-  ['碰(摸/放) · 偎(扫)', '1/3倍 · 2倍', false],
-  ['跑(摸/放) · 提', '4/12倍 · 8倍', false],
-  ['碰三大 / 偎三大', '5/15倍 · 6倍', false],
-  ['碰四清 / 偎四清', '5/30倍 · 6倍', true],
+const paoNote = ['碰后跑', '原先碰的是打出的牌，再跑由原出牌者付 12 倍。'] as const;
+const actionNotes = [
+  ['吃牌', '上家出的牌或自己摸的牌，无人胡、跑、碰且上家未吃时，可组成同大小的顺子、二七十、贰柒拾或绞牌。吃后同牌须全部成组上桌。'],
+  ['绞牌', '同点数的两大一小或两小一大，例如九九玖。'],
+  ['碰与偎', '手中有一对，别人打出或摸出同牌可碰，三张明。自己摸到必须偎，三张暗。过碰后再偎为臭偎，两暗一明。'],
+  ['跑与提', '已有坎或偎，别人打出或摸出同牌即跑，自己摸到则提。已碰再从牌墩摸到同牌也跑。跑四明，提三暗一明。'],
+  paoNote,
+  ['三大与四清', '已有两组碰、偎、坎或跑，再碰或偎为三大。已有三组，再碰或偎为四清。'],
 ] as const;
 
-const SCORING_HU_ITEMS = [
-  ['平胡 / 碰胡 / 偎胡', '4/12 · 5/15 · 6', false],
-  ['跑(破跑)胡 / 提胡', '8/24 · 12倍', false],
-  ['碰三大胡 / 偎三大胡', '9/27 · 10倍', true],
-  ['碰四清胡 / 偎四清胡', '9/42 · 10倍', true],
-  ['天胡 / 地胡', '20倍 / 庄包24', true],
-  ['小七对 / 双龙 / 五福 / 跑双', '40倍大番', true],
-  ['红胡 / 黑胡 / 连中 / 翻醒', '翻倍 + 醒牌加分', false],
+const huNotes = [
+  ['五福胡', '四组碰、偎或坎后手余一对，报警后对子成胡为五福，已有牌组升级按跑胡或提胡结算。未报警算平胡。'],
+  ['跑胡', '摸牌跑胡每人付 8 倍。打出或碰后跑胡由出牌者付 24 倍。'],
+  ['小七对与双龙', '起手七对为小七对，出现两组四张相同的牌为双龙，均立即结束本局。'],
+  ['天胡与地胡', '庄家起手胡为天胡，消龙消坎。闲家胡庄家打出的第一张为地胡，由庄家支付。'],
 ] as const;
+
+function RuleNotes({ entries }: { entries: readonly (readonly [string, string])[] }) {
+  return entries.map(([title, text]) => (
+    <div key={title} style={{ marginTop: 7 }}>
+      <strong style={{ color: '#f5cb5c', marginRight: 8 }}>{title}</strong>{text}
+    </div>
+  ));
+}
+
+const actionLabels: Record<keyof typeof ACTION_BASE_SCORES, string> = {
+  OPENING_KAN: '起手坎', OPENING_TI: '起手提',
+  PENG: '碰牌', SAO: '偎牌', PAO: '跑牌', TI: '提牌',
+  PENG_SAN_DA: '碰三大', SAO_SAN_DA: '偎三大',
+  PENG_SI_QING: '碰四清', SAO_SI_QING: '偎四清',
+};
+const huTypes = [
+  'PING_HU', 'PENG_HU', 'SAO_HU', 'PAO_HU', 'TI_HU',
+  'PENG_SAN_DA_HU', 'SAO_SAN_DA_HU', 'PENG_SI_QING_HU', 'SAO_SI_QING_HU',
+  'DI_HU', 'TIAN_HU', 'QI_XIAO_DUI', 'SHUANG_LONG', 'WU_FU',
+] as const;
+const scoreRows = {
+  actions: (Object.keys(actionLabels) as Array<keyof typeof actionLabels>).map(key => ({
+    label: actionLabels[key], each: ACTION_BASE_SCORES[key], payer: ACTION_DISCARD_PACKAGE_SCORES[key],
+  })),
+  hu: huTypes.map(key => ({
+    label: HU_TYPE_LABELS[key], each: key === 'DI_HU' ? undefined : HU_BASE_SCORES[key], payer: HU_DISCARD_PACKAGE_SCORES[key],
+  })),
+};
+
+function ScoreTable({ kind }: { kind: keyof typeof scoreRows }) {
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center', fontSize: 12, lineHeight: '23px', fontVariantNumeric: 'tabular-nums' }}>
+      <thead style={{ background: '#5a2817', color: '#ffe3a2' }}>
+        <tr>
+          <th scope="col">{kind === 'actions' ? '起手与局中' : '胡牌番型'}</th>
+          <th scope="col">每家付</th>
+          <th scope="col">出牌者付</th>
+        </tr>
+      </thead>
+      <tbody>
+        {scoreRows[kind].map(({ label, each, payer }, index) => (
+          <tr key={label} style={{ background: index % 2 ? 'rgba(255,216,133,0.06)' : 'rgba(20,6,2,0.38)' }}>
+            <th scope="row" style={{ fontWeight: 600 }}>{label}</th>
+            <td style={{ color: each ? '#a7f3d0' : '#b59b81' }}>{each ? each + ' 倍' : '—'}</td>
+            <td style={{ color: payer ? '#ffda80' : '#b59b81' }}>{payer ? payer + ' 倍' : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const vp = useViewport();
-  const isShort = vp.height <= 430;
-  const isSingleCol = vp.width <= 540;
-  const renderRow = ([name, val, highlight]: readonly [string, string, boolean]) => (
-    <div
-      key={name}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 6,
-        minWidth: 0,
-        padding: isShort ? '3.5px 7px' : '5px 8px',
-        borderRadius: 8,
-        background: highlight
-          ? 'linear-gradient(95deg, rgba(138, 22, 20, 0.46), rgba(58, 16, 10, 0.62))'
-          : 'rgba(18, 6, 4, 0.58)',
-        border: highlight
-          ? '1px solid rgba(248, 113, 113, 0.58)'
-          : '1px solid rgba(230,182,71,0.28)',
-      }}
-    >
-      <span
-        style={{
-          fontWeight: 700,
-          color: '#fff6df',
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          minWidth: 0,
-          fontSize: isShort ? 10.5 : 11,
-        }}
-      >
-        {name}
-      </span>
-      <span
-        style={{
-          background: highlight ? 'rgba(185, 28, 28, 0.65)' : 'rgba(180, 115, 22, 0.28)',
-          border: highlight ? '1px solid #fde047' : '1px solid rgba(245, 203, 92, 0.45)',
-          color: highlight ? '#fffbeb' : '#fde047',
-          fontWeight: 800,
-          fontSize: isShort ? 9.5 : 10,
-          fontVariantNumeric: 'tabular-nums',
-          padding: '1px 6px',
-          borderRadius: 999,
-          whiteSpace: 'nowrap',
-          flexShrink: 0,
-        }}
-      >
-        {val}
-      </span>
-    </div>
-  );
-
   return (
-    <ModalShell title="攸县碰胡 · 闲逸权威倍数速查" subtitle="自摸=每人给 · 放炮=出牌者包付 · 不中断牌局" onClose={onClose} width={590}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 5 : 8, fontSize: 11, color: '#f5e4c3' }}>
-        <div
-          style={{
-            background: 'rgba(16, 104, 68, 0.3)',
-            border: '1px solid rgba(110, 231, 183, 0.4)',
-            borderRadius: 8,
-            padding: isShort ? '4px 8px' : '5px 10px',
-            fontSize: isShort ? 10.5 : 11.5,
-          }}
-        >
-          <strong style={{ color: '#6ee7b7' }}>优先级与亮牌：</strong>
-          胡 &gt; 提(三暗一明) &gt; 跑(全明) &gt; 偎/亮偎(两暗一明) &gt; 碰 &gt; 吃；四清剩一对触发「五福报警」。
+    <ModalShell title="闲逸碰胡 · 倍数速查" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={640}>
+      <div style={{ color: '#fff0d3', fontSize: 12, lineHeight: 1.6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: vp.width < 560 ? '1fr' : '1fr 1fr', gap: 12, alignItems: 'start' }}>
+          <ScoreTable kind="actions" />
+          <ScoreTable kind="hu" />
         </div>
-
-        {/* Group 1: In-Round Immediate Action Multipliers (5 items) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 3 : 5 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: '#f5cb5c', letterSpacing: 1 }}>
-            <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, rgba(245,203,92,0.5), transparent)' }} />
-            <span>局中即时动作分</span>
-            <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(245,203,92,0.5), transparent)' }} />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: isSingleCol ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
-            {SCORING_ACTION_ITEMS.map(renderRow)}
-          </div>
-        </div>
-
-        {/* Group 2: Winning Hu Fan Multipliers (7 items) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isShort ? 3 : 5 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
-            <span style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, rgba(253,224,71,0.55), transparent)' }} />
-            <span>成胡大番倍率</span>
-            <span style={{ flex: 1, height: 1, background: 'linear-gradient(270deg, rgba(253,224,71,0.55), transparent)' }} />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: isSingleCol ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: isShort ? 4 : 5 }}>
-            {SCORING_HU_ITEMS.map(renderRow)}
-          </div>
-        </div>
+        <RuleNotes entries={[paoNote, ...huNotes]} />
       </div>
     </ModalShell>
   );

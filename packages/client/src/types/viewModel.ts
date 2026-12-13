@@ -73,11 +73,11 @@ export const DEFAULT_ROOM_CONFIG: RoomConfigVM = {
   playerCount: 4,
   rounds: 8,
   baseScore: 1,
-  zhongZhuang: true,
-  lianZhong: true,
-  xingMode: 'fan',
+  zhongZhuang: false,
+  lianZhong: false,
+  xingMode: 'none',
   biHu: true,
-  maxCap: 128,
+  maxCap: 0,
   aiFill: true,
   payMode: 'host',
   mode: 'friend',
@@ -109,6 +109,8 @@ export interface SeatVM {
   score: number;
   actionScore?: number;
   wufuAlarm?: boolean;
+  pengSaoCount?: number;
+  tiPaoCount?: number;
   coins?: number;
   isDealer: boolean;
   dealerStreak: number;
@@ -134,6 +136,7 @@ export interface ActionPromptVM {
   canHu: boolean;
   canPeng: boolean;
   canChi: boolean;
+  canAlarm?: boolean;
   canPass: boolean;
   chiOptions: ChiOptionVM[];
   targetTile?: TileVM;
@@ -231,6 +234,19 @@ export interface FanItemVM {
   points?: number;
 }
 
+export interface ActionScoreLineVM {
+  seq: number;
+  seat: number;
+  actorName: string;
+  payerName?: string;
+  label: string;
+  isPackagePay: boolean;
+  tileLabel?: string;
+  tileIsRed?: boolean;
+  gain: number;
+  deltas: [number, number, number, number];
+}
+
 export interface RoundSettlementVM {
   roundNumber: number;
   totalRounds: number;
@@ -241,7 +257,10 @@ export interface RoundSettlementVM {
   winType: string;
   huTypes?: string[];
   totalFan: number;
+  baseHuScore?: number;
+  perOpponentHuScore?: number;
   fanBreakdown: FanItemVM[];
+  actionScoreLines?: ActionScoreLineVM[];
   xingTile?: TileVM;
   xingCount?: number;
   winnerHand: TileVM[];
@@ -252,6 +271,8 @@ export interface RoundSettlementVM {
     nickname: string;
     avatar: string;
     delta: number;
+    actionDelta?: number;
+    huDelta?: number;
     totalScore: number;
     isDealer: boolean;
     dealerStreak: number;
@@ -270,6 +291,8 @@ export interface FinalSettlementVM {
     huCount: number;
     maxFan: number;
     lianZhongCount: number;
+    tiPaoCount?: number;
+    dianPaoCount?: number;
     isBigWinner: boolean;
   }[];
 }

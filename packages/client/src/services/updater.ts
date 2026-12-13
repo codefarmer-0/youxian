@@ -3,9 +3,9 @@ import { getApiBaseUrl, isNativeCapacitorApp } from './serverConfig';
 const _envVersion = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim();
 const _envCode = Number(import.meta.env.VITE_APP_VERSION_CODE);
 
-export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.10.0';
+export const APP_VERSION = _envVersion && _envVersion.length > 0 ? _envVersion : '2.11.0';
 export const APP_VERSION_CODE =
-  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 19;
+  Number.isFinite(_envCode) && _envCode > 0 ? Math.floor(_envCode) : 20;
 export const PUBLIC_LATEST_MANIFEST_URL = 'https://youxianserver.petsanything.com/apk/latest.json';
 export const FALLBACK_LATEST_MANIFEST_URL = 'https://fail2banclientaws4.petsanything.com/apk/latest.json';
 
@@ -214,7 +214,17 @@ export async function applyWebUpdateReload(): Promise<void> {
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     if (reg?.waiting) {
-      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      const waiting = reg.waiting;
+      await new Promise<void>(resolve => {
+        const done = () => {
+          clearTimeout(timer);
+          navigator.serviceWorker.removeEventListener('controllerchange', done);
+          resolve();
+        };
+        const timer = window.setTimeout(done, 5000);
+        navigator.serviceWorker.addEventListener('controllerchange', done);
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+      });
     }
   } catch {
     // ignore

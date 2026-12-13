@@ -72,6 +72,7 @@ export const RoundResultModal: React.FC<{
   const isUltraNarrowW = vp.width <= 720;
   const isPortraitW = vp.width < 600;
   const [copiedToast, setCopiedToast] = useState(false);
+  const [showActionLedger, setShowActionLedger] = useState(false);
   let revealTileCounter = 0;
 
   const crestSrc = result.isDraw
@@ -81,14 +82,36 @@ export const RoundResultModal: React.FC<{
       : './art/crest_defeat_bamboo.webp';
   const crestAlt = result.isDraw ? '黄庄云纹青玉头徽' : isMeWin ? '胡牌荣耀头徽' : '墨竹古铜头徽';
 
+  const winnerDeltaObj =
+    result.winnerSeat !== null
+      ? result.playerDeltas.find((p) => p.seatIndex === result.winnerSeat)
+      : undefined;
+  const winnerHuGain = winnerDeltaObj?.huDelta ?? 0;
+  const isPackageWin =
+    !result.isDraw && result.loserSeat !== null && result.loserSeat !== undefined;
+  const primaryWinLabel = result.winType.split(' · ')[0] || '胡牌';
+  const ribbonBadgeText = result.isDraw
+    ? undefined
+    : isPackageWin && winnerHuGain > 0
+      ? `${primaryWinLabel} · 包付${winnerHuGain}分${result.totalFan > 1 ? ` (×${result.totalFan})` : ''}`
+      : result.perOpponentHuScore && result.perOpponentHuScore > 0
+        ? `${primaryWinLabel} · 每人${result.perOpponentHuScore}分${result.totalFan > 1 ? ` (×${result.totalFan})` : ''}`
+        : `${result.winType}${result.totalFan > 1 ? ` · ×${result.totalFan}` : ''}`;
+
   const handleCopyReport = () => {
     soundEngine.playClick();
     const scoreLines = result.playerDeltas
-      .map((p) => `${p.nickname} ${p.delta >= 0 ? `+${p.delta}` : p.delta}（总${p.totalScore}）`)
+      .map((p) => {
+        const sub =
+          p.actionDelta && p.actionDelta !== 0
+            ? `[喜${p.actionDelta > 0 ? `+${p.actionDelta}` : p.actionDelta}/胡${(p.huDelta ?? 0) > 0 ? `+${p.huDelta}` : (p.huDelta ?? 0)}]`
+            : '';
+        return `${p.nickname} ${p.delta >= 0 ? `+${p.delta}` : p.delta}${sub}（总${p.totalScore}）`;
+      })
       .join(' | ');
     const summary = result.isDraw
-      ? `【湘韵·攸县碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 黄庄流局\n${scoreLines}`
-      : `【湘韵·攸县碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 ${result.winnerName} 胡牌（${result.winType} · ${result.totalFan}番）\n${scoreLines}`;
+      ? `【闲逸碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 黄庄流局\n${scoreLines}`
+      : `【闲逸碰胡】第 ${result.roundNumber}/${result.totalRounds} 局 ${result.winnerName} ${ribbonBadgeText || result.winType}\n${scoreLines}`;
     navigator.clipboard?.writeText(summary).catch(() => {});
     setCopiedToast(true);
     window.setTimeout(() => setCopiedToast(false), 1800);
@@ -150,7 +173,7 @@ export const RoundResultModal: React.FC<{
                 </>
               )
             }
-            badgeText={!result.isDraw ? `${result.winType} · ${result.totalFan}番` : undefined}
+            badgeText={ribbonBadgeText}
             rightText={`${baseScore ? `底分${baseScore} · ` : ''}第 ${result.roundNumber} / ${result.totalRounds} 局`}
           />
 
@@ -363,6 +386,25 @@ export const RoundResultModal: React.FC<{
                       </span>
                     );
                   })}
+                  {result.huTypes?.includes('TIAN_HU') && (
+                    <span
+                      className="fan-chip-enter"
+                      style={
+                        {
+                          background: 'rgba(16, 84, 58, 0.68)',
+                          border: '1px solid rgba(110, 231, 183, 0.52)',
+                          borderRadius: 6,
+                          padding: '2px 8px',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          color: '#d1fae5',
+                          '--chip-delay': '260ms',
+                        } as React.CSSProperties
+                      }
+                    >
+                      天胡消龙消坎
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -509,6 +551,51 @@ export const RoundResultModal: React.FC<{
                             </span>
                           )}
                         </div>
+                        {((p.actionDelta !== undefined && p.actionDelta !== 0) ||
+                          (!result.isDraw && p.huDelta !== undefined && p.huDelta !== 0)) && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              marginTop: 2,
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              fontVariantNumeric: 'tabular-nums',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {p.actionDelta !== undefined && p.actionDelta !== 0 && (
+                              <span
+                                style={{
+                                  color: p.actionDelta > 0 ? '#a7f3d0' : '#fecaca',
+                                  background: 'rgba(0,0,0,0.34)',
+                                  border: '1px solid rgba(245, 203, 92, 0.24)',
+                                  borderRadius: 4,
+                                  padding: '0 4px',
+                                  lineHeight: '13px',
+                                }}
+                              >
+                                喜{p.actionDelta > 0 ? `+${p.actionDelta}` : p.actionDelta}
+                              </span>
+                            )}
+                            {!result.isDraw && p.huDelta !== undefined && p.huDelta !== 0 && (
+                              <span
+                                style={{
+                                  color: p.huDelta > 0 ? '#fef08a' : '#fca5a5',
+                                  background: 'rgba(0,0,0,0.34)',
+                                  border: '1px solid rgba(245, 203, 92, 0.24)',
+                                  borderRadius: 4,
+                                  padding: '0 4px',
+                                  lineHeight: '13px',
+                                }}
+                              >
+                                胡{p.huDelta > 0 ? `+${p.huDelta}` : p.huDelta}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                     {!isNarrowW && (
@@ -529,6 +616,123 @@ export const RoundResultModal: React.FC<{
                 );
               })}
             </div>
+
+            {/* Collapsible In-Round Action Score Ledger (起手坎/提 · 碰/偎/跑/提 · 三大/四清) */}
+            {result.actionScoreLines && result.actionScoreLines.length > 0 && (
+              <div
+                style={{
+                  borderRadius: 10,
+                  background: 'rgba(18, 6, 4, 0.52)',
+                  border: '1px solid rgba(230, 182, 71, 0.28)',
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowActionLedger((v) => !v);
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: isCompactH ? '5px 10px' : '6px 12px',
+                    background: 'rgba(42, 16, 8, 0.45)',
+                    border: 'none',
+                    color: '#fde68a',
+                    fontSize: 11,
+                    fontWeight: 800,
+                  }}
+                >
+                  <span>
+                    本局动作喜分明细（共 {result.actionScoreLines.length} 笔：起手坎/提 · 碰偎跑提 · 三大四清）
+                  </span>
+                  <span style={{ color: '#cbb78e', fontSize: 10.5 }}>
+                    {showActionLedger ? '收起 ▲' : '展开 ▼'}
+                  </span>
+                </button>
+                {showActionLedger && (
+                  <div
+                    style={{
+                      padding: '6px 10px 8px',
+                      display: 'grid',
+                      gridTemplateColumns: isPortraitW ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                      gap: 5,
+                      maxHeight: isCompactH ? 110 : 150,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {result.actionScoreLines.map((line) => (
+                      <div
+                        key={line.seq}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          padding: '3.5px 7px',
+                          borderRadius: 7,
+                          background: line.isPackagePay
+                            ? 'rgba(138, 22, 20, 0.34)'
+                            : 'rgba(10, 4, 2, 0.5)',
+                          border: line.isPackagePay
+                            ? '1px solid rgba(248, 113, 113, 0.4)'
+                            : '1px solid rgba(230, 182, 71, 0.2)',
+                          fontSize: 10.5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                          {line.tileLabel && (
+                            <span
+                              style={{
+                                width: 17,
+                                height: 20,
+                                borderRadius: 3.5,
+                                background: '#faf0da',
+                                border: '1px solid #c99c4e',
+                                color: line.tileIsRed ? '#b91c1c' : '#181412',
+                                fontFamily: 'var(--font-serif)',
+                                fontSize: 10,
+                                fontWeight: 900,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {line.tileLabel}
+                            </span>
+                          )}
+                          <span style={{ color: '#fff8ea', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {line.actorName}
+                          </span>
+                          <span style={{ color: '#fde047', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                            {line.label}
+                          </span>
+                          {line.payerName && (
+                            <span style={{ color: '#fca5a5', fontSize: 9.5, whiteSpace: 'nowrap' }}>
+                              ({line.payerName}包)
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            color: '#6ee7b7',
+                            fontWeight: 900,
+                            fontVariantNumeric: 'tabular-nums',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          +{line.gain}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Footer actions */}
@@ -672,7 +876,7 @@ export const FinalResultModal: React.FC<{
           `${p.isBigWinner ? '👑' : '•'} ${p.nickname}: ${p.totalScore >= 0 ? `+${p.totalScore}` : p.totalScore}分 (胡${p.huCount}次/自摸${p.lianZhongCount}次)`,
       )
       .join('\n');
-    const text = `【湘韵·攸县碰胡】房号 ${summary.roomCode}（共 ${summary.totalRounds} 局）总结算\n${lines}`;
+    const text = `【湘韵·闲逸碰胡】房号 ${summary.roomCode}（共 ${summary.totalRounds} 局）总结算\n${lines}`;
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedToast(true);
     window.setTimeout(() => setCopiedToast(false), 1800);
@@ -919,9 +1123,10 @@ export const FinalResultModal: React.FC<{
                   >
                     <RollingScoreText delta={p.totalScore} reducedMotion={themePrefs.reducedMotion} duration={600} />
                   </div>
-                  <div style={{ fontSize: isUltraNarrowW ? 10 : 11, color: '#d7c094', lineHeight: 1.45, position: 'relative', zIndex: 2 }}>
-                    胡牌 {p.huCount} 次<br />
-                    单局最高 {p.maxFan > 0 ? `+${p.maxFan}` : p.maxFan}分 · 自摸 {p.lianZhongCount} 次
+                  <div style={{ fontSize: isUltraNarrowW ? 10 : 11, color: '#d7c094', lineHeight: 1.5, position: 'relative', zIndex: 2 }}>
+                    胡牌 {p.huCount} 次 · 自摸 {p.lianZhongCount} 次<br />
+                    单局最高 {p.maxFan > 0 ? `+${p.maxFan}` : p.maxFan}分
+                    {p.tiPaoCount !== undefined ? ` · 提跑 ${p.tiPaoCount}次` : ''}
                   </div>
                 </div>
               );

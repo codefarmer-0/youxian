@@ -1,19 +1,18 @@
 {
-  "version": "2.10.0",
-  "versionCode": 19,
+  "version": "2.11.0",
+  "versionCode": 20,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "v2.10.0 五轮深度安全与稳定性加固：服务端防 DoS 与战绩 IDOR 权限严防、联机全流程零暗牌泄漏与防软锁保护、异常损坏本地存储防白屏及 3D 降级一键恢复",
-    "3D 牌桌极限边界精修：补全 3D 竖屏与 667×375 紧凑横屏顶栏「余XX」牌墩计数零裁切、3D 对家风位徽章零裁切、联机断线重连提示条双端避让零遮挡",
-    "全站商业弹窗与异常压力打磨：排行榜底栏按 UID 精准防撞名、667×375 满资产大厅按钮防顶穿金框、茶楼新建自动选中与超长名省略、登录/签到/建房按钮触感与禁用态统一",
-    "运营后台（manager.html）桌面与移动端布局及等宽 JSON 审计精修，完整保留 73 张精绘原画与 90 条离线语音/BGM，支持从 v2.9.0 及旧版零卸载平滑覆盖升级"
+    "按闲逸碰胡规则调整起手坎、起手提、过张、臭偎与双龙，修正三大四清、五福报警及包付结算。",
+    "大厅和牌桌可查完整番型与倍数，胡牌预览、听牌提示和结算明细同步更新。",
+    "优化横竖屏牌桌、暗牌展示、离线续局与低性能设备的渲染选择。"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=a576b2b369cc",
-  "sizeBytes": 6691910,
-  "sha256": "a576b2b369cc56ec11214ab5edd1d3e8a84618cc6f03f907d3696cdcede3ebd2",
-  "builtAt": "2026-12-07T02:03:33Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=94a8302e2b1c",
+  "sizeBytes": 6699602,
+  "sha256": "94a8302e2b1c9d96edbb3570bb753727da64f995b05f286d3aaebd7b573946f9",
+  "builtAt": "2026-12-13T05:48:35Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

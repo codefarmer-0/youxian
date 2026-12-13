@@ -150,7 +150,7 @@ export const ShopModal: React.FC<{
   return (
     <ModalShell
       title="湘韵商行"
-      subtitle={`当前余额：${formatAssetAmount(coins)} 金币 · ${formatAssetAmount(roomCards)} 元宝（测试尊享版）`}
+      subtitle={`当前余额：${formatAssetAmount(coins)} 金币 · ${formatAssetAmount(roomCards)} 元宝`}
       onClose={onClose}
       width={640}
       ornament="imperial"

@@ -99,8 +99,8 @@ function addMeldVisibleCounts(
   isOwner: boolean,
   visibleCodeCounts: number[],
 ): number {
-  // 严守公平铁律：绝不偷看对手暗扫(SAO)牌面；亮偎(CHOU_SAO)两暗一明与提(TI)三暗一明均公开 tileCode
-  if (!isOwner && m.hidden === true && m.type === 'SAO') {
+  // 严守公平铁律：绝不偷看对手暗偎(SAO)与桌坎(KAN)牌面；臭偎(CHOU_SAO)两暗一明与提(TI)三暗一明均公开 tileCode
+  if (!isOwner && m.hidden === true && (m.type === 'SAO' || m.type === 'KAN')) {
     return 0;
   }
   let redCount = 0;
@@ -687,7 +687,7 @@ function evaluateTenpaiHand(
       if (id >= 0) ownedSet.add(id);
     }
     if (m.tileCode !== undefined) {
-      if (m.type === 'SAO' || m.type === 'CHOU_SAO') {
+      if (m.type === 'SAO' || m.type === 'CHOU_SAO' || m.type === 'KAN') {
         tableUpgradeCodes.add(m.tileCode);
         tableSaoCodes.add(m.tileCode);
       } else if (m.type === 'PENG') {
@@ -725,6 +725,7 @@ function evaluateTenpaiHand(
       source: 'DECK',
       isSelfDraw: true,
       enableWuFu: ctx.config.enableWuFu,
+      autoWinSpecialHand: ctx.config.autoWinSpecialHand,
       wufuAlarm,
     });
 
@@ -738,6 +739,7 @@ function evaluateTenpaiHand(
         source: 'DISCARD',
         isSelfDraw: false,
         enableWuFu: ctx.config.enableWuFu,
+        autoWinSpecialHand: ctx.config.autoWinSpecialHand,
         wufuAlarm,
       });
       if (otherCands.length > 0) {
@@ -891,7 +893,7 @@ function collectTableUpgradeCodes(melds: readonly (Meld | PublicMeld)[]): Set<Ti
   for (const m of melds) {
     if (
       m.tileCode !== undefined &&
-      (m.type === 'PENG' || m.type === 'SAO' || m.type === 'CHOU_SAO')
+      (m.type === 'PENG' || m.type === 'SAO' || m.type === 'CHOU_SAO' || m.type === 'KAN')
     ) {
       set.add(m.tileCode);
     }
@@ -1481,6 +1483,12 @@ function decideFromOptions(
   const huOpt = options.find((o) => o.type === 'HU');
   if (huOpt) {
     return { seat, type: 'HU', tileId: huOpt.tileId };
+  }
+
+  // 1.5 四清剩一对：主动报警决策（报警后五福胡/跑胡 40/120 倍，未报警仅算平胡 4/12 倍，全难度优先报警）
+  const alarmOpt = options.find((o) => o.type === 'WUFU_ALARM');
+  if (alarmOpt) {
+    return { seat, type: 'WUFU_ALARM' };
   }
 
   // 2. 出牌阶段

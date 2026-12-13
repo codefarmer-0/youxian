@@ -325,7 +325,7 @@ export class OfflinePracticeSession {
   }
 
   private recordFrame(fallbackText?: string) {
-    const la = this.state.lastAction;
+    const la = sanitizeStateForSeat(this.state, 0).lastAction;
     const actorSeat = la?.seat ?? this.state.currentTurnSeat;
     const actionText = la?.label || fallbackText || '行牌';
     const tile =
@@ -358,7 +358,8 @@ export class OfflinePracticeSession {
       PAO: { type: 'pao', text: '跑', sfx: 'pao' },
       TI: { type: 'ti', text: '提', sfx: 'ti' },
       OPENING_TI: { type: 'ti', text: '起手提', sfx: 'opening_ti' },
-      OPENING_KAN: { type: 'sao', text: '起手摸', sfx: 'sao' },
+      OPENING_KAN: { type: 'sao', text: '起手坎', sfx: 'sao' },
+      WUFU_ALARM: { type: 'wufu', text: '五福报警', sfx: 'wufu' },
       HU: { type: 'hu', text: '胡', sfx: 'hu' },
     };
     const info = map[la.type];
@@ -575,6 +576,10 @@ export class OfflinePracticeSession {
     });
   }
 
+  actionAlarm() {
+    this.execute({ seat: 0, type: 'WUFU_ALARM' });
+  }
+
   actionPass() {
     this.execute({ seat: 0, type: 'PASS' });
   }
@@ -620,7 +625,13 @@ export class OfflinePracticeSession {
       });
       finalRes = matchSummaryToVM(summary, room);
     } else if (this.state.phase === 'ROUND_END' && this.state.roundResult) {
-      roundRes = roundResultToVM(this.state.roundResult, room, this.state.totalRounds);
+      roundRes = roundResultToVM(
+        this.state.roundResult,
+        room,
+        this.state.totalRounds,
+        undefined,
+        this.state.actionScoreLog,
+      );
     }
 
     const vm = buildTableStateVM({

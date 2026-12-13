@@ -1,4 +1,5 @@
 import { ALL_SEATS, MASKED_TILE_ID } from './constants.js';
+import { isConcealedWei } from './handUtils.js';
 import type {
   ActionScoreEvent,
   AvailableAction,
@@ -13,8 +14,8 @@ import type {
 
 function sanitizeMeld(meld: Meld, isOwner: boolean, isRevealPhase: boolean): PublicMeld {
   if (!isOwner && !isRevealPhase) {
-    // 1. 暗偎（SAO）：对他人 3 暗（全脱敏为 -1，不暴露 tileCode）
-    if (meld.type === 'SAO' && meld.hidden === true) {
+    // 1. 暗偎（SAO）与起手坎（KAN）：对他人 3 暗（全脱敏为 -1，不暴露 tileCode）
+    if ((meld.type === 'SAO' || meld.type === 'KAN') && meld.hidden === true) {
       return {
         type: meld.type,
         tiles: meld.tiles.map(() => MASKED_TILE_ID),
@@ -199,6 +200,10 @@ export function sanitizeStateForSeat(
     }
   }
 
+  const active = state.activeTile;
+  const drawer = active && state.players[active.fromSeat];
+  const hiddenDraw = active?.source === 'DECK' && active.fromSeat !== viewerSeat && drawer &&
+    isConcealedWei(drawer.hand, drawer.passedPeng, active.tileId);
   return {
     viewerSeat,
     roundIndex: state.roundIndex,
@@ -208,11 +213,11 @@ export function sanitizeStateForSeat(
     dealerStreak: state.dealerStreak,
     currentTurnSeat: state.currentTurnSeat,
     deckCount: state.deck.length,
-    activeTile: state.activeTile ? { ...state.activeTile } : null,
+    activeTile: active && !hiddenDraw ? { ...active } : null,
     players,
     availableActions,
     waitingSeats,
-    lastAction: sanitizeLastAction(state.lastAction, viewerSeat, isRevealPhase),
+    lastAction: hiddenDraw ? null : sanitizeLastAction(state.lastAction, viewerSeat, isRevealPhase),
     actionScoreLog: state.actionScoreLog.map((ev) =>
       sanitizeActionScoreEvent(ev, viewerSeat, isRevealPhase),
     ),

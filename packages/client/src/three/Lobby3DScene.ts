@@ -56,34 +56,7 @@ declare global {
   }
 }
 
-let cachedLobbyWebGLSupport: boolean | null = null;
-
-/**
- * Lightweight pre-flight WebGL probe with module-level boolean caching
- * so repeated Lobby3D <-> Table3D transitions never allocate extra probe contexts.
- */
-export function detectLobbyWebGLSupport(): boolean {
-  if (cachedLobbyWebGLSupport !== null) return cachedLobbyWebGLSupport;
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl =
-      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext('experimental-webgl');
-    if (!gl) {
-      cachedLobbyWebGLSupport = false;
-      return false;
-    }
-    const loseExt = (gl as WebGLRenderingContext).getExtension?.('WEBGL_lose_context');
-    loseExt?.loseContext();
-    cachedLobbyWebGLSupport = true;
-    return true;
-  } catch {
-    cachedLobbyWebGLSupport = false;
-    return false;
-  }
-}
+export { detectWebGLSupport as detectLobbyWebGLSupport } from '../utils/webglSupport';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

@@ -1,11 +1,13 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  codeToLabel,
   codeToRank,
   codeToSize,
   getCurrentTingHints,
   getDiscardTingHints,
   HU_TYPE_LABELS,
   INTERACTIVE_PROPS,
+  isRedCode,
   type SeatIndex,
   type TingTileHint,
 } from '@youxian/shared';
@@ -83,6 +85,7 @@ interface GameTableScreenProps {
   onActionHu: () => void;
   onActionPeng: () => void;
   onActionChi: (option: ChiOptionVM) => void;
+  onActionAlarm?: () => void;
   onActionPass: () => void;
   onToggleReady: () => void;
   onFillAiAndStart: () => void;
@@ -222,6 +225,18 @@ const MeldCluster: React.FC<{
         const stackH = tileH + (count - 1) * stepY;
         const hasExplicitMask = m.tiles.some((t) => Boolean(t.faceDown) || t.id < 0 || t.code === 'HIDDEN');
         const hideAll = !hasExplicitMask && isOpponent && m.faceDown;
+        const rawTag = m.label || MELD_TAG[m.type] || m.type;
+        const isTiPao = m.type === 'ti' || m.type === 'pao';
+        const isKanWei = m.type === 'kan' || m.type === 'sao' || m.type === 'wei';
+        const isPeng = m.type === 'peng';
+        const tagPalette = isTiPao
+          ? { bg: 'linear-gradient(180deg, #b91c1c, #7f1d1d)', border: '#fef08a', color: '#fffbeb' }
+          : isKanWei
+            ? { bg: 'linear-gradient(180deg, #92400e, #5c2708)', border: '#fde68a', color: '#fef3c7' }
+            : isPeng
+              ? { bg: 'linear-gradient(180deg, #047857, #064e3b)', border: '#6ee7b7', color: '#d1fae5' }
+              : { bg: 'rgba(34, 18, 10, 0.92)', border: 'rgba(230, 182, 71, 0.62)', color: '#f3e2be' };
+        const ownerHiddenSuffix = !isOpponent && m.faceDown && isKanWei ? '·暗' : '';
         return (
           <div
             key={idx}
@@ -231,7 +246,11 @@ const MeldCluster: React.FC<{
               height: stackH,
               flexShrink: 0,
             }}
-            title={m.label || MELD_TAG[m.type] || m.type}
+            title={
+              !isOpponent && m.faceDown && isKanWei
+                ? `${rawTag}（他家不可见）`
+                : rawTag
+            }
           >
             {m.tiles.map((t, ti) => {
               const hidden = hasExplicitMask
@@ -270,18 +289,20 @@ const MeldCluster: React.FC<{
                 left: '50%',
                 transform: 'translateX(-50%)',
                 zIndex: 10,
-                background: 'rgba(130, 20, 20, 0.94)',
-                border: '1px solid #f5cb5c',
-                color: '#fff6d6',
+                background: tagPalette.bg,
+                border: `1px solid ${tagPalette.border}`,
+                color: tagPalette.color,
                 fontSize: 8.5,
                 fontWeight: 800,
-                padding: '0 3px',
+                padding: '0 3.5px',
                 borderRadius: 4,
                 lineHeight: '12px',
+                whiteSpace: 'nowrap',
                 pointerEvents: 'none',
+                boxShadow: '0 1px 4px rgba(0,0,0,0.65)',
               }}
             >
-              {m.label || MELD_TAG[m.type] || m.type}
+              {rawTag}{ownerHiddenSuffix}
             </span>
           </div>
         );
@@ -478,7 +499,7 @@ const TingHintStrip: React.FC<{
                       {isDead ? '已绝张' : `余 ${h.remaining} 张`}
                     </div>
                     <div style={{ color: isDead ? '#cbd5e1' : '#a7f3d0', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      {topHu} <span style={{ color: isBest ? '#fffbeb' : '#fde047' }}>{h.maxPoints}分+</span>
+                      {topHu} <span style={{ color: isBest ? '#fffbeb' : '#fde047' }}>{h.huTypes.includes('DIAN_PAO') ? '包付' : '每家'}{h.maxPoints}分</span>
                     </div>
                   </div>
                 </div>
@@ -1275,6 +1296,61 @@ const SeatPlate: React.FC<{
                   <MiniTileCountIcon />
                   {portraitSide ? seat.handCount : `${seat.handCount}张`}
                 </span>
+                {(seat.tiPaoCount ?? 0) >= 1 && (
+                  <span
+                    style={{
+                      color: '#fffbeb',
+                      background: 'linear-gradient(180deg, #dc2626, #7f1d1d)',
+                      border: '1px solid #fde047',
+                      borderRadius: 999,
+                      padding: '0 5px',
+                      lineHeight: '14px',
+                      fontWeight: 900,
+                      fontSize: 9,
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 0 8px rgba(220, 38, 38, 0.58)',
+                    }}
+                    title={`已成 ${seat.tiPaoCount} 组 4 张提/跑，再出 1 组即「双龙」每人 40 倍结束`}
+                  >
+                    {seat.tiPaoCount}龙
+                  </span>
+                )}
+                {!seat.wufuAlarm && (seat.pengSaoCount ?? 0) >= 4 && !portraitSide && (
+                  <span
+                    style={{
+                      color: '#fef08a',
+                      background: 'linear-gradient(180deg, rgba(180, 83, 9, 0.92), rgba(120, 42, 8, 0.95))',
+                      border: '1px solid rgba(253, 224, 71, 0.78)',
+                      borderRadius: 999,
+                      padding: '0 5px',
+                      lineHeight: '14px',
+                      fontWeight: 900,
+                      fontSize: 9,
+                      whiteSpace: 'nowrap',
+                    }}
+                    title="已达四清（4组碰/偎/坎/跑/提）"
+                  >
+                    四清
+                  </span>
+                )}
+                {!seat.wufuAlarm && (seat.pengSaoCount ?? 0) === 3 && !portraitSide && (
+                  <span
+                    style={{
+                      color: '#d1fae5',
+                      background: 'rgba(6, 78, 59, 0.86)',
+                      border: '1px solid rgba(110, 231, 183, 0.56)',
+                      borderRadius: 999,
+                      padding: '0 4.5px',
+                      lineHeight: '14px',
+                      fontWeight: 800,
+                      fontSize: 8.5,
+                      whiteSpace: 'nowrap',
+                    }}
+                    title="已达三大（3组碰/偎/坎/跑/提）"
+                  >
+                    三大
+                  </span>
+                )}
                 {kanCount > 0 && !portraitSide && (
                   <span
                     style={{
@@ -1505,6 +1581,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onActionHu,
   onActionPeng,
   onActionChi,
+  onActionAlarm,
   onActionPass,
   onToggleReady,
   onFillAiAndStart,
@@ -1534,6 +1611,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
   const [showCurrentTingPopover, setShowCurrentTingPopover] = useState(false);
+  const [showScoreLedger, setShowScoreLedger] = useState(false);
+  const [showPassedPopover, setShowPassedPopover] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [dismissPortraitTip, setDismissPortraitTip] = useState(false);
   const [arrangeToast, setArrangeToast] = useState<string | null>(null);
@@ -1769,22 +1848,28 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       let title = '';
       if (act === 'PENG_SI_QING') {
         tier = ev.isPackagePay ? 'crimson' : 'gold';
-        title = ev.isPackagePay ? '碰四清 · 包付重罚' : '碰四清';
+        title = ev.isPackagePay ? '碰四清 · 包付30倍' : '碰四清';
       } else if (act === 'SAO_SI_QING') {
         tier = 'gold';
-        title = '偎四清';
+        title = ev.label.includes('臭偎') ? '臭偎四清' : '偎四清';
       } else if (act === 'PENG_SAN_DA') {
-        tier = 'gold';
-        title = '碰三大';
+        tier = ev.isPackagePay ? 'gold' : 'jade';
+        title = ev.isPackagePay ? '碰三大 · 包付15倍' : '碰三大';
       } else if (act === 'SAO_SAN_DA') {
         tier = 'gold';
-        title = '偎三大';
+        title = ev.label.includes('臭偎') ? '臭偎三大' : '偎三大';
+      } else if (act === 'PAO' && ev.isPackagePay) {
+        tier = 'crimson';
+        title = ev.label.includes('碰后跑') ? '碰后跑 · 包付12倍' : '放跑 · 包付12倍';
+      } else if (act === 'TI') {
+        tier = 'gold';
+        title = '提牌扫穿';
       } else if (act === 'OPENING_TI') {
         tier = 'gold';
         title = '起手提龙';
       } else if (act === 'OPENING_KAN') {
         tier = 'jade';
-        title = '起手摸暗坎';
+        title = '起手坎';
       }
       if (tier && title) {
         enqueueClimaxBanner({
@@ -2599,11 +2684,30 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     flashArrangeToast(`AI 思考速度：${next.short}（${next.label}）`);
   };
 
-  const ruleSummary = `底分${state.config.baseScore || 1}·${
-    state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'
-  }${state.config.zhongZhuang ? '·连中' : ''}${state.config.biHu ? '·必胡' : ''}${
-    state.config.maxCap ? `·${state.config.maxCap}封顶` : ''
-  }`;
+  const liveActionScoreLog = state.rawSanitized?.actionScoreLog ?? [];
+  const mySanitizedPlayer = state.rawSanitized?.players[state.mySeat];
+  const myPassedPeng = mySanitizedPlayer?.passedPeng ?? [];
+  const myPassedChi = mySanitizedPlayer?.passedChi ?? [];
+  const myPassedTotal = myPassedPeng.length + myPassedChi.length;
+
+  useEffect(() => {
+    if (state.phase !== 'playing' || state.roundResult) {
+      setShowScoreLedger(false);
+      setShowPassedPopover(false);
+    }
+  }, [state.phase, state.roundResult, state.roundNumber]);
+
+  const isStandardXianyi =
+    state.config.xingMode === 'none' &&
+    !state.config.zhongZhuang &&
+    !state.config.maxCap;
+  const ruleSummary = isStandardXianyi
+    ? `闲逸标准·底分${state.config.baseScore || 1}${state.config.biHu ? '·必胡' : ''}`
+    : `底分${state.config.baseScore || 1}·${
+        state.config.xingMode === 'fan' ? '翻醒' : state.config.xingMode === 'gen' ? '跟醒' : '无醒'
+      }${state.config.zhongZhuang ? '·连中' : ''}${state.config.biHu ? '·必胡' : ''}${
+        state.config.maxCap ? `·${state.config.maxCap}封顶` : ''
+      }`;
 
   // Adaptive single-upright tile sizing (46:61 aspect) across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
@@ -2662,7 +2766,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const hasActionPrompt = Boolean(
     !state.roundResult &&
       state.actionPrompt &&
-      (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi),
+      (state.actionPrompt.canHu ||
+        state.actionPrompt.canPeng ||
+        state.actionPrompt.canChi ||
+        state.actionPrompt.canAlarm),
   );
 
   const tableBgUrl =
@@ -3010,6 +3117,29 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               >
                 速查
               </button>
+              {state.phase === 'playing' && liveActionScoreLog.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowScoreLedger((v) => !v);
+                  }}
+                  className={showScoreLedger ? 'btn-gold' : 'game-hud-plaque'}
+                  style={{
+                    height: 30,
+                    padding: '0 8px',
+                    borderRadius: 999,
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    color: showScoreLedger ? '#2b1004' : '#a7f3d0',
+                    whiteSpace: 'nowrap',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  title="查看本局即时喜分流水"
+                >
+                  账单({liveActionScoreLog.length})
+                </button>
+              )}
               {state.phase !== 'waiting' && (
                 <button
                   type="button"
@@ -3103,6 +3233,30 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   title="切换 3D 镜头视角（经典 3D / 高俯视）"
                 >
                   {themePrefs.cameraPreset === 'top3d' ? '俯视' : '视角'}
+                </button>
+              )}
+              {state.phase === 'playing' && liveActionScoreLog.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowScoreLedger((v) => !v);
+                  }}
+                  className={showScoreLedger ? 'btn-gold' : 'game-hud-plaque'}
+                  style={{
+                    height: 28,
+                    minHeight: 28,
+                    padding: '0 9px',
+                    borderRadius: 999,
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    color: showScoreLedger ? '#2b1004' : '#a7f3d0',
+                    whiteSpace: 'nowrap',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  title="查看本局实时喜分流水（起手坎/提、碰/偎/跑/提、三大/四清）"
+                >
+                  喜分({liveActionScoreLog.length})
                 </button>
               )}
               {state.phase !== 'waiting' && (
@@ -3260,6 +3414,214 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           )}
         </div>
       </div>
+
+      {/* Live In-Round Action Score Ledger Popover */}
+      {showScoreLedger && state.phase === 'playing' && !state.roundResult && (
+        <>
+          <div
+            onClick={() => setShowScoreLedger(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 76,
+              background: 'transparent',
+            }}
+          />
+          <div
+            className="wood-panel animate-pop"
+            style={{
+              position: 'fixed',
+              top: 'calc(max(6px, var(--safe-top)) + 38px)',
+              right: 'max(10px, var(--safe-right))',
+              width: 'min(340px, 92vw)',
+              maxHeight: 'min(360px, 64dvh)',
+              zIndex: 79,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.78), 0 0 18px rgba(245, 203, 92, 0.22)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '7px 11px',
+                borderBottom: '1px solid rgba(230, 182, 71, 0.3)',
+                background: 'rgba(28, 10, 6, 0.65)',
+              }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047', letterSpacing: 0.6 }}>
+                本局实时喜分流水（{liveActionScoreLog.length}笔）
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowScoreLedger(false)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#d7c094',
+                  fontSize: 14,
+                  fontWeight: 900,
+                  padding: '0 4px',
+                  lineHeight: 1,
+                }}
+                aria-label="关闭喜分流水"
+              >
+                ✕
+              </button>
+            </div>
+            <div
+              style={{
+                padding: '6px 9px',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+                flex: 1,
+              }}
+            >
+              {[...liveActionScoreLog].reverse().map((ev) => {
+                const actor =
+                  state.seats.find((s) => s.seatIndex === ev.seat)?.nickname || `玩家${ev.seat + 1}`;
+                const payer =
+                  ev.isPackagePay && ev.fromSeat !== undefined && ev.fromSeat !== ev.seat
+                    ? state.seats.find((s) => s.seatIndex === ev.fromSeat)?.nickname || `玩家${ev.fromSeat + 1}`
+                    : null;
+                const gain = ev.deltas[ev.seat] ?? 0;
+                const tileChar = ev.tileCode !== undefined ? codeToLabel(ev.tileCode) : null;
+                const tileRed = ev.tileCode !== undefined ? isRedCode(ev.tileCode) : false;
+                return (
+                  <div
+                    key={ev.seq}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      padding: '4.5px 8px',
+                      borderRadius: 8,
+                      background: ev.isPackagePay
+                        ? 'rgba(138, 22, 20, 0.36)'
+                        : 'rgba(18, 6, 4, 0.52)',
+                      border: ev.isPackagePay
+                        ? '1px solid rgba(248, 113, 113, 0.45)'
+                        : '1px solid rgba(230, 182, 71, 0.24)',
+                      fontSize: 11,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
+                      {tileChar ? (
+                        <span
+                          style={{
+                            width: 19,
+                            height: 22,
+                            borderRadius: 4,
+                            background: '#faf0da',
+                            border: '1px solid #c99c4e',
+                            color: tileRed ? '#b91c1c' : '#181412',
+                            fontFamily: 'var(--font-serif)',
+                            fontSize: 11,
+                            fontWeight: 900,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {tileChar}
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            width: 19,
+                            height: 22,
+                            borderRadius: 4,
+                            background: 'linear-gradient(180deg, #6e1414, #380707)',
+                            border: '1px solid rgba(245, 203, 92, 0.65)',
+                            color: '#fde68a',
+                            fontSize: 9,
+                            fontWeight: 900,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                          title="暗牌不示众"
+                        >
+                          暗
+                        </span>
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ fontWeight: 800, color: '#fff8ea', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {actor}
+                          </span>
+                          <span style={{ color: '#fde047', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                            {ev.label}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 9.5, color: payer ? '#fca5a5' : '#cbb78e' }}>
+                          {payer ? `${payer} 包付` : `其余三家各 -${Math.abs(Math.round(gain / 3))}`}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontWeight: 900,
+                        fontSize: 12,
+                        color: '#6ee7b7',
+                        fontVariantNumeric: 'tabular-nums',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      +{gain}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                gap: 4,
+                padding: '6px 8px',
+                borderTop: '1px solid rgba(230, 182, 71, 0.28)',
+                background: 'rgba(14, 5, 3, 0.72)',
+              }}
+            >
+              {state.seats.map((s) => {
+                const sc = s.actionScore ?? 0;
+                return (
+                  <div
+                    key={s.seatIndex}
+                    style={{
+                      textAlign: 'center',
+                      fontSize: 9.5,
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ color: '#cbb78e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {s.nickname}
+                    </div>
+                    <div
+                      style={{
+                        fontWeight: 900,
+                        fontVariantNumeric: 'tabular-nums',
+                        color: sc > 0 ? '#6ee7b7' : sc < 0 ? '#fca5a5' : '#e2e8f0',
+                      }}
+                    >
+                      {sc > 0 ? `+${sc}` : sc}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Compact Mobile Top-Right "更多 ▾" Floating Rosewood Menu */}
       {isCompactTopHud && showMoreMenu && (
@@ -4227,6 +4589,122 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
       )}
 
+      {/* ===== Dedicated Imperial Lacquer Decision Card for 四清听五福 主动报警 ===== */}
+      {!state.roundResult && state.actionPrompt?.canAlarm && (
+        <div
+          className="animate-pop"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            bottom:
+              vp.isNarrowPortrait && !isTrue3D
+                ? 'clamp(228px, 28dvh, 268px)'
+                : isShortActionScreen
+                  ? 'clamp(88px, 22dvh, 108px)'
+                  : 'clamp(124px, 24dvh, 162px)',
+            zIndex: 46,
+            width: 'min(420px, 92vw)',
+            background:
+              'linear-gradient(180deg, rgba(66, 14, 12, 0.96) 0%, rgba(28, 9, 6, 0.98) 100%)',
+            border: '1.5px solid #fde047',
+            borderRadius: 14,
+            padding: isShortActionScreen ? '8px 12px' : '11px 15px',
+            boxShadow:
+              '0 14px 36px rgba(0,0,0,0.78), 0 0 24px rgba(220, 38, 38, 0.45), inset 0 1px 0 rgba(255, 248, 205, 0.35)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isShortActionScreen ? 6 : 9,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <FlameIcon size={15} />
+              <span
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: isShortActionScreen ? 13.5 : 15,
+                  fontWeight: 900,
+                  color: '#fef08a',
+                  letterSpacing: 1,
+                }}
+              >
+                四清剩一对 · 是否选择报警？
+              </span>
+            </div>
+            <span
+              style={{
+                fontSize: 9.5,
+                fontWeight: 800,
+                color: '#fecaca',
+                background: 'rgba(153, 27, 27, 0.65)',
+                border: '1px solid rgba(252, 165, 165, 0.45)',
+                borderRadius: 999,
+                padding: '1px 7px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              闲逸五福规则
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: isShortActionScreen ? 6 : 9,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playAction('wufu');
+                onActionAlarm?.();
+              }}
+              className="btn-gold"
+              style={{
+                padding: isShortActionScreen ? '6px 8px' : '8px 10px',
+                borderRadius: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 2,
+                boxShadow: '0 4px 16px rgba(245, 158, 11, 0.45)',
+              }}
+            >
+              <span style={{ fontSize: isShortActionScreen ? 13 : 14.5, fontWeight: 900 }}>
+                立即报警
+              </span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, opacity: 0.9, whiteSpace: 'nowrap' }}>
+                五福 40/120 倍 · 跑胡 8/24 倍
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playAction('pass');
+                onActionPass();
+              }}
+              className="btn-wood"
+              style={{
+                padding: isShortActionScreen ? '6px 8px' : '8px 10px',
+                borderRadius: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 2,
+              }}
+            >
+              <span style={{ fontSize: isShortActionScreen ? 13 : 14.5, fontWeight: 900, color: '#f3e5c8' }}>
+                不报警
+              </span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, color: '#cbb78e', whiteSpace: 'nowrap' }}>
+                隐藏态势 · 胡牌算平胡(4/12倍)
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (Strict horizontal centerline alignment!) ===== */}
       {!state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
         <div
@@ -4554,6 +5032,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
+                  setShowPassedPopover(false);
                   setShowCurrentTingPopover((s) => !s);
                 }}
                 className={showCurrentTingPopover ? 'btn-gold' : 'btn-gold ting-pill-breath'}
@@ -4568,6 +5047,131 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               >
                 <TingSparkIcon size={12} /> 听牌 ({currentTingHints.reduce((a, b) => a + b.remaining, 0)}张)
               </button>
+            )}
+            {state.phase === 'playing' && !state.roundResult && myPassedTotal > 0 && (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowCurrentTingPopover(false);
+                    setShowPassedPopover((s) => !s);
+                  }}
+                  className={showPassedPopover ? 'btn-gold' : 'game-hud-plaque'}
+                  style={{
+                    padding: '3.5px 8px',
+                    borderRadius: 999,
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    color: showPassedPopover ? '#2b1004' : '#f3d7a3',
+                    whiteSpace: 'nowrap',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  title="查看本局已过张（过吃或过碰后禁吃碰，过碰后自摸变臭偎）"
+                >
+                  过张({myPassedTotal})
+                </button>
+                {showPassedPopover && (
+                  <div
+                    className="wood-panel animate-pop"
+                    style={{
+                      position: 'absolute',
+                      bottom: 'calc(100% + 8px)',
+                      left: 0,
+                      width: 'min(264px, 76vw)',
+                      padding: '8px 10px',
+                      zIndex: 62,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      boxShadow: '0 10px 28px rgba(0,0,0,0.78)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>
+                        本局过张记录（仅自己可见）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPassedPopover(false)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#cbb78e',
+                          fontSize: 12,
+                          fontWeight: 900,
+                          padding: '0 2px',
+                        }}
+                        aria-label="关闭过张记录"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {myPassedPeng.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span style={{ fontSize: 9.5, color: '#fca5a5', fontWeight: 800 }}>
+                          过碰（禁吃碰 · 自摸变臭偎）：
+                        </span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {myPassedPeng.map((c) => (
+                            <span
+                              key={`pp-${c}`}
+                              style={{
+                                minWidth: 20,
+                                height: 22,
+                                padding: '0 4px',
+                                borderRadius: 4,
+                                background: '#faf0da',
+                                border: '1px solid #f87171',
+                                color: isRedCode(c) ? '#b91c1c' : '#181412',
+                                fontFamily: 'var(--font-serif)',
+                                fontSize: 11,
+                                fontWeight: 900,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {codeToLabel(c)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {myPassedChi.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span style={{ fontSize: 9.5, color: '#e6d3ad', fontWeight: 800 }}>
+                          过吃（本局禁吃碰）：
+                        </span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {myPassedChi.map((c) => (
+                            <span
+                              key={`pc-${c}`}
+                              style={{
+                                minWidth: 20,
+                                height: 22,
+                                padding: '0 4px',
+                                borderRadius: 4,
+                                background: '#faf0da',
+                                border: '1px solid #c99c4e',
+                                color: isRedCode(c) ? '#b91c1c' : '#181412',
+                                fontFamily: 'var(--font-serif)',
+                                fontSize: 11,
+                                fontWeight: 900,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {codeToLabel(c)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>

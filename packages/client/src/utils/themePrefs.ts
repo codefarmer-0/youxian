@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { detectWebGLSupport, preferHardware3D } from './webglSupport';
 
 export type TableThemeId = 'jade' | 'mahogany' | 'porcelain';
 export type CardBackId = 'brocade' | 'celadon';
@@ -11,6 +12,7 @@ export interface ThemePrefs {
   cardBack: CardBackId;
   /** True 3D Three.js tabletop ('3d') vs classic 2D hand-painted tabletop ('2d') */
   renderMode: RenderModeId;
+  manualRenderMode?: boolean;
   /** 3D camera viewing angle preset */
   cameraPreset: CameraPresetId;
   /** 3D PBR/Shadow/Auto-LOD quality tier */
@@ -76,7 +78,7 @@ const STORAGE_KEY = 'yxph_theme_prefs_v1';
 const DEFAULT_PREFS: ThemePrefs = {
   tableTheme: 'jade',
   cardBack: 'brocade',
-  renderMode: '3d',
+  renderMode: preferHardware3D() ? '3d' : '2d',
   cameraPreset: 'classic3d',
   qualityTier: 'auto',
   hand3DEnabled: true,
@@ -102,7 +104,10 @@ function loadPrefs(): ThemePrefs {
         return {
           tableTheme: p.tableTheme === 'mahogany' || p.tableTheme === 'porcelain' ? p.tableTheme : 'jade',
           cardBack: p.cardBack === 'celadon' ? 'celadon' : 'brocade',
-          renderMode: p.renderMode === '2d' ? '2d' : '3d',
+          renderMode: p.renderMode === '3d' && p.manualRenderMode && detectWebGLSupport()
+            ? '3d'
+            : p.renderMode === '2d' ? '2d' : DEFAULT_PREFS.renderMode,
+          manualRenderMode: p.manualRenderMode === true,
           cameraPreset: p.cameraPreset === 'top3d' ? 'top3d' : 'classic3d',
           qualityTier,
           hand3DEnabled: typeof p.hand3DEnabled === 'boolean' ? p.hand3DEnabled : true,
@@ -147,6 +152,7 @@ export function subscribeThemePrefs(fn: (prefs: ThemePrefs) => void): () => void
 
 export function updateThemePrefs(patch: Partial<ThemePrefs>) {
   const normalizedPatch: Partial<ThemePrefs> = { ...patch };
+  if (patch.renderMode) normalizedPatch.manualRenderMode = true;
   if (patch.aiThinkDelayMs !== undefined) {
     normalizedPatch.aiThinkDelayMs = clampAiThinkDelayMs(patch.aiThinkDelayMs);
   }

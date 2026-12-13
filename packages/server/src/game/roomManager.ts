@@ -412,7 +412,7 @@ export class RoomManager implements RoomApiHooks {
     const sanitizedScoreCap =
       typeof rawCfg.scoreCap === 'number' && ALLOWED_FRIEND_SCORE_CAPS.has(rawCfg.scoreCap)
         ? rawCfg.scoreCap
-        : 128;
+        : DEFAULT_ROOM_CONFIG.scoreCap;
     const sanitizedXingMode =
       rawCfg.xingMode && ALLOWED_XING_MODES.has(rawCfg.xingMode)
         ? rawCfg.xingMode
@@ -440,6 +440,10 @@ export class RoomManager implements RoomApiHooks {
         typeof rawCfg.enableRedBlackHu === 'boolean'
           ? rawCfg.enableRedBlackHu
           : DEFAULT_ROOM_CONFIG.enableRedBlackHu,
+      enableDuiZiHu:
+        typeof rawCfg.enableDuiZiHu === 'boolean'
+          ? rawCfg.enableDuiZiHu
+          : DEFAULT_ROOM_CONFIG.enableDuiZiHu,
       scoreCap: sanitizedScoreCap,
       huangZhuangKeepActionScore:
         typeof rawCfg.huangZhuangKeepActionScore === 'boolean'
@@ -899,7 +903,8 @@ export class RoomManager implements RoomApiHooks {
       action.type === 'PASS' ||
       action.type === 'CHI' ||
       action.type === 'PENG' ||
-      action.type === 'HU';
+      action.type === 'HU' ||
+      action.type === 'WUFU_ALARM';
 
     if (room.isStepping) {
       if (isClaimAction) {
@@ -1682,12 +1687,16 @@ export class RoomManager implements RoomApiHooks {
     state: GameState
   ): void {
     // Emit action effect if lastAction changed
+    const emittedAlarmSeats = new Set<SeatIndex>();
     if (state.lastAction && state.lastAction.seq !== prevState?.lastAction?.seq) {
       const la = state.lastAction;
       if (la.type !== 'DRAW' && la.type !== 'DISCARD' && la.type !== 'PASS') {
+        if (la.type === 'WUFU_ALARM') {
+          emittedAlarmSeats.add(la.seat);
+        }
         const isReveal = isRoundOver(state);
         const isHiddenAction =
-          la.type === 'SAO' || la.type === 'OPENING_KAN' || la.hidden === true;
+          (la.type === 'SAO' && la.hidden !== false) || la.type === 'OPENING_KAN' || la.hidden === true;
         for (const seat of ALL_SEATS) {
           const p = room.players[seat];
           if (!p || p.isAi) continue;
@@ -1707,7 +1716,11 @@ export class RoomManager implements RoomApiHooks {
 
     // Emit WUFU_ALARM effect when any seat newly enters four-clear / wufu alarm state
     for (const s of ALL_SEATS) {
-      if (state.players[s].wufuAlarm && !prevState?.players[s].wufuAlarm) {
+      if (
+        state.players[s].wufuAlarm &&
+        !prevState?.players[s].wufuAlarm &&
+        !emittedAlarmSeats.has(s)
+      ) {
         this.broadcastToRoom(room, {
           type: 'ACTION_EFFECT',
           payload: {

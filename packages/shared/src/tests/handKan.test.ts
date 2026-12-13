@@ -60,7 +60,16 @@ describe('攸县碰胡 - 手坎（3张同牌）即时识别、保护与提/跑/�
 
       for (const seat of ALL_SEATS) {
         const p = s.players[seat];
-        const actualKans = [...getKanCodes(p.hand)].sort((a, b) => a - b);
+        // 闲逸碰胡规则：发完牌后，起手坎展示在牌桌上（type==='KAN', hidden===true，不示众）
+        assert.equal(
+          getKanCodes(p.hand).size,
+          0,
+          `seed=${seed} seat=${seat} 发完牌后起手坎应已落桌展示，手中不应残留未落桌起手坎`,
+        );
+        const tableKans = p.melds
+          .filter((m) => m.type === 'KAN' && m.triggerSource === 'OPENING')
+          .map((m) => m.tileCode!)
+          .sort((a, b) => a - b);
         const loggedKans = s.actionScoreLog
           .filter((ev) => ev.seat === seat && ev.action === 'OPENING_KAN')
           .map((ev) => ev.tileCode!)
@@ -68,25 +77,33 @@ describe('攸县碰胡 - 手坎（3张同牌）即时识别、保护与提/跑/�
 
         assert.deepEqual(
           loggedKans,
-          actualKans,
-          `seed=${seed} seat=${seat} 手中全部手坎必须与 OPENING_KAN 喜分事件 100% 一一对应`,
+          tableKans,
+          `seed=${seed} seat=${seat} 桌上全部起手坎必须与 OPENING_KAN 喜分事件 100% 一一对应`,
         );
 
-        if (actualKans.length > 0) {
+        if (tableKans.length > 0) {
           if (seat === s.dealerSeat) dealerKanSeen++;
           else nonDealerKanSeen++;
-          if (actualKans.length >= 2) multiKanSeen++;
+          if (tableKans.length >= 2) multiKanSeen++;
           if (p.melds.some((m) => m.type === 'TI' && m.triggerSource === 'OPENING')) {
             postTiKanSeen++;
           }
 
-          // 自动理牌必须将每个手坎独立归列，不与其他牌混叠
-          const cols = groupHandIntoColumns(p.hand, 10);
-          for (const kanCode of actualKans) {
-            const kanCol = cols.find(
-              (col) => col.length === 3 && col.every((id) => tileIdToCode(id) === kanCode),
+          // 脱敏校验：他家视角下桌上起手坎 3 张全暗（不示众），本人视角可见完整牌面
+          const otherView = sanitizeStateForSeat(s, ((seat + 1) % 4) as SeatIndex);
+          const ownView = sanitizeStateForSeat(s, seat);
+          for (const kanCode of tableKans) {
+            const ownKan = ownView.players[seat].melds.find(
+              (m) => m.type === 'KAN' && m.tileCode === kanCode,
             );
-            assert.ok(kanCol, `seed=${seed} seat=${seat} 手坎 ${kanCode} 必须独立成 3 张整列`);
+            assert.ok(ownKan && ownKan.tiles.length === 3 && ownKan.tiles.every((id) => id >= 0));
+          }
+          const otherKans = otherView.players[seat].melds.filter((m) => m.type === 'KAN');
+          assert.equal(otherKans.length, tableKans.length);
+          for (const ok of otherKans) {
+            assert.equal(ok.hidden, true);
+            assert.equal(ok.tileCode, undefined, '起手桌坎不可向他家泄露 tileCode');
+            assert.deepEqual(ok.tiles, [-1, -1, -1], '起手桌坎对他家必须三暗不示众');
           }
         }
       }
@@ -407,7 +424,7 @@ describe('攸县碰胡 - 手坎（3张同牌）即时识别、保护与提/跑/�
     });
     assert.equal(selfDrawBreakCands.length, 0, '自摸手坎第 4 张遵循破跑不破提，无对子不可拆顺胡');
 
-    // 4. 他人打出第 4 张 3 -> 允许破跑胡（PO_PAO_HU），且另一手坎 [8,8,8] 保持为完整 KAN 门子
+    // 4. 他人打出第 4 张 3 -> 允许破跑胡（PING_HU），且另一手坎 [8,8,8] 保持为完整 KAN 门子
     const dualKanPoPaoHand = makeTiles([3, 3, 3, 8, 8, 8, 1, 2, 11, 12, 13, 14, 15, 16]);
     const poPaoCands = evaluateHuCandidates({
       hand: dualKanPoPaoHand,
@@ -417,7 +434,7 @@ describe('攸县碰胡 - 手坎（3张同牌）即时识别、保护与提/跑/�
       source: 'DISCARD',
       isSelfDraw: false,
     });
-    assert.ok(poPaoCands.some((c) => c.primaryHuType === 'PO_PAO_HU'), '第 4 张 3 应支持破跑胡');
+    assert.ok(poPaoCands.some((c) => c.primaryHuType === 'PING_HU'), '第 4 张 3 应按平胡计分');
     assert.ok(
       poPaoCands[0].finalMelds.some((m) => m.type === 'KAN' && m.tileCode === 8 && m.tiles.length === 3),
       '另一手坎 [8,8,8] 必须完整保留为 1 组 KAN 门子',

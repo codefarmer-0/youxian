@@ -229,6 +229,7 @@ export const ModalShell: React.FC<{
             }}
           />
           <div
+            data-modal-scroll=""
             style={{
               padding: isShort ? '8px 14px 12px' : '12px 16px 14px',
               overflowY: 'auto',

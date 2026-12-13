@@ -127,7 +127,8 @@ describe('攸县碰胡 - 胡牌结构（无15胡息限制）与吃牌下比', ()
     });
     assert.ok(cands.length > 0, '0胡息纯黑字顺子在攸县碰胡中必须可胡');
 
-    const scored = scoreHuCandidate({
+    // 默认闲逸碰胡规则：纯黑字平胡无 15 胡息门槛，且不附加红/黑胡翻倍，精准按平胡 4 倍计分
+    const defaultScored = scoreHuCandidate({
       candidate: cands[0],
       winnerSeat: 1,
       dealerSeat: 0,
@@ -136,6 +137,22 @@ describe('攸县碰胡 - 胡牌结构（无15胡息限制）与吃牌下比', ()
       loserSeat: null,
       xingTileId: null,
       config: createMatchState({ seed: 1 }).config,
+    });
+    assert.ok(defaultScored.huTypes.includes('PING_HU'));
+    assert.equal(defaultScored.huTypes.includes('HEI_HU'), false);
+    assert.equal(defaultScored.totalMultiplier, 1);
+    assert.equal(defaultScored.perOpponentHuScore, 4);
+
+    // 可选房规开启 enableRedBlackHu 时，纯黑字触发黑胡(×4)
+    const scored = scoreHuCandidate({
+      candidate: cands[0],
+      winnerSeat: 1,
+      dealerSeat: 0,
+      dealerStreak: 0,
+      winSource: 'DECK',
+      loserSeat: null,
+      xingTileId: null,
+      config: { ...createMatchState({ seed: 1 }).config, enableRedBlackHu: true },
     });
     assert.ok(scored.huTypes.includes('PING_HU'));
     assert.ok(scored.huTypes.includes('HEI_HU'));
@@ -196,10 +213,10 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
       source: 'DISCARD',
       isSelfDraw: false,
     });
-    assert.ok(cands.some((c) => c.primaryHuType === 'PO_PAO_HU'), '他人打出第4张时应支持破跑胡');
+    assert.ok(cands.some((c) => c.primaryHuType === 'PING_HU'), '他人打出第4张时应按平胡计分');
 
     // 2. 破跑不破提：桌上已有 SAO(一)，手牌 [二,三,四,五,六,七,八,九,壹,贰,叁] (11张)，自摸第4张 一
-    //    手牌 11 张无对子无法按 TI_HU 成胡，且因自摸扫穿为 TI 严禁破提拆顺子按 PO_PAO_HU 胡牌
+    //    手牌 11 张无对子无法按 TI_HU 成胡，且因自摸扫穿为 TI 严禁破提拆顺子按 PING_HU 胡牌
     const saoOne: Meld = { type: 'SAO', tiles: makeTiles([1, 1, 1]), tileCode: 1, hidden: true };
     const hand11 = makeTiles([2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]);
     const fourthOne = (1 - 1) * 4 + 3;
@@ -228,8 +245,8 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
       isSelfDraw: false,
     });
     assert.ok(
-      otherDrawPaoCands.some((c) => c.primaryHuType === 'PO_PAO_HU'),
-      '他人打出第4张匹配桌上暗扫时允许破跑胡',
+      otherDrawPaoCands.some((c) => c.primaryHuType === 'PING_HU'),
+      '他人打出第4张匹配桌上暗扫但用于顺子时算平胡',
     );
   });
 
@@ -529,6 +546,7 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
     const wufuCands = evaluateHuCandidates({
       hand,
       tableMelds,
+      wufuAlarm: true,
       tiPaoCount: 0,
       candidateTileId: winTile,
       source: 'DECK',
@@ -577,7 +595,7 @@ describe('攸县碰胡 - 优先级、破跑胡、重跑不打牌、过张臭扫�
       winSource: 'DECK',
       loserSeat: null,
       xingTileId: xingTile,
-      config: { ...config, enableRedBlackHu: false, xingMode: 'FAN_XING', scoreCap: 0 },
+      config: { ...config, enableLianZhong: true, enableRedBlackHu: false, xingMode: 'FAN_XING', scoreCap: 0 },
     });
     assert.ok(normalEval.huTypes.includes('ZHONG_ZHUANG'));
     assert.ok(normalEval.huTypes.includes('FAN_XING'));

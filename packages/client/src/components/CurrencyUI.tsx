@@ -145,7 +145,7 @@ export const CurrencyPill: React.FC<{
       type="button"
       onClick={onClick}
       className={bumpSeq > 0 ? 'asset-pop-glow' : undefined}
-      title={`${label}：${amount.toLocaleString()}（点击打开商行/一键拉满）`}
+      title={`${label}：${amount.toLocaleString()}（打开商行）`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

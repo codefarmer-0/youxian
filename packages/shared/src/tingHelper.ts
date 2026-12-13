@@ -1,12 +1,13 @@
 import {
   ALL_SEATS,
+  HU_BASE_SCORES,
   codeToRank,
   getOppositeCaseCode,
   isRedCode,
   tileIdToCode,
 } from './constants.js';
 import { getDiscardableTiles } from './engine.js';
-import { countTilesByCode, evaluateHuCandidates } from './handUtils.js';
+import { countTilesByCode, evaluateHuCandidates, secondDragonIndex } from './handUtils.js';
 import { pickBestHuCandidate } from './scoring.js';
 import type {
   HuType,
@@ -135,7 +136,7 @@ function computeTingHintsForHand(params: {
       if (id >= 0) ownedSet.add(id);
     }
     if (m.tileCode !== undefined) {
-      if (m.type === 'SAO' || m.type === 'CHOU_SAO') {
+      if (m.type === 'SAO' || m.type === 'CHOU_SAO' || m.type === 'KAN') {
         tableUpgradeCodes.add(m.tileCode);
         tableSaoCodes.add(m.tileCode);
       } else if (m.type === 'PENG') {
@@ -154,6 +155,16 @@ function computeTingHintsForHand(params: {
     const probeId = findAvailableProbeTileId(code, ownedSet);
     if (probeId === null) continue;
 
+    const remaining = Math.max(0, 4 - visibleCounts[code]);
+    if (tiPaoCount > 0 && sanitized.config.autoWinSpecialHand && secondDragonIndex(hand, tableMelds, code, 'DECK') !== null) {
+      const cap = sanitized.config.scoreCap || HU_BASE_SCORES.SHUANG_LONG;
+      hints.push({
+        code, remaining, huTypes: ['SHUANG_LONG'],
+        maxPoints: Math.min(cap, HU_BASE_SCORES.SHUANG_LONG) * sanitized.config.baseScore,
+      });
+      continue;
+    }
+
     // 1. 自摸摸牌胡判定
     const selfCandidates = evaluateHuCandidates({
       hand,
@@ -163,12 +174,13 @@ function computeTingHintsForHand(params: {
       source: 'DECK',
       isSelfDraw: true,
       enableWuFu: sanitized.config.enableWuFu,
+      autoWinSpecialHand: sanitized.config.autoWinSpecialHand,
       wufuAlarm: viewer.wufuAlarm,
     });
 
-    // 2. 若手中有坎或桌上有暗扫，额外检查非自摸触发的破跑胡（不遗漏破跑听口）
+    // 自摸必须偎或提。其他人亮牌时还可能拆成顺子或绞牌。
     let allCandidates = selfCandidates;
-    if (handCounts[code] === 3 || tableSaoCodes.has(code)) {
+    if (handCounts[code] >= 2 || tableSaoCodes.has(code)) {
       const otherCandidates = evaluateHuCandidates({
         hand,
         tableMelds,
@@ -177,6 +189,7 @@ function computeTingHintsForHand(params: {
         source: 'DISCARD',
         isSelfDraw: false,
         enableWuFu: sanitized.config.enableWuFu,
+        autoWinSpecialHand: sanitized.config.autoWinSpecialHand,
         wufuAlarm: viewer.wufuAlarm,
       });
       if (otherCandidates.length > 0) {
@@ -197,11 +210,12 @@ function computeTingHintsForHand(params: {
       config: sanitized.config,
     });
 
-    const remaining = Math.max(0, 4 - visibleCounts[code]);
     hints.push({
       code,
       remaining,
-      maxPoints: best.evaluation.perOpponentHuScore,
+      maxPoints: best.evaluation.effectiveLoserSeat === null
+        ? best.evaluation.perOpponentHuScore
+        : best.evaluation.packageHuScore,
       huTypes: best.evaluation.huTypes,
     });
   }

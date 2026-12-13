@@ -312,6 +312,8 @@ export const App: React.FC = () => {
   // Online Room & Game State
   const [onlineRoom, setOnlineRoom] = useState<RoomSnapshot | null>(null);
   const [onlineGame, setOnlineGame] = useState<SanitizedGameState | null>(null);
+  const onlineGameRef = useRef<SanitizedGameState | null>(null);
+  onlineGameRef.current = onlineGame;
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
   const [onlineRoundRes, setOnlineRoundRes] = useState<RoundSettlementVM | null>(null);
   const [onlineFinalRes, setOnlineFinalRes] = useState<FinalSettlementVM | null>(null);
@@ -584,6 +586,7 @@ export const App: React.FC = () => {
             break;
           }
           lastOnlineGameSigRef.current = stateSig;
+          onlineGameRef.current = gs;
           setOnlineGame(gs);
           setTurnDeadlineAt(msg.turnDeadlineAt);
           if (gs.phase !== 'ROUND_END') {
@@ -646,7 +649,9 @@ export const App: React.FC = () => {
           inFlightActionRef.current = null;
           const r: RoundResult = msg.result;
           const totalR = onlineRoomRef.current?.config.totalRounds ?? 8;
-          setOnlineRoundRes(roundResultToVM(r, onlineRoomRef.current, totalR));
+          setOnlineRoundRes(
+            roundResultToVM(r, onlineRoomRef.current, totalR, undefined, onlineGameRef.current?.actionScoreLog),
+          );
           soundEngine.playSettlementVoice(r.huTypes, r.isHuangZhuang);
           break;
         }
@@ -1339,6 +1344,18 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleActionAlarm = () => {
+    if (appMode === 'offline' && offlineRef.current) {
+      offlineRef.current.actionAlarm();
+    } else {
+      if (!tryAcquireOnlineActionLock('WUFU_ALARM', onlineGame?.seq)) return;
+      gameWs.send({
+        type: 'GAME_ACTION',
+        action: { type: 'WUFU_ALARM' },
+      });
+    }
+  };
+
   const handleActionPass = () => {
     if (appMode === 'offline' && offlineRef.current) {
       offlineRef.current.actionPass();
@@ -1787,6 +1804,7 @@ export const App: React.FC = () => {
             onActionHu={handleActionHu}
             onActionPeng={handleActionPeng}
             onActionChi={handleActionChi}
+            onActionAlarm={handleActionAlarm}
             onActionPass={handleActionPass}
             onToggleReady={handleToggleReady}
             onFillAiAndStart={handleFillAiAndStart}
@@ -1877,11 +1895,11 @@ export const App: React.FC = () => {
           savedOfflineMatch={savedOfflineMatch}
           onSwitchMode={handleSwitchMode}
           onUpdateAudio={(patch) => soundEngine.updateSettings(patch)}
-          onMaxTestAssets={() => {
+          onMaxTestAssets={import.meta.env.DEV ? () => {
             handleMaxTestAssets().catch((e) =>
               showToast(e instanceof Error ? e.message : '当前环境暂不支持一键拉满'),
             );
-          }}
+          } : undefined}
           onQuickMatch={handleQuickMatch}
           onOpenCreateRoom={() => setModal('createRoom')}
           onOpenJoinRoom={() => {
@@ -1991,7 +2009,7 @@ export const App: React.FC = () => {
           coins={activeUser.coins}
           roomCards={activeUser.roomCards}
           onBuy={handleBuyItem}
-          onMaxTestAssets={handleMaxTestAssets}
+          onMaxTestAssets={import.meta.env.DEV ? handleMaxTestAssets : undefined}
           onClose={() => setModal(null)}
         />
       )}
@@ -2056,7 +2074,7 @@ export const App: React.FC = () => {
           appMode={appMode}
           user={activeUser}
           onUpdateProfile={handleUpdateProfile}
-          onMaxTestAssets={handleMaxTestAssets}
+          onMaxTestAssets={import.meta.env.DEV ? handleMaxTestAssets : undefined}
           onOpenRealName={appMode === 'online' ? () => setModal('realName') : undefined}
           onLogout={handleLogout}
           onClose={() => setModal(null)}

@@ -3,10 +3,12 @@ import {
   getDiscardableTiles,
   getTileInfo,
   HU_TYPE_LABELS,
+  isRedCode,
   MASKED_TILE_ID,
   replayRoundFrames,
   SEAT_WIND_LABELS,
   tileIdToCode,
+  type ActionScoreEvent,
   type ChiOption,
   type ClubInfo,
   type ClubTableSummary,
@@ -31,6 +33,7 @@ import {
 } from '@youxian/shared';
 import type {
   ActionPromptVM,
+  ActionScoreLineVM,
   ChiOptionVM,
   DismissVoteVM,
   FinalSettlementVM,
@@ -96,7 +99,7 @@ export function meldToVM(m: PublicMeld | Meld): MeldVM {
     CHI: '吃',
     PENG: '碰',
     SAO: '偎',
-    CHOU_SAO: '亮偎',
+    CHOU_SAO: '臭偎',
     PAO: '跑',
     TI: '提',
     KAN: '坎',
@@ -209,11 +212,14 @@ export function buildActionPromptVM(state: SanitizedGameState): ActionPromptVM |
   const huAct = acts.find((a) => a.type === 'HU');
   const pengAct = acts.find((a) => a.type === 'PENG');
   const chiAct = acts.find((a) => a.type === 'CHI');
+  const alarmAct = acts.find((a) => a.type === 'WUFU_ALARM');
   const passAct = acts.find((a) => a.type === 'PASS');
 
-  if (!huAct && !pengAct && !chiAct) return null;
+  if (!huAct && !pengAct && !chiAct && !alarmAct) return null;
 
-  const targetTileId = huAct?.tileId ?? pengAct?.tileId ?? chiAct?.tileId ?? state.activeTile?.tileId;
+  const targetTileId = alarmAct
+    ? undefined
+    : huAct?.tileId ?? pengAct?.tileId ?? chiAct?.tileId ?? state.activeTile?.tileId;
 
   const chiOptions: ChiOptionVM[] = (chiAct?.chiOptions || []).map((opt, idx) => ({
     id: `chi-${idx}-${opt.tiles.join('_')}`,
@@ -223,14 +229,16 @@ export function buildActionPromptVM(state: SanitizedGameState): ActionPromptVM |
     rawPayload: opt,
   }));
 
-  const huPreviewText = huAct?.huPreview
-    ? `${huAct.huPreview.huTypes.map((h) => HU_TYPE_LABELS[h] || h).slice(0, 2).join('·')} ${huAct.huPreview.estimatedBaseScore}分+`
+  const preview = huAct?.huPreview;
+  const huPreviewText = preview
+    ? `${HU_TYPE_LABELS[preview.huTypes[0]] || '胡牌'} · ${preview.huTypes.includes('DIAN_PAO') ? '包付' : '每家'} ${preview.estimatedBaseScore}分`
     : undefined;
 
   return {
     canHu: Boolean(huAct),
     canPeng: Boolean(pengAct),
     canChi: Boolean(chiAct) && chiOptions.length > 0,
+    canAlarm: Boolean(alarmAct),
     canPass: Boolean(passAct) && !huAct?.forced,
     chiOptions,
     targetTile: targetTileId !== undefined && targetTileId >= 0 ? tileIdToVM(targetTileId) : undefined,
@@ -239,11 +247,34 @@ export function buildActionPromptVM(state: SanitizedGameState): ActionPromptVM |
   };
 }
 
+export function mapActionScoreEventsToVM(
+  log: readonly ActionScoreEvent[] | undefined,
+  getNick: (seat: number) => string,
+): ActionScoreLineVM[] {
+  if (!log || log.length === 0) return [];
+  return log.map((ev) => ({
+    seq: ev.seq,
+    seat: ev.seat,
+    actorName: getNick(ev.seat),
+    payerName:
+      ev.isPackagePay && ev.fromSeat !== undefined && ev.fromSeat !== ev.seat
+        ? getNick(ev.fromSeat)
+        : undefined,
+    label: ev.label,
+    isPackagePay: ev.isPackagePay,
+    tileLabel: ev.tileCode !== undefined ? codeToLabel(ev.tileCode) : undefined,
+    tileIsRed: ev.tileCode !== undefined ? isRedCode(ev.tileCode) : undefined,
+    gain: ev.deltas[ev.seat] ?? 0,
+    deltas: [...ev.deltas] as [number, number, number, number],
+  }));
+}
+
 export function roundResultToVM(
   result: RoundResult,
   room: RoomSnapshot | null,
   totalRounds: number,
   seatNames?: string[],
+  actionScoreLog?: readonly ActionScoreEvent[],
 ): RoundSettlementVM {
   const getNick = (seat: number) =>
     room?.players[seat]?.nickname || seatNames?.[seat] || `玩家${seat + 1}`;
@@ -262,6 +293,8 @@ export function roundResultToVM(
     winType: result.huLabels.slice(0, 2).join(' · ') || (result.isHuangZhuang ? '流局' : '胡牌'),
     huTypes: [...result.huTypes],
     totalFan: result.totalMultiplier,
+    baseHuScore: result.baseHuScore,
+    perOpponentHuScore: result.perOpponentHuScore,
     fanBreakdown:
       result.scoreBreakdown.length > 0
         ? result.scoreBreakdown.map((item) => ({
@@ -269,7 +302,7 @@ export function roundResultToVM(
             detail: item.multiplier
               ? `×${item.multiplier}`
               : item.points !== 0
-                ? `${item.points > 0 ? '+' : ''}${item.points}分`
+                ? `${item.points}倍`
                 : '',
             points: item.points,
           }))
@@ -277,6 +310,7 @@ export function roundResultToVM(
             name: HU_TYPE_LABELS[ht] || ht,
             detail: '',
           })),
+    actionScoreLines: mapActionScoreEventsToVM(actionScoreLog, getNick),
     xingTile: result.xingTileId !== null && result.xingTileId >= 0 ? tileIdToVM(result.xingTileId) : undefined,
     xingCount: result.xingMatches,
     winnerHand: winnerHandIds.map((id) => tileIdToVM(id)),
@@ -287,6 +321,8 @@ export function roundResultToVM(
       nickname: getNick(seat),
       avatar: getAvatar(seat),
       delta: result.roundDeltas[seat] ?? 0,
+      actionDelta: result.actionScoreDeltas?.[seat] ?? 0,
+      huDelta: result.huScoreDeltas?.[seat] ?? 0,
       totalScore: result.totalScores[seat] ?? 0,
       isDealer: result.nextDealerSeat === seat,
       dealerStreak: result.nextDealerSeat === seat ? result.nextDealerStreak : 0,
@@ -308,6 +344,8 @@ export function matchSummaryToVM(summary: MatchSummary, room: RoomSnapshot | nul
       huCount: p.winCount,
       maxFan: p.maxSingleRoundWin,
       lianZhongCount: p.ziMoCount,
+      tiPaoCount: p.tiPaoCount,
+      dianPaoCount: p.dianPaoCount,
       isBigWinner: bigWinners.has(p.seat),
     })),
   };
@@ -358,6 +396,8 @@ export function buildTableStateVM(params: {
       score: gp?.totalScore ?? rp?.score ?? 0,
       actionScore: gp?.actionScore ?? 0,
       wufuAlarm: gp?.wufuAlarm ?? false,
+      pengSaoCount: gp?.pengSaoCount ?? 0,
+      tiPaoCount: gp?.tiPaoCount ?? 0,
       coins: rp?.gold,
       isDealer: game ? game.dealerSeat === seatIdx : false,
       dealerStreak: game && game.dealerSeat === seatIdx ? game.dealerStreak : 0,
@@ -392,11 +432,11 @@ export function buildTableStateVM(params: {
           playerCount: 4 as const,
           rounds: 8 as const,
           baseScore: 1,
-          zhongZhuang: true,
-          lianZhong: true,
-          xingMode: 'fan' as const,
+          zhongZhuang: false,
+          lianZhong: false,
+          xingMode: 'none' as const,
           biHu: true,
-          maxCap: 80,
+          maxCap: 0,
           aiFill: true,
           payMode: 'host' as const,
         };

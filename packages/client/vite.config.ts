@@ -1,8 +1,31 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'offline-game-assets',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      if (!dir) throw new Error('Missing client build directory');
+      const files = ['index.html', 'manifest.json', 'icon.svg',
+        ...Object.keys(bundle).filter(name => name.startsWith('assets/')),
+      ];
+      for (const folder of ['art', 'audio']) {
+        for (const file of readdirSync(join(dir, folder), { recursive: true, withFileTypes: true })) {
+          if (file.isFile()) files.push(relative(dir, join(file.parentPath, file.name)).split(sep).join('/'));
+        }
+      }
+      const worker = join(dir, 'sw.js');
+      const source = readFileSync('public/sw.js', 'utf8');
+      const hash = createHash('sha256').update(source);
+      for (const name of files.sort()) hash.update(name).update(readFileSync(join(dir, name)));
+      const manifest = { version: hash.digest('hex').slice(0, 20), paths: files.map(name => '/' + name) };
+      writeFileSync(worker, `const GAME_BUILD = ${JSON.stringify(manifest)};\n${source}`);
+    },
+  }],
   server: {
     host: '0.0.0.0',
     port: 5173,

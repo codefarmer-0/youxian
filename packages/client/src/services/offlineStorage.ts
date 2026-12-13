@@ -63,8 +63,8 @@ export function loadOfflineProfile(overrideNickname?: string): UserProfileVM {
     id: 'offline-local',
     nickname: '攸县单机客',
     avatar: 'portrait-player',
-    coins: TEST_MAX_GOLD,
-    roomCards: TEST_MAX_YUANBAO,
+    coins: import.meta.env.DEV ? TEST_MAX_GOLD : 10000,
+    roomCards: import.meta.env.DEV ? TEST_MAX_YUANBAO : 20,
     realNameVerified: true,
     isGuest: false,
     wins: 0,
@@ -101,7 +101,7 @@ export function loadOfflineProfile(overrideNickname?: string): UserProfileVM {
       }
     }
     // One-time test-edition migration: boost legacy offline test profiles to max gold & yuanbao
-    if (!localStorage.getItem(OFFLINE_MAX_MIGRATION_KEY)) {
+    if (import.meta.env.DEV && !localStorage.getItem(OFFLINE_MAX_MIGRATION_KEY)) {
       if (base.coins < TEST_MAX_GOLD) base.coins = TEST_MAX_GOLD;
       if (base.roomCards < TEST_MAX_YUANBAO) base.roomCards = TEST_MAX_YUANBAO;
       localStorage.setItem(OFFLINE_MAX_MIGRATION_KEY, '1');

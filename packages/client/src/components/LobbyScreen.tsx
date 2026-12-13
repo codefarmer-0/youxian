@@ -40,7 +40,7 @@ interface LobbyScreenProps {
   savedOfflineMatch: OfflineSavedSummaryVM | null;
   onSwitchMode: (target: AppMode) => void;
   onUpdateAudio: (patch: Partial<AudioSettings>) => void;
-  onMaxTestAssets: () => void;
+  onMaxTestAssets?: () => void;
   onQuickMatch: (tierId: GoldTier) => void;
   onOpenCreateRoom: () => void;
   onOpenJoinRoom: () => void;
@@ -537,7 +537,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               onOpenShop();
             }}
           />
-          <button
+          {onMaxTestAssets && <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
@@ -562,7 +562,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           >
             <SparkBoltIcon size={11} />
             拉满
-          </button>
+          </button>}
 
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <button
@@ -687,9 +687,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
         >
           <div className="marquee-track">
             {isOffline
-              ? '【单机茶楼】100% 离线畅玩正宗攸县碰胡 · 真人报牌语音 · 国风古筝民乐 · 三档智能 AI · 每步自动存档续玩！'
+              ? '【单机茶楼】100% 离线畅玩标准闲逸碰胡 · 起手坎落桌 · 三大四清 · 五福主动报警 · 双龙即止 · 自动存档续玩！'
               : announcementText ||
-                '欢迎来到《湘韵·攸县碰胡》！正宗湖南攸县四人碰胡子，扫穿提跑五福连中翻醒计分，文明娱乐，严禁赌博！'}
+                '欢迎来到《湘韵·闲逸碰胡》！标准四人碰胡子规则，三大四清、五福报警、双龙、碰后跑包付，文明娱乐，严禁赌博！'}
           </div>
         </div>
       </div>
@@ -780,7 +780,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               {isOffline ? '单机金币场' : '金币场快速开局'}
             </h2>
             <div style={{ fontSize: 10, color: isOffline ? '#d1fae5' : '#f8dfc0' }}>
-              {isOffline ? '独立本地结算 · 三档AI随心开打' : '正宗翻醒连中 · 3秒入座爽快碰胡'}
+              {isOffline ? '标准闲逸规则 · 三档AI随心开打' : '标准闲逸规则 · 3秒入座爽快碰胡'}
             </div>
           </div>
 
@@ -1064,7 +1064,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 emblem="fan"
                 watermark="fan"
                 title="单机自定义约局"
-                subtitle="任选难度·中庄连中·翻醒封顶"
+                subtitle="标准闲逸规则·任选底分与AI难度"
                 tag={compact ? '4-16局' : '4/8/16局'}
                 offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -8}
                 compact={compact}
@@ -1111,7 +1111,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 emblem="lantern"
                 watermark="lantern"
                 title="好友创建房间"
-                subtitle="自定义连中·翻醒·封顶约局"
+                subtitle="闲逸标准开房·自由调节底分房规"
                 tag={compact ? '4-16局' : '4/8/16局'}
                 offsetPx={vp.isNarrowPortrait || narrowLandscape ? 0 : -8}
                 compact={compact}

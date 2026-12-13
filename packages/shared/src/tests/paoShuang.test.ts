@@ -6,6 +6,7 @@ import {
   MASKED_TILE_ID,
   TOTAL_TILES,
   applyAction,
+  applyActionWithTrace,
   assertGameInvariants,
   chooseAiAction,
   chooseAiActionFromSanitized,
@@ -46,8 +47,74 @@ function remainingDeckExcluding(usedTiles: TileId[]): TileId[] {
   return res;
 }
 
-describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、地胡、三大四清、五福跑双与脱敏', () => {
-  it('起手摸(2倍/家) 与 起手提(10倍/家) 准确计分，且起手暗坎对他家隐藏牌码、提牌三暗一明', () => {
+describe('闲逸碰胡起手、番型、五福报警与牌面展示', () => {
+  it('已有提不计三大四清，已有跑计组；庄家首张按地胡', () => {
+    const melds: Meld[] = [
+      { type: 'TI', tiles: makeTiles([1, 1, 1, 1]), tileCode: 1 },
+      { type: 'KAN', tiles: makeTiles([4, 4, 4]), tileCode: 4 },
+    ];
+    const params = {
+      hand: makeTiles([2, 7, 10, 8, 8, 16, 16]), tableMelds: melds,
+      tiPaoCount: 1, candidateTileId: 30, source: 'DISCARD' as const, isSelfDraw: false,
+    };
+    assert.equal(evaluateHuCandidates(params)[0].primaryHuType, 'PENG_HU');
+    melds[0].type = 'PAO';
+    assert.equal(evaluateHuCandidates(params)[0].primaryHuType, 'PENG_SAN_DA_HU');
+    assert.equal(evaluateHuCandidates({ ...params, isDealerFirstDiscardDiHu: true })[0].primaryHuType, 'DI_HU');
+  });
+
+  it('四清后报警或放弃，暗偎胡牌待决时其他三家均看不到牌面', () => {
+    const state = createMatchState({ seed: 145, dealerSeat: 0 });
+    const melds: Meld[] = ([1, 3, 5, 7] as const).map(code => ({
+      type: 'KAN', tileCode: code, tiles: makeTiles([code, code, code]), hidden: true,
+    }));
+    const [a, b, third] = makeTiles([8, 8, 8]);
+    const discard = 79;
+    const pool = remainingDeckExcluding([a, b, third, discard, ...melds.flatMap(m => m.tiles)])
+      .sort((x, y) => x % 4 - y % 4);
+    state.phase = 'WAIT_DISCARD';
+    state.currentTurnSeat = 1;
+    state.isDealerFirstDiscard = false;
+    state.actionScoreLog = [];
+    state.pendingClaims = [];
+    for (const p of state.players) {
+      p.melds = [];
+      p.hand = p.seat === 1 ? [a, b, discard] : pool.splice(0, 14);
+      p.passedChi = [20];
+      p.passedPeng = [20];
+      p.tiPaoCount = p.pengSaoCount = p.actionScore = 0;
+    }
+    state.players[1].melds = melds;
+    state.players[1].pengSaoCount = 4;
+    state.deck = [third, ...pool];
+    assertGameInvariants(state);
+    const offered = applyAction(state, { type: 'DISCARD', seat: 1, tileId: discard });
+    assert.equal(offered.pendingAlarmSeat, 1);
+    for (const type of ['PASS', 'WUFU_ALARM'] as const) {
+      const next = applyAction(offered, { type, seat: 1 });
+      assert.equal(next.players[1].wufuAlarm, type === 'WUFU_ALARM');
+      assert.equal(next.players[1].wufuAlarmDeclined, type === 'PASS');
+    }
+
+    state.players[1].hand = [a, b];
+    state.players[1].wufuAlarm = true;
+    state.players[0].hand.push(discard);
+    state.currentTurnSeat = 0;
+    const { finalState, frames } = applyActionWithTrace(state, { type: 'DISCARD', seat: 0, tileId: discard });
+    assertGameInvariants(finalState);
+    assert.equal(finalState.activeTile?.tileId, third);
+    assert.equal(sanitizeStateForSeat(finalState, 1).availableActions[0].huPreview?.huTypes[0], 'WU_FU');
+    const won = applyAction(finalState, { type: 'HU', seat: 1 });
+    assert.deepEqual(won.roundResult?.huScoreDeltas, [-40, 120, -40, -40]);
+    for (const frame of frames) {
+      for (const seat of [0, 2, 3] as const) {
+        const view = sanitizeStateForSeat(frame, seat);
+        assert.notEqual(view.activeTile?.tileId, third);
+        assert.notEqual(view.lastAction?.tileId, third);
+      }
+    }
+  });
+  it('起手坎(2倍/家) 与 起手提(10倍/家) 准确计分，且起手暗坎对他家隐藏牌码、提牌三暗一明', () => {
     // 找一个含起手坎与起手提、且无双龙/七小对/天胡的真实种子
     let kanState: GameState | null = null;
     let tiState: GameState | null = null;
@@ -243,12 +310,57 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
     assert.equal(siQingEv.action, 'PENG_SI_QING', '已有 3 组时第 4 组碰应为 PENG_SI_QING');
     assert.deepEqual(siQingEv.deltas, [0, 30, -30, 0], '碰四清别人打出由出牌者包付 30 倍！');
     assert.equal(cur.lastAction?.label, '碰四清');
-    // 此时 Seat 1 有 4 组（PENG1, KAN3, PENG4, PENG5）+ 剩余非坎牌 [sixes[0], sixes[1], spare[1]]（含对子 6,6）-> 触发五福报警！
-    assert.equal(cur.players[1].wufuAlarm, true, '四清且手牌含对子应立即触发五福报警');
+    // 闲逸碰胡规则：四清后须先打出杂牌剩余一对，再由玩家主动选择“报警 / 不报警”
+    assert.equal(cur.players[1].wufuAlarm, false, '打出杂牌前尚未进入报警选择，不可自动报警');
 
-    // 打出 spare[1] 后手中只剩 1 对 [sixes[0], sixes[1]]（+ 手坎 3）-> 五福报警持续生效
+    // 打出 spare[1] 后手中只剩 1 对 [sixes[0], sixes[1]]（+ 坎 3）-> 暂停等待 Seat 1 主动选择“报警 / 不报警”
     cur = applyAction(cur, { seat: 1, type: 'DISCARD', tileId: spare[1] });
-    assert.equal(cur.players[1].wufuAlarm, true, '打完杂牌仅剩 1 对后五福报警应持续保持 true');
+    assert.equal(cur.phase, 'WAIT_CLAIM');
+    assert.equal(cur.pendingAlarmSeat, 1, '四清剩一对后应暂停询问该玩家是否报警');
+    const alarmOpts = cur.pendingClaims.find((c) => c.seat === 1)!.options.map((o) => o.type);
+    assert.deepEqual(alarmOpts, ['WUFU_ALARM', 'PASS']);
+
+    // 分支 A：选择“报警” -> 触发五福报警，之后可五福胡/跑胡
+    const alarmedState = applyAction(cur, { seat: 1, type: 'WUFU_ALARM' });
+    assertGameInvariants(alarmedState);
+    assert.equal(alarmedState.players[1].wufuAlarm, true, '主动选择报警后 wufuAlarm 应为 true');
+
+    // 分支 B：选择“不报警” -> 未报警胡牌算平胡！
+    const declinedState = applyAction(cur, { seat: 1, type: 'PASS' });
+    assertGameInvariants(declinedState);
+    assert.equal(declinedState.players[1].wufuAlarm, false, '选择不报警后 wufuAlarm 应保持 false');
+    assert.equal(declinedState.players[1].wufuAlarmDeclined, true);
+
+    const unalarmedWinCands = evaluateHuCandidates({
+      hand: [sixes[0], sixes[1]],
+      tableMelds: [
+        { type: 'PENG', tiles: p1Peng1, tileCode: 1 },
+        { type: 'KAN', tiles: p1Kan3, tileCode: 3, hidden: true },
+        { type: 'PENG', tiles: fours, tileCode: 4 },
+        { type: 'PENG', tiles: fives, tileCode: 5 },
+      ],
+      tiPaoCount: 0,
+      candidateTileId: sixes[2],
+      source: 'DECK',
+      isSelfDraw: true,
+      wufuAlarm: false,
+    });
+    assert.equal(unalarmedWinCands[0].primaryHuType, 'PING_HU', '四清剩一对未报警胡牌必须算平胡');
+    const unalarmedPaoCands = evaluateHuCandidates({
+      hand: [sixes[0], sixes[1]],
+      tableMelds: [
+        { type: 'PENG', tiles: p1Peng1, tileCode: 1, fromSeat: 0, triggerSource: 'DISCARD' },
+        { type: 'KAN', tiles: p1Kan3, tileCode: 3, hidden: true },
+        { type: 'PENG', tiles: fours, tileCode: 4 },
+        { type: 'PENG', tiles: fives, tileCode: 5 },
+      ],
+      tiPaoCount: 0,
+      candidateTileId: (1 - 1) * 4 + 3,
+      source: 'DECK',
+      isSelfDraw: true,
+      wufuAlarm: false,
+    });
+    assert.equal(unalarmedPaoCands[0].primaryHuType, 'PING_HU', '四清剩一对未报警时跑胡同样算平胡');
 
     // 3. 单独验证 亮偎(CHOU_SAO) 两暗一明脱敏 + 偎三大(6倍/家) + 摸牌碰三大(5倍/家) + 摸牌碰四清(5倍/家) + 偎四清(6倍/家)
     const saoTestState: GameState = {
@@ -439,6 +551,7 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
       config,
     });
     assert.equal(pengSiQingDiscardScore.baseHuScore, 9);
+    assert.equal(pengSiQingDiscardScore.scoreBreakdown[0].points, 42);
     assert.equal(pengSiQingDiscardScore.packageHuScore, 42, '碰四清胡他人打出必须精确包付 42 倍');
 
     // 2b. 偎四清胡（自摸每人给 10 倍）
@@ -465,7 +578,7 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
     assert.equal(saoSiQingScore.perOpponentHuScore, 10, '偎四清胡自摸应每人给 10 倍');
   });
 
-  it('四清报警后全链路：前面 4 组再跑/提成胡精准判为 PAO_SHUANG(40/120)，对子成胡判为 WU_FU(40/120)', () => {
+  it('四清报警后，对子成五福，原门子升级按跑胡或提胡结算；未报警算平胡', () => {
     const base = createMatchState({
       seed: 20260601,
       config: {
@@ -524,16 +637,27 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
     };
     assertGameInvariants(state);
 
-    // 1. 验证听牌提示同时给出跑双（1/3/4/5）与五福（6），均为 40 分
+    // 1. 同一手牌有三种不同分值的听口。
     const hints = getCurrentTingHints(sanitizeStateForSeat(state, 1));
     const paoShuangHint = hints.find((h) => h.code === 1);
     const wufuHint = hints.find((h) => h.code === 6);
-    assert.ok(paoShuangHint?.huTypes.includes('PAO_SHUANG'), '四清报警后听前面四组的第4张应提示跑双 PAO_SHUANG');
-    assert.equal(paoShuangHint?.maxPoints, 40);
+    assert.ok(paoShuangHint?.huTypes.includes('PAO_HU'));
+    assert.equal(paoShuangHint?.maxPoints, 8);
+    assert.equal(hints.find(h => h.code === 3)?.maxPoints, 12);
     assert.ok(wufuHint?.huTypes.includes('WU_FU'), '四清报警后听手中对子第3张应提示五福 WU_FU');
     assert.equal(wufuHint?.maxPoints, 40);
 
-    // 2. 验证真实状态机推进：Seat 0 打一张无关牌 -> Seat 1 自摸翻出 fourth1 -> 精准触发跑双 PAO_SHUANG（每人 40 分，共 +120）
+    for (const wufuAlarm of [false, undefined]) {
+      for (const candidateTileId of [fourth1, third6]) {
+        const candidates = evaluateHuCandidates({
+          hand: pair6, tableMelds: state.players[1].melds, tiPaoCount: 0,
+          candidateTileId, source: 'DECK', isSelfDraw: true, wufuAlarm,
+        });
+        assert.equal(candidates[0].primaryHuType, 'PING_HU');
+      }
+    }
+
+    // 2. 底牌补碰成跑胡，每人给 8 倍。
     const safeDiscard = state.players[0].hand.find((id) => ![1, 3, 4, 5, 6].includes(tileIdToCode(id)))!;
     let cur = applyAction(state, { seat: 0, type: 'DISCARD', tileId: safeDiscard });
     while (cur.phase === 'WAIT_CLAIM' && !cur.pendingClaims.some((c) => c.seat === 1 && c.options.some((o) => o.type === 'HU'))) {
@@ -546,11 +670,10 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
     assert.equal(won.phase, 'ROUND_END');
     const res = won.roundResult!;
     assert.equal(res.winnerSeat, 1);
-    assert.ok(res.huTypes.includes('PAO_SHUANG'), '四清报警后跑成胡必须判为跑双 PAO_SHUANG');
-    assert.equal(res.huTypes.includes('PAO_HU'), false);
+    assert.ok(res.huTypes.includes('PAO_HU'));
     assert.equal(res.huTypes.includes('PING_HU'), false);
-    assert.equal(res.baseHuScore, 40);
-    assert.deepEqual(res.huScoreDeltas, [-40, 120, -40, -40]);
+    assert.equal(res.baseHuScore, 8);
+    assert.deepEqual(res.huScoreDeltas, [-8, 24, -8, -8]);
 
     // 3. 非四清报警状态（含吃牌）普通跑成胡 -> 判 PAO_HU(8)，绝不误判 PAO_SHUANG！
     const nonAlarmCands = evaluateHuCandidates({
@@ -631,6 +754,183 @@ describe('《闲逸碰胡》权威规则对齐 - 起手摸/提、天胡消分、
     }
 
     assert.equal(wins + huangZhuang, 300);
-    assert.ok(openingKanSeen > 50, '300 局中应大量出现起手摸(OPENING_KAN)并正确计分');
+    assert.ok(openingKanSeen > 50, '300 局中应大量出现起手坎(OPENING_KAN)并正确计分');
+  });
+
+  it('打出的牌被碰再跑(原出牌者12倍) & 碰后跑胡(原出牌者24倍) & 摸出碰再跑(每人4/8倍)', () => {
+    const base = createMatchState({ seed: 20261212, config: { autoWinSpecialHand: true } });
+
+    // 场景 A：Seat 0 打出 1 -> Seat 1 碰 -> 牌墩摸出第 4 张 1 -> Seat 1 跑（非胡）-> Seat 0 原出牌者包付 12 倍！
+    const ones = makeTiles([1, 1, 1, 1]);
+    const reserved = new Set<TileId>([...ones]);
+    const pool = remainingDeckExcluding([...reserved]);
+    const sc = [...pool].sort((a, b) => ((a * 31 + 13) % 80) - ((b * 31 + 13) % 80));
+
+    const paoFromDiscardPeng: GameState = {
+      ...base,
+      phase: 'WAIT_DISCARD',
+      dealerSeat: 2,
+      currentTurnSeat: 2,
+      activeTile: null,
+      pendingClaims: [],
+      isDealerFirstDiscard: false,
+      openingHuSeat: null,
+      pendingAlarmSeat: null,
+      actionScoreLog: [],
+      players: [
+        { ...base.players[0], hand: sc.slice(0, 14), melds: [], discards: [], actionScore: 0 },
+        {
+          ...base.players[1],
+          hand: sc.slice(14, 25),
+          melds: [{ type: 'PENG', tiles: ones.slice(0, 3), tileCode: 1, fromSeat: 0, triggerSource: 'DISCARD', hidden: false }],
+          discards: [],
+          pengSaoCount: 1,
+          tiPaoCount: 0,
+          actionScore: 0,
+        },
+        { ...base.players[2], hand: sc.slice(25, 40), melds: [], discards: [], actionScore: 0 },
+        { ...base.players[3], hand: sc.slice(40, 54), melds: [], discards: [], actionScore: 0 },
+      ],
+      deck: [ones[3], ...sc.slice(54)],
+    };
+    assertGameInvariants(paoFromDiscardPeng);
+
+    const s2Discard = paoFromDiscardPeng.players[2].hand[0];
+    const s2DiscardCode = tileIdToCode(s2Discard);
+    for (const s of ALL_SEATS) {
+      if (s !== 2) {
+        paoFromDiscardPeng.players[s].passedChi = [s2DiscardCode];
+        paoFromDiscardPeng.players[s].passedPeng = [s2DiscardCode];
+      }
+    }
+    const afterPao = applyAction(paoFromDiscardPeng, { seat: 2, type: 'DISCARD', tileId: s2Discard });
+    assertGameInvariants(afterPao);
+    const paoEv = afterPao.actionScoreLog.find((e) => e.action === 'PAO');
+    assert.ok(paoEv, '摸到已碰牌第4张应触发跑牌');
+    assert.equal(paoEv.isPackagePay, true, '打出的牌被碰再跑应由原出牌者包付');
+    assert.deepEqual(paoEv.deltas, [-12, 12, 0, 0], '原出牌者 Seat 0 应包付 12 倍底分给 Seat 1');
+
+    // 场景 B：碰后跑胡（原碰牌由 Seat 0 打出，牌墩摸出第 4 张 1 成跑胡 -> Seat 0 包付 24 倍！）
+    const pengFromDiscard: Meld = {
+      type: 'PENG',
+      tiles: ones.slice(0, 3),
+      tileCode: 1,
+      fromSeat: 0,
+      triggerSource: 'DISCARD',
+      hidden: false,
+    };
+    const pengFromDeck: Meld = {
+      type: 'PENG',
+      tiles: ones.slice(0, 3),
+      tileCode: 1,
+      fromSeat: 0,
+      triggerSource: 'DECK',
+      hidden: false,
+    };
+    const huHand = makeTiles([4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 15]);
+    const candsPkg = evaluateHuCandidates({
+      hand: huHand,
+      tableMelds: [pengFromDiscard],
+      tiPaoCount: 0,
+      candidateTileId: ones[3],
+      source: 'DECK',
+      isSelfDraw: true,
+      wufuAlarm: false,
+    });
+    assert.equal(candsPkg[0].primaryHuType, 'PAO_HU');
+    assert.equal(candsPkg[0].packagePaySeat, 0);
+    const scorePkg = scoreHuCandidate({
+      candidate: candsPkg[0],
+      winnerSeat: 1,
+      dealerSeat: 0,
+      dealerStreak: 0,
+      winSource: 'DECK',
+      loserSeat: null,
+      xingTileId: null,
+      config: DEFAULT_ROOM_CONFIG,
+    });
+    assert.equal(scorePkg.effectiveLoserSeat, 0);
+    assert.equal(scorePkg.packageHuScore, 24, '打出的牌被碰再跑胡应由原出牌者给 24 倍底分');
+
+    // 场景 C：摸出的牌被碰再跑胡（无出牌者）-> 每人给 8 倍底分
+    const candsDeck = evaluateHuCandidates({
+      hand: huHand,
+      tableMelds: [pengFromDeck],
+      tiPaoCount: 0,
+      candidateTileId: ones[3],
+      source: 'DECK',
+      isSelfDraw: true,
+      wufuAlarm: false,
+    });
+    assert.equal(candsDeck[0].packagePaySeat, null);
+    const scoreDeck = scoreHuCandidate({
+      candidate: candsDeck[0],
+      winnerSeat: 1,
+      dealerSeat: 0,
+      dealerStreak: 0,
+      winSource: 'DECK',
+      loserSeat: null,
+      xingTileId: null,
+      config: DEFAULT_ROOM_CONFIG,
+    });
+    assert.equal(scoreDeck.effectiveLoserSeat, null);
+    assert.equal(scoreDeck.perOpponentHuScore, 8, '非打出碰后跑胡应每人给 8 倍底分');
+  });
+
+  it('局中双龙：出现第二个 4 张同牌时立即每人 40 倍结束游戏（不叠加第二次跑/提喜分）', () => {
+    const base = createMatchState({ seed: 20261213, config: { autoWinSpecialHand: true } });
+    const p1Pao1 = makeTiles([1, 1, 1, 1]);
+    const p1Kan15 = makeTiles([15, 15, 15]);
+    const fourth15 = (15 - 1) * 4 + 3;
+    const p1Hand = makeTiles([3, 5, 8, 11, 13, 17, 19]); // 4(PAO)+3(KAN)+7=14
+    const used = new Set<TileId>([...p1Pao1, ...p1Kan15, fourth15, ...p1Hand]);
+    const pool = remainingDeckExcluding([...used]);
+
+    const state: GameState = {
+      ...base,
+      phase: 'WAIT_DISCARD',
+      dealerSeat: 0,
+      currentTurnSeat: 0,
+      activeTile: null,
+      pendingClaims: [],
+      isDealerFirstDiscard: false,
+      openingHuSeat: null,
+      pendingAlarmSeat: null,
+      actionScoreLog: [],
+      players: [
+        { ...base.players[0], hand: [fourth15, ...pool.slice(0, 14)], melds: [], discards: [], actionScore: 0 },
+        {
+          ...base.players[1],
+          hand: p1Hand,
+          melds: [
+            { type: 'PAO', tiles: p1Pao1, tileCode: 1, hidden: false },
+            { type: 'KAN', tiles: p1Kan15, tileCode: 15, hidden: true, triggerSource: 'OPENING' },
+          ],
+          discards: [],
+          tiPaoCount: 1,
+          pengSaoCount: 2,
+          actionScore: 0,
+        },
+        { ...base.players[2], hand: pool.slice(14, 28), melds: [], discards: [], actionScore: 0 },
+        { ...base.players[3], hand: pool.slice(28, 42), melds: [], discards: [], actionScore: 0 },
+      ],
+      deck: pool.slice(42),
+    };
+    assertGameInvariants(state);
+
+    // Seat 0 打出第 4 张 15 -> Seat 1 凑齐第 2 个 4 张同牌 -> 立即触发双龙（每人给 40 倍，游戏结束）
+    const hint = getCurrentTingHints(sanitizeStateForSeat(state, 1)).find(h => h.code === 15);
+    assert.equal(hint?.huTypes[0], 'SHUANG_LONG');
+    assert.equal(hint?.maxPoints, 40);
+    const after = applyAction(state, { seat: 0, type: 'DISCARD', tileId: fourth15 });
+    assertGameInvariants(after);
+    assert.equal(after.phase, 'ROUND_END', '出现第二个4张同牌时游戏必须立即结束');
+    const res = after.roundResult!;
+    assert.equal(res.winnerSeat, 1);
+    assert.equal(res.loserSeat, null, '双龙固定为每人给 40 倍底分，不由单人包付');
+    assert.ok(res.huTypes.includes('SHUANG_LONG'));
+    assert.deepEqual(res.actionScoreDeltas, [0, 0, 0, 0], '触发双龙结束的第二次跑/提不再重复叠加喜分');
+    assert.deepEqual(res.huScoreDeltas, [-40, 120, -40, -40], '双龙应每人给 40 倍底分');
+    assert.deepEqual(res.roundDeltas, [-40, 120, -40, -40]);
   });
 });

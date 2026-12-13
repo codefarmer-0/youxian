@@ -174,7 +174,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               padding: '3px 10px',
             }}
           >
-            测试尊享版 v{APP_VERSION}
+            {import.meta.env.DEV && '测试版 '}v{APP_VERSION}
           </span>
           <button
             type="button"
@@ -362,13 +362,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   'drop-shadow(0 3px 0 rgba(58, 18, 5, 0.94)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.92))',
               }}
             >
-              湘韵·攸县碰胡
+              湘韵·闲逸碰胡
             </h1>
             </div>
           </div>
 
-          {/* Test-Edition Full Assets Ribbon Pill */}
-          <div
+          {/* Authentic Xianyi Penghu Rule Highlight Strip */}
+          {!vp.isUltraShort && (
+            <div
+              style={{
+                marginTop: 7,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 12px',
+                borderRadius: 999,
+                background: 'rgba(12, 46, 32, 0.72)',
+                border: '1px solid rgba(110, 231, 183, 0.42)',
+                color: '#d1fae5',
+                fontSize: 10.5,
+                fontWeight: 700,
+                letterSpacing: 0.4,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span>四人闲逸规则</span>
+              <span style={{ opacity: 0.55 }}>·</span>
+              <span>三大四清</span>
+              <span style={{ opacity: 0.55 }}>·</span>
+              <span>五福主动报警</span>
+              <span style={{ opacity: 0.55 }}>·</span>
+              <span>双龙即止</span>
+            </div>
+          )}
+
+          {import.meta.env.DEV && <div
             style={{
               marginTop: 7,
               display: 'inline-flex',
@@ -385,7 +413,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               whiteSpace: 'nowrap',
             }}
           >
-            <span>立赠</span>
+            <span>测试资产</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047', fontWeight: 900 }}>
               <GoldCoinSVG size={13} /> 9.99亿金币
             </span>
@@ -393,7 +421,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047', fontWeight: 900 }}>
               <YuanbaoSVG size={14} /> 999.9万元宝
             </span>
-          </div>
+          </div>}
         </div>
 
         {/* Right Floating Native Game Action Stack (NO heavy black web card!) */}
@@ -540,7 +568,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   {loading ? '正在进入茶楼...' : '游客一键进入'}
                 </span>
                 <span style={{ fontSize: 10, fontWeight: 800, color: '#5c260a', marginTop: -1 }}>
-                  免注册秒进 · 满资产畅玩联机大厅
+                  快速匹配 · 好友约局
                 </span>
               </button>
 

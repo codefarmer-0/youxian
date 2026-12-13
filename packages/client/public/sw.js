@@ -1,25 +1,62 @@
-const CACHE_NAME = 'xiangyun-yxph-v1';
+// Vite prepends GAME_BUILD with the content revision and public game files.
+const prefix = 'xiangyun-yxph-';
+const cacheName = prefix + GAME_BUILD.version;
+const paths = new Set(GAME_BUILD.paths);
 
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/manifest.json', '/icon.svg']).catch(() => {})),
-  );
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    try {
+      for (let i = 0; i < GAME_BUILD.paths.length; i += 8) {
+        const batch = GAME_BUILD.paths.slice(i, i + 8);
+        await Promise.all(batch.map(async path => {
+          const response = await fetch(path, { cache: 'reload' });
+          const html = response.headers.get('content-type')?.includes('text/html');
+          if (!response.ok || (html && path !== '/index.html')) throw new Error(path);
+          await cache.put(path, response);
+        }));
+      }
+    } catch (error) {
+      await caches.delete(cacheName);
+      throw error;
+    }
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
-    ),
-  );
-  self.clients.claim();
+self.addEventListener('message', event => {
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });
 
-self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET' || req.url.includes('/api/') || req.url.includes('/ws')) return;
-  event.respondWith(
-    fetch(req).catch(() => caches.match(req).then((cached) => cached || caches.match('/'))),
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith(prefix) && key !== cacheName).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+async function serveAsset(request, path) {
+  const response = await caches.match(path, { cacheName });
+  if (!response) return fetch(request);
+  const range = request.headers.get('Range');
+  if (!range) return response;
+  // Media elements can seek within a cached sound without a network request.
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (!match) return fetch(request);
+  const data = await response.blob();
+  const start = Number(match[1]);
+  const end = match[2] ? Math.min(Number(match[2]), data.size - 1) : data.size - 1;
+  if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${data.size}` } });
+  return new Response(data.slice(start, end + 1, data.type), {
+    status: 206,
+    headers: { 'Content-Range': `bytes ${start}-${end}/${data.size}`, 'Accept-Ranges': 'bytes' },
+  });
+}
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const path = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (paths.has(path)) event.respondWith(serveAsset(request, path));
 });

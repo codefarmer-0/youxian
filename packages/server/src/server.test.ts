@@ -1705,7 +1705,7 @@ test('QA #224 regressions: forged roomMode/config lockout, prod sandbox off, clu
     assert.equal(forgedRoom.body.data.config.roomMode, 'FRIEND');
     assert.equal(forgedRoom.body.data.config.goldTier, undefined);
     assert.equal(forgedRoom.body.data.config.baseScore, 1);
-    assert.equal(forgedRoom.body.data.config.scoreCap, 128);
+    assert.equal(forgedRoom.body.data.config.scoreCap, 0);
     assert.equal(forgedRoom.body.data.config.turnTimeoutSec, 10);
 
     // Also verify high turnTimeoutSec clamped to 60 and PRACTICE blocked

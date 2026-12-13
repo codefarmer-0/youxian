@@ -47,7 +47,7 @@ export interface PublicMeld {
   actionScore?: number;
 }
 
-export type ActionType = 'DISCARD' | 'CHI' | 'PENG' | 'SAO' | 'PAO' | 'TI' | 'HU' | 'PASS';
+export type ActionType = 'DISCARD' | 'CHI' | 'PENG' | 'SAO' | 'PAO' | 'TI' | 'HU' | 'PASS' | 'WUFU_ALARM';
 
 export interface ChiOption {
   /** 与当前活动牌一起组成第一组吃牌的手牌（2张） */
@@ -138,6 +138,8 @@ export interface RoomConfig {
   autoWinSpecialHand: boolean;
   enableWuFu: boolean;
   enableRedBlackHu: boolean;
+  /** 是否启用对子胡翻倍（标准闲逸碰胡默认关闭） */
+  enableDuiZiHu?: boolean;
   /** 单家胡牌分封顶，0 表示不封顶 */
   scoreCap: number;
   huangZhuangKeepActionScore: boolean;
@@ -256,6 +258,8 @@ export interface PlayerGameState {
   passedChi: TileCode[];
   passedHu: boolean;
   wufuAlarm: boolean;
+  /** 四清剩余一对时若主动选择“不报警”，标记为 true（未报警胡牌算平胡） */
+  wufuAlarmDeclined?: boolean;
   pengSaoCount: number;
   tiPaoCount: number;
   actionScore: number;
@@ -292,6 +296,8 @@ export interface GameState {
   isDealerFirstDiscard: boolean;
   /** 开局天胡待决策座位（庄家） */
   openingHuSeat: SeatIndex | null;
+  /** 四清剩余一对等待主动选择“报警/不报警”的座位 */
+  pendingAlarmSeat?: SeatIndex | null;
   lastAction: LastActionNotice | null;
   actionScoreLog: ActionScoreEvent[];
   roundResult: RoundResult | null;
