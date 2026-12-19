@@ -1,18 +1,19 @@
 {
-  "version": "2.11.22",
-  "versionCode": 42,
+  "version": "2.11.23",
+  "versionCode": 43,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
     "美化所有碰胡用牌与中央当前牌显示",
     "统一摸牌、出牌、暗牌、手坎与选中反馈",
-    "完成 Chromium/Playwright 多尺寸回归和 1000 局对局验证"
+    "提升吃、碰、过操作的触控命中尺寸",
+    "完成 Chromium/Playwright 多尺寸回归和 900+900 局对局验证"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=38741e045d3d",
-  "sizeBytes": 6726736,
-  "sha256": "38741e045d3d45ce4fda40ef58dadbd380b55ca1e6abecef590e85cc6d9d03b0",
-  "builtAt": "2026-12-19T08:14:01Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=65f95b4e91b7",
+  "sizeBytes": 6726748,
+  "sha256": "65f95b4e91b7c7761813b7b45c45cba2a9122d32406053631d4fbca627b65e00",
+  "builtAt": "2026-12-19T08:28:24Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

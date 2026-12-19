@@ -151,8 +151,8 @@ button:focus-visible {
 
 .game-action-buttons > button,
 .game-action-buttons > div > button {
-  min-width: 52px;
-  min-height: 52px;
+  min-width: 66px;
+  min-height: 66px;
   touch-action: manipulation;
 }
 
@@ -215,8 +215,8 @@ button:focus-visible {
 .game-table-stage.is-ultra-short .game-action-buttons > button,
 .game-table-stage.is-short-landscape .game-action-buttons > div > button,
 .game-table-stage.is-ultra-short .game-action-buttons > div > button {
-  min-width: 46px;
-  min-height: 46px;
+  min-width: 58px;
+  min-height: 58px;
 }
 
 .game-table-stage.is-narrow-portrait .game-action-dock {
@@ -229,8 +229,8 @@ button:focus-visible {
 
 .game-table-stage.is-narrow-portrait .game-action-buttons > button,
 .game-table-stage.is-narrow-portrait .game-action-buttons > div > button {
-  min-width: 50px;
-  min-height: 50px;
+  min-width: 66px;
+  min-height: 66px;
 }
 
 @media (max-width: 420px) {
