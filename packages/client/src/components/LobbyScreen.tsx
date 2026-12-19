@@ -532,7 +532,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                       borderRadius: 999,
                     }}
                   >
-                    查时长
+                    防沉迷
                   </button>
                 ))}
             </div>
@@ -770,7 +770,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           alignItems: 'safe center',
           justifyContent: stackLobby ? 'flex-start' : 'space-between',
           gap: tight ? 6 : 10,
-          padding: stackLobby ? '6px 3px' : lowHeight ? '0 3px 3px' : tight ? '2px 3px 6px' : '6px 4px 10px',
+          padding: stackLobby
+            ? '6px 3px calc(72px + env(safe-area-inset-bottom, 0px))'
+            : lowHeight
+              ? '0 3px 3px'
+              : tight
+                ? '2px 3px 6px'
+                : '6px 4px 10px',
           overflowY: 'auto',
           overscrollBehavior: 'contain',
         }}

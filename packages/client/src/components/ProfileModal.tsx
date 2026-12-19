@@ -58,7 +58,7 @@ export const ProfileModal: React.FC<{
   return (
     <ModalShell
       title="玩家档案与生涯中心"
-      subtitle={isCompactH ? undefined : appMode === 'offline' ? '单机本地档案 · 个性化形象与牌桌皮肤' : `牌友编号 UID: ${shortUid}`}
+      subtitle={isCompactH ? undefined : appMode === 'offline' ? '单机档案 · 个性化形象与牌桌皮肤' : `牌友编号 UID: ${shortUid}`}
       onClose={onClose}
       width={600}
       footer={
@@ -90,7 +90,7 @@ export const ProfileModal: React.FC<{
             )
           ) : (
             <span style={{ fontSize: 11.5, color: '#a7f3d0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <OfflinePadIcon size={14} /> 单机本地档案自动持久化保存
+              <OfflinePadIcon size={14} /> 单机档案本机自动保存
             </span>
           )}
           <button

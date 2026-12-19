@@ -93,7 +93,7 @@ export interface TileVM {
   faceDown?: boolean;
 }
 
-export type MeldTypeVM = 'chi' | 'peng' | 'sao' | 'wei' | 'pao' | 'ti' | 'kan';
+export type MeldTypeVM = 'chi' | 'peng' | 'sao' | 'wei' | 'pao' | 'ti' | 'kan' | 'seq' | 'e2710' | 'jiao' | 'pair';
 
 export interface MeldVM {
   type: MeldTypeVM;
@@ -271,6 +271,7 @@ export interface RoundSettlementVM {
   xingCount?: number;
   winnerHand: TileVM[];
   winnerMelds: MeldVM[];
+  revealedHands: TileVM[][];
   winTile?: TileVM;
   playerDeltas: {
     seatIndex: number;

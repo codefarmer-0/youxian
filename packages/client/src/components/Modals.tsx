@@ -655,6 +655,7 @@ export const SettingsModal: React.FC<{
 
   return (
     <ModalShell
+      className="settings-modal"
       title="系统与影音设置"
       subtitle={isCompactH ? undefined : '影音播报 · 3D 画面牌桌 · 对局与系统'}
       onClose={onClose}

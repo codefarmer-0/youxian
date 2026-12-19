@@ -50,10 +50,14 @@ const MELD_NAMES: Record<string, string> = {
   chi: '吃',
   peng: '碰',
   sao: '偎',
-  wei: '偎',
+  wei: '臭偎',
   pao: '跑',
   ti: '提',
   kan: '坎',
+  seq: '顺',
+  e2710: '二七十',
+  jiao: '绞',
+  pair: '将',
 };
 
 const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七对|七小对|大红|红胡|黑胡|自摸|提胡/;
@@ -162,6 +166,7 @@ export const RoundResultModal: React.FC<{
   const isPortraitW = vp.width < 600;
   const { copied: copiedToast, copy, manualCopy } = useCopyText();
   const [showActionLedger, setShowActionLedger] = useState(false);
+  const [showRevealedHands, setShowRevealedHands] = useState(false);
   const lastRound = result.roundNumber >= result.totalRounds;
   const nextDealer = !lastRound && result.playerDeltas.find((p) => p.isDealer);
   const roundInfo = `${baseScore ? `底分${baseScore} · ` : ''}第${result.roundNumber}/${result.totalRounds}局`;
@@ -502,6 +507,74 @@ export const RoundResultModal: React.FC<{
                     </span>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* 四家摊牌复盘区，使用结算阶段已有的公开亮牌数据 */}
+            {!result.isDraw && result.revealedHands?.length === 4 && (
+              <div
+                style={{
+                  borderRadius: 10,
+                  background: 'rgba(18, 6, 4, 0.52)',
+                  border: '1px solid rgba(230, 182, 71, 0.28)',
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  aria-expanded={showRevealedHands}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowRevealedHands((v) => !v);
+                  }}
+                  style={{
+                    width: '100%',
+                    minHeight: 40,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '6px 12px',
+                    background: 'rgba(42, 16, 8, 0.45)',
+                    border: 'none',
+                    color: '#fde68a',
+                    fontSize: 12,
+                    fontWeight: 800,
+                  }}
+                >
+                  <span>四家摊牌 · 终局亮手牌</span>
+                  <span style={{ color: '#e6d3ad', whiteSpace: 'nowrap' }}>{showRevealedHands ? '收起 ▲' : '展开 ▼'}</span>
+                </button>
+                {showRevealedHands && (
+                  <div style={{ display: 'grid', gap: 5, padding: '7px 9px' }}>
+                    {result.revealedHands.map((hand, seat) => {
+                      const player = result.playerDeltas.find((p) => p.seatIndex === seat);
+                      return (
+                        <div
+                          key={seat}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            minWidth: 0,
+                            padding: '4px 6px',
+                            borderRadius: 7,
+                            background: seat === result.winnerSeat ? 'rgba(180, 115, 22, 0.22)' : 'rgba(10, 4, 2, 0.48)',
+                            border: seat === result.winnerSeat ? '1px solid rgba(253,224,71,0.52)' : '1px solid rgba(230,182,71,0.18)',
+                          }}
+                        >
+                          <strong style={{ width: isPortraitW ? 34 : 58, flexShrink: 0, color: seat === result.winnerSeat ? '#fde047' : '#e8d4ad', fontSize: 11 }}>
+                            {seat === mySeat ? '我' : player?.nickname || `玩家${seat + 1}`}
+                          </strong>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, minWidth: 0 }}>
+                            {hand.map((tile, idx) => (
+                              <TileSVG key={`${seat}-${tile.id}-${idx}`} value={tile.value} isBig={tile.isBig} size="xs" />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

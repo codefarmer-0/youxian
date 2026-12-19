@@ -34,9 +34,10 @@ export const ModalShell: React.FC<{
   hideClose?: boolean;
   width?: number;
   ornament?: 'imperial';
+  className?: string;
   footer?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, subtitle, onClose, hideClose = false, width = 560, ornament, footer, children }) => {
+}> = ({ title, subtitle, onClose, hideClose = false, width = 560, ornament, className, footer, children }) => {
   const vp = useViewport();
   const isShort = vp.height <= 430;
   const isNarrowW = vp.width <= 430;
@@ -60,7 +61,7 @@ export const ModalShell: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="wood-panel animate-pop"
+        className={`wood-panel animate-pop${className ? ` ${className}` : ''}`}
         style={{
           position: 'relative',
           width: `min(${width}px, 92vw)`,

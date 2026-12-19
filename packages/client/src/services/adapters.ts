@@ -89,8 +89,9 @@ export function mapMeldType(t: string): MeldTypeVM {
     case 'PENG':
       return 'peng';
     case 'SAO':
-    case 'CHOU_SAO':
       return 'sao';
+    case 'CHOU_SAO':
+      return 'wei';
     case 'PAO':
       return 'pao';
     case 'TI':
@@ -114,9 +115,14 @@ export function meldToVM(m: PublicMeld | Meld): MeldVM {
     TI: '提',
     KAN: '坎',
   };
-  const label = m.type === 'KAN' && m.tiles.length === 2 ? '将' : labelMap[m.type] || m.type;
+  const label = m.displayLabel || (m.type === 'KAN' && m.tiles.length === 2 ? '将' : labelMap[m.type] || m.type);
+  const type = m.displayLabel === '顺' ? 'seq'
+    : m.displayLabel === '二七十' ? 'e2710'
+      : m.displayLabel === '绞' ? 'jiao'
+        : m.displayLabel === '将' ? 'pair'
+          : mapMeldType(m.type);
   return {
-    type: mapMeldType(m.type),
+    type,
     tiles: m.tiles.map((id, idx) => tileIdToVM(id, idx)),
     faceDown: allMasked,
     label,
@@ -325,6 +331,7 @@ export function roundResultToVM(
     xingCount: result.xingMatches,
     winnerHand: winnerHandIds.map((id) => tileIdToVM(id)),
     winnerMelds: (result.winnerMelds || []).map((m) => meldToVM(m)),
+    revealedHands: result.revealedHands.map((hand) => hand.map((id) => tileIdToVM(id))),
     winTile: result.winTileId !== null && result.winTileId >= 0 ? tileIdToVM(result.winTileId) : undefined,
     playerDeltas: [0, 1, 2, 3].map((seat) => ({
       seatIndex: seat,

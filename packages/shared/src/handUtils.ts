@@ -546,14 +546,21 @@ export function materializeHandMelds(
       if (id !== null) picked.push(id);
     }
     let mType: Meld['type'] = g.kind === 'KAN' ? 'KAN' : 'CHI';
+    let displayLabel =
+      g.kind === 'SEQ' ? '顺' :
+      g.kind === 'E2710' ? '二七十' :
+      g.kind === 'JIAO' ? '绞' :
+      '坎';
     if (!taggedTriplet && g.kind === 'KAN' && formedTripletCode && g.codes[0] === formedTripletCode && formedTripletType) {
       mType = formedTripletType;
+      displayLabel = formedTripletType === 'PENG' ? '碰' : '偎';
       taggedTriplet = true;
     }
     melds.push({
       type: mType,
       tiles: picked,
       tileCode: g.kind === 'KAN' ? g.codes[0] : undefined,
+      displayLabel,
     });
   }
 
@@ -566,6 +573,7 @@ export function materializeHandMelds(
         type: 'KAN', // 结算展示中 pair 放最后，tile 长度为 2 即识别为将牌对子
         tiles: pairTiles,
         tileCode: decomp.pairCode,
+        displayLabel: '将',
       });
     }
   }

@@ -25,6 +25,7 @@ import {
   isOpeningSevenPairs,
   isRedTile,
   isRoundOver,
+  materializeHandMelds,
   replayRoundFrames,
   sanitizeBaseScore,
   sanitizeStateForSeat,
@@ -196,6 +197,34 @@ describe('攸县碰胡 - 胡牌结构（无15胡息限制）与吃牌下比', ()
     assert.ok(cols.length <= 10);
     const flat = cols.flat().sort((a, b) => a - b);
     assert.deepEqual(flat, [...hand].sort((a, b) => a - b));
+  });
+
+  it('结算拆解准确标注顺、二七十、绞、坎、将及桌面碰', () => {
+    const tiles = makeTiles([
+      1, 2, 3,
+      2, 7, 10,
+      3, 3, 13,
+      4, 4, 4,
+      5, 5,
+    ]);
+    const melds = materializeHandMelds(tiles, {
+      handMelds: [
+        { kind: 'SEQ', codes: [1, 2, 3] },
+        { kind: 'E2710', codes: [2, 7, 10] },
+        { kind: 'JIAO', codes: [3, 3, 13] },
+        { kind: 'KAN', codes: [4, 4, 4] },
+      ],
+      pairCode: 5,
+    });
+    assert.deepEqual(melds.map((m) => m.displayLabel), ['顺', '二七十', '绞', '坎', '将']);
+    const tablePeng = materializeHandMelds(
+      makeTiles([6, 6, 6, 7, 8, 9, 10, 10, 10, 11, 11, 11, 12, 12]),
+      { handMelds: [{ kind: 'KAN', codes: [6, 6, 6] }, { kind: 'SEQ', codes: [7, 8, 9] }, { kind: 'KAN', codes: [10, 10, 10] }, { kind: 'KAN', codes: [11, 11, 11] }], pairCode: 12 },
+      6,
+      'PENG',
+    );
+    assert.equal(tablePeng[0].type, 'PENG');
+    assert.equal(tablePeng[0].displayLabel, '碰');
   });
 });
 

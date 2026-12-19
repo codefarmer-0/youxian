@@ -29,6 +29,8 @@ export interface Meld {
   type: MeldType;
   tiles: TileId[];
   tileCode?: TileCode;
+  /** 结算展示用的精确门子术语，保留桌面动作 type 兼容性 */
+  displayLabel?: string;
   fromSeat?: SeatIndex;
   /** 仅暗扫(SAO)对其他玩家隐藏牌面 */
   hidden?: boolean;
@@ -41,6 +43,7 @@ export interface PublicMeld {
   type: MeldType;
   tiles: TileId[];
   tileCode?: TileCode;
+  displayLabel?: string;
   fromSeat?: SeatIndex;
   hidden?: boolean;
   triggerSource?: TileSource;

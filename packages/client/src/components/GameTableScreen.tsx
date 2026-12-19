@@ -11,6 +11,7 @@ import {
   INTERACTIVE_PROPS,
   isRedCode,
   type SeatIndex,
+  type TileCode,
   type TingTileHint,
 } from '@youxian/shared';
 import {
@@ -117,11 +118,15 @@ interface GameTableScreenProps {
 const MELD_TAG: Record<string, string> = {
   chi: '吃',
   peng: '碰',
-  sao: '扫',
-  wei: '扫',
+  sao: '偎',
+  wei: '臭偎',
   pao: '跑',
   ti: '提',
   kan: '坎',
+  seq: '顺',
+  e2710: '二七十',
+  jiao: '绞',
+  pair: '将',
 };
 
 const ACTION_FX_PALETTE: Record<
@@ -1641,6 +1646,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [sortMode, setSortMode] = useState<'smart' | 'face' | 'manual'>('smart');
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [showChiPicker, setShowChiPicker] = useState(false);
+  const [hoveredChiOptionId, setHoveredChiOptionId] = useState<string | null>(null);
+  const [showFirstPlayGuide, setShowFirstPlayGuide] = useState(false);
+  const [firstPlayGuideStep, setFirstPlayGuideStep] = useState(0);
+  const lastUrgentTickRef = useRef<number>(-1);
   const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
   const [showReload, setShowReload] = useState(false);
   const [hostingPending, setHostingPending] = useState(false);
@@ -1655,12 +1664,23 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     const timer = window.setTimeout(() => setShowReload(true), 10000);
     return () => window.clearTimeout(timer);
   }, [connectionLost]);
+  useEffect(() => {
+    if (state.mode !== 'offline' || state.phase !== 'playing' || state.roundNumber !== 1) return;
+    try {
+      if (window.localStorage.getItem('yxph_first_play_guide_v1') !== 'seen') {
+        setFirstPlayGuideStep(0);
+        setShowFirstPlayGuide(true);
+      }
+    } catch {
+      setShowFirstPlayGuide(true);
+    }
+  }, [state.mode, state.phase, state.roundNumber]);
   const [showChat, setShowChat] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
   const [showCurrentTingPopover, setShowCurrentTingPopover] = useState(false);
   const [showScoreLedger, setShowScoreLedger] = useState(false);
-  const [recordView, setRecordView] = useState<'river' | 'passed' | null>(null);
+  const [recordView, setRecordView] = useState<'river' | 'passed' | 'stats' | null>(null);
   const { copied: copiedCode, copy, manualCopy } = useCopyText();
   const [dismissPortraitTip, setDismissPortraitTip] = useState(false);
   const [arrangeToast, setArrangeToast] = useState<string | null>(null);
@@ -2961,6 +2981,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         state.actionPrompt.canChi ||
         state.actionPrompt.canAlarm),
   );
+  useEffect(() => {
+    const sec = state.turnCountdownSec;
+    if (sec > 5 || sec <= 0 || (!isMyTurnDiscard && !hasActionPrompt)) {
+      lastUrgentTickRef.current = -1;
+      return;
+    }
+    if (lastUrgentTickRef.current === sec) return;
+    lastUrgentTickRef.current = sec;
+    soundEngine.playAction('tick');
+  }, [hasActionPrompt, isMyTurnDiscard, state.turnCountdownSec]);
   const useActionPreviewOnly =
     vp.width <= 740 && hasActionPrompt &&
     state.actionPrompt?.targetTile && !state.actionPrompt.canAlarm;
@@ -2968,6 +2998,24 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     !hasActionPrompt && !showCurrentTingPopover && !state.roundResult;
   const prompt = state.actionPrompt;
   const chiCount = prompt?.chiOptions.length ?? 0;
+  const actionLinkedTileIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (!prompt) return ids;
+    const selectedOption = hoveredChiOptionId
+      ? prompt.chiOptions.find((option) => option.id === hoveredChiOptionId)
+      : undefined;
+    const options = selectedOption ? [selectedOption] : prompt.chiOptions;
+    for (const option of options) {
+      option.chiTiles.forEach((tile) => ids.add(tile.id));
+      option.biGroups.forEach((group) => group.forEach((tile) => ids.add(tile.id)));
+    }
+    if (prompt.targetTile && (prompt.canPeng || prompt.canChi || prompt.canHu)) {
+      for (const tile of state.myHand) {
+        if (tile.value === prompt.targetTile.value && tile.isBig === prompt.targetTile.isBig) ids.add(tile.id);
+      }
+    }
+    return ids;
+  }, [hoveredChiOptionId, prompt, state.myHand]);
   const compactChiLabels = sidePicker && prompt?.chiOptions.some(option => option.biGroups.length > 0);
   const compactHint = Boolean(useActionPreviewOnly && !showChiPicker && (prompt?.canChi || prompt?.canPeng));
   const besideActions = compactHint && vp.width >= 440 && !vp.isNarrowPortrait;
@@ -3008,13 +3056,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       onClick={toggleHosting}
       className={selfSeat.hosted ? 'btn-gold' : 'game-hud-plaque'}
       style={{
-        minHeight: 44,
+        minHeight: 34,
+        height: 34,
         minWidth: 64,
         touchAction: 'manipulation',
         opacity: hostingPending ? 0.9 : undefined,
         lineHeight: 1.25,
         padding: tightHud ? '0 5px' : '0 9px', borderRadius: 999, whiteSpace: 'nowrap',
-        fontSize: 12, fontWeight: 800,
+        fontSize: 11, fontWeight: 800,
         color: selfSeat.hosted ? '#2b1004' : '#fae8be',
       }}
     >
@@ -3028,18 +3077,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   );
 
   const collapseHudTools = vp.width < 500 && state.phase === 'playing';
-  const recordsBlocked = state.phase !== 'playing' || connectionLost || modalOpen || hasActionPrompt ||
+  const recordsBlocked = state.phase !== 'playing' || connectionLost || modalOpen ||
     Boolean(state.roundResult || state.dismissVote || dragState || hand3DDrag?.dragging);
   const recordsOpen = recordView !== null && !recordsBlocked;
-  const incomingTileId = state.spotlightTile?.tile.id;
   useLayoutEffect(() => {
     setRecordView(null);
   }, [state.roomId, state.roundNumber, state.mySeat]);
   useLayoutEffect(() => {
-    if (recordsBlocked || incomingTileId != null || isMyTurnDiscard) setRecordView(null);
-  }, [recordsBlocked, incomingTileId, isMyTurnDiscard]);
+    if (recordsBlocked) setRecordView(null);
+  }, [recordsBlocked]);
 
-  const openRecords = (view: 'river' | 'passed') => {
+  const openRecords = (view: 'river' | 'passed' | 'stats') => {
     if (recordsBlocked || dragSessionRef.current) return;
     soundEngine.playClick();
     setSelectedTileId(null);
@@ -3049,6 +3097,39 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     setShowScoreLedger(false);
     setRecordView(view);
   };
+  const startFirstPlayGuide = useCallback(() => {
+    soundEngine.playClick();
+    setFirstPlayGuideStep(0);
+    setShowFirstPlayGuide(true);
+    setShowMoreMenu(false);
+  }, []);
+  const finishFirstPlayGuide = useCallback(() => {
+    try {
+      window.localStorage.setItem('yxph_first_play_guide_v1', 'seen');
+    } catch {
+      // ignore storage failures, the guide can still be dismissed for this session
+    }
+    setShowFirstPlayGuide(false);
+  }, []);
+
+  const publicSeenCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    const add = (tile: TileVM, hidden = false) => {
+      if (hidden || tile.faceDown || tile.code === 'HIDDEN') return;
+      const code = tile.isBig ? tile.value + 10 : tile.value;
+      counts.set(code, (counts.get(code) || 0) + 1);
+    };
+    state.myHand.forEach((tile) => add(tile));
+    state.seats.forEach((seat) => {
+      seat.discards.forEach((tile) => add(tile));
+      seat.melds.forEach((meld) => meld.tiles.forEach((tile) => add(tile, Boolean(meld.faceDown))));
+    });
+    return Array.from({ length: 20 }, (_, idx) => {
+      const code = idx + 1;
+      const seen = counts.get(code) || 0;
+      return { code, seen, remaining: Math.max(0, 4 - seen) };
+    });
+  }, [state.myHand, state.seats]);
 
   const quickTools = (
     <>
@@ -3066,7 +3147,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             soundEngine.playClick();
             setShowMoreMenu(false);
             setShowScoreLedger(v => !v);
-          }}>账单({liveActionScoreLog.length})</button>
+          }}>喜分({liveActionScoreLog.length})</button>
       )}
     </>
   );
@@ -4154,6 +4235,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </span>
             </button>
 
+            {state.mode === 'offline' && state.phase === 'playing' && (
+              <button
+                type="button"
+                onClick={startFirstPlayGuide}
+                className="btn-wood-tile tactile-pill"
+                style={{ width: '100%', padding: '5px 8px', fontSize: 11, fontWeight: 800, color: '#fde68a' }}
+              >
+                新手引导 · 重看三步
+              </button>
+            )}
+
             <div style={{ display: 'flex', gap: 5 }}>
               {fs.supported && (
                 <button
@@ -4235,7 +4327,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       >
         {/* Top Seat (对家 — clears portrait landscape-tip banner, waiting toast, and top HUD cleanly!) */}
         <div
-          className="game-action-dock"
           style={{
             gridColumn: '1 / span 3',
             display: 'flex',
@@ -4726,6 +4817,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   key={opt.id}
                   type="button"
                   className="tactile-pill"
+                  onMouseEnter={() => setHoveredChiOptionId(opt.id)}
+                  onMouseLeave={() => setHoveredChiOptionId(null)}
+                  onFocus={() => setHoveredChiOptionId(opt.id)}
+                  onBlur={() => setHoveredChiOptionId(null)}
                   onClick={() => {
                     if (hostingInFlight.current) return;
                     soundEngine.playAction('chi');
@@ -4746,7 +4841,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     borderRadius: 10,
                     background: 'linear-gradient(180deg, rgba(16, 86, 58, 0.86), rgba(8, 46, 32, 0.92))',
                     border: '1.5px solid #6ee7b7',
-                    boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.36), 0 4px 10px rgba(0, 0, 0, 0.44)',
+                    boxShadow: hoveredChiOptionId === opt.id
+                      ? '0 0 0 2px rgba(253,224,71,0.75), 0 0 18px rgba(253,224,71,0.4), inset 0 1px 0 rgba(167, 243, 208, 0.36)'
+                      : 'inset 0 1px 0 rgba(167, 243, 208, 0.36), 0 4px 10px rgba(0, 0, 0, 0.44)',
                   }}
                 >
                   <div style={{ display: compactChiLabels ? 'none' : 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -4928,6 +5025,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* ===== Right-Thumb Ergonomic Floating 3D Seal Action Bar (Strict horizontal centerline alignment!) ===== */}
       {!manualPlayLocked && !state.roundResult && state.actionPrompt && (state.actionPrompt.canHu || state.actionPrompt.canPeng || state.actionPrompt.canChi) && (
         <div
+          className="game-action-dock"
           style={{
             position: 'absolute',
             bottom: actionBottom,
@@ -5227,7 +5325,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   flexDirection: vp.isNarrowPortrait ? (isTrue3D ? 'row' : 'row-reverse') : 'column',
                   gap: 4,
                   alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
-                  justifyContent: 'space-between',
+                  justifyContent: vp.isNarrowPortrait ? 'flex-start' : 'space-between',
                   pointerEvents: 'auto',
                 }
           }
@@ -5302,6 +5400,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (2D DOM in 2D/Fallback mode; transparent pass-through in True 3D Hand mode!) */}
         <div
           ref={handZoneRef}
+          className={`game-hand-zone${isMyTurnDiscard ? ' game-hand-zone-active' : ''}${hasActionPrompt ? ' game-hand-zone-action' : ''}`}
           inert={manualPlayLocked}
           style={{
             position: 'relative',
@@ -5419,7 +5518,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                         colIdx={colIdx}
                         width={handTileWidth}
                         isSel={isSel}
-                        highlighted={canTingAfterDiscard && !isSel}
+                        highlighted={(canTingAfterDiscard || actionLinkedTileIds.has(tile.id)) && !isSel}
                         kanProtected={lockedKan}
                         badge={tileBadge}
                         topPx={topPx}
@@ -6509,6 +6608,40 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* Climax Event Ink-Gold Scroll Banner (P0 #1: 起手摸 / 起手提 / 三大 / 四清 / 五福报警) */}
       <ClimaxEventBanner event={activeClimax} />
 
+      {showFirstPlayGuide && state.mode === 'offline' && state.phase === 'playing' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="攸县碰胡新手引导"
+          className="first-play-guide-backdrop"
+        >
+          <div className="first-play-guide-card">
+            <div className="first-play-guide-kicker">攸县碰胡 · 三步上手</div>
+            <div className="first-play-guide-title">{['先理牌，再出牌', '起手坎要守住', '过牌要记清'][firstPlayGuideStep]}</div>
+            <div className="first-play-guide-copy">
+              {[
+                '单击牌面选择，双击或上滑即可出牌。轮到你时，金边呼吸提示会指向可出牌区域。',
+                '起手坎会自动落桌并保持暗牌，它不可拆开用于吃牌或下比。',
+                '过碰或过吃后本局会留下禁忌记录。四清剩一对时，可以主动报警搏五福。',
+              ][firstPlayGuideStep]}
+            </div>
+            <div className="first-play-guide-dots" aria-label={`第 ${firstPlayGuideStep + 1} 步，共 3 步`}>
+              {[0, 1, 2].map((step) => <span key={step} className={step === firstPlayGuideStep ? 'active' : undefined} />)}
+            </div>
+            <div className="first-play-guide-actions">
+              <button type="button" className="btn-wood" onClick={finishFirstPlayGuide}>跳过</button>
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => firstPlayGuideStep >= 2 ? finishFirstPlayGuide() : setFirstPlayGuideStep((step) => step + 1)}
+              >
+                {firstPlayGuideStep >= 2 ? '开始对局' : '下一步'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Dismiss Room Vote Modal */}
       {state.dismissVote && (
         <Suspense fallback={null}>
@@ -6560,10 +6693,32 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </ModalShell>
       )}
       {recordsOpen && (
-        <ModalShell title={recordView === 'river' ? '牌河' : '本局过张记录'} width={recordView === 'river' ? 620 : 400}
+        <ModalShell title={recordView === 'river' ? '牌河' : recordView === 'passed' ? '本局过张记录' : '牌局情报'} width={recordView === 'river' ? 620 : recordView === 'passed' ? 400 : 560}
           onClose={() => setRecordView(null)}
           footer={<button type="button" className="btn-gold" onClick={() => setRecordView(null)}
             style={{ display: 'block', margin: 'auto', width: 'min(100%, 260px)', minHeight: 44, fontSize: 14 }}>返回牌桌</button>}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 9 }} role="tablist" aria-label="牌局情报分类">
+            {([
+              ['river', '四家牌河'],
+              ['passed', '过张禁忌'],
+              ['stats', '已见牌统计'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={recordView === key}
+                className={recordView === key ? 'btn-gold' : 'btn-wood'}
+                onClick={() => openRecords(key)}
+                style={{ minHeight: 36, padding: '4px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+              >
+                {label}
+              </button>
+            ))}
+            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11, color: state.turnCountdownSec <= 5 ? '#fca5a5' : '#fde68a', whiteSpace: 'nowrap' }}>
+              {hasActionPrompt ? `操作倒计时 ${state.turnCountdownSec}s` : isMyTurnDiscard ? `出牌倒计时 ${state.turnCountdownSec}s` : `余牌 ${state.deckRemaining}`}
+            </span>
+          </div>
           {recordView === 'river' ? (
             <div style={{ display: 'grid', gap: 8, fontSize: 13, color: '#f5e2ba' }}>
               <div style={{ lineHeight: 1.5 }}>明摸无人接自动入河，手打仅下家可吃。</div>
@@ -6593,7 +6748,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 </section>
               ))}
             </div>
-          ) : (
+          ) : recordView === 'passed' ? (
             <div style={{ display: 'grid', gap: 12, fontSize: 13, color: '#f5e2ba' }}>
               {[
                 { label: '过碰（禁吃碰 · 自摸变臭偎）', codes: myPassedPeng },
@@ -6609,6 +6764,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   </div>
                 </section>
               ))}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 8, color: '#f5e2ba' }}>
+              <div style={{ fontSize: 12, lineHeight: 1.5, color: '#d7c094' }}>
+                统计仅包含自己手牌、公开门子、四家牌河和明摸牌，不读取任何暗扫或底牌。
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(82px, 1fr))', gap: 5 }}>
+                {publicSeenCounts.map(({ code, seen, remaining }) => (
+                  <div key={code} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 6px', borderRadius: 7, background: seen > 0 ? 'rgba(16,84,58,.45)' : 'rgba(18,6,4,.46)', border: seen > 0 ? '1px solid rgba(110,231,183,.38)' : '1px solid rgba(230,182,71,.18)' }}>
+                    <strong style={{ width: 24, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4, background: '#fff1cc', color: [2, 7, 10, 12, 17, 20].includes(code) ? '#ad1916' : '#291508', fontFamily: 'var(--font-serif)', fontSize: 17 }}>{codeToLabel(code as TileCode)}</strong>
+                    <span style={{ fontSize: 10.5, lineHeight: 1.25 }}>已见 {seen}<br /><b style={{ color: remaining <= 1 ? '#fca5a5' : '#a7f3d0' }}>余 {remaining}</b></span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </ModalShell>
