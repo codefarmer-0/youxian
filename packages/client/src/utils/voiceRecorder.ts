@@ -167,13 +167,34 @@ class VoicePlaybackQueue {
   private queue: { audioBase64: string; mimeType: string }[] = [];
   private playing = false;
   private activeEl: HTMLAudioElement | null = null;
+  private recentKeys = new Map<string, number>();
+  private readonly maxQueue = 3;
+  private readonly dedupeWindowMs = 1800;
 
-  enqueue(audioBase64: string, mimeType: string) {
+  private keyFor(audioBase64: string, mimeType: string) {
+    return `${mimeType}|${audioBase64.slice(0, 48)}|${audioBase64.length}`;
+  }
+
+  enqueue(audioBase64: string, mimeType: string): boolean {
+    const settings = soundEngine.getSettings();
+    if (settings.muted || !settings.voiceEnabled || !audioBase64) return false;
+    const key = this.keyFor(audioBase64, mimeType);
+    const now = Date.now();
+    const last = this.recentKeys.get(key) || 0;
+    if (now - last < this.dedupeWindowMs) return false;
+    this.recentKeys.set(key, now);
+    for (const [knownKey, at] of this.recentKeys) {
+      if (now - at > this.dedupeWindowMs * 2) this.recentKeys.delete(knownKey);
+    }
+    if (this.queue.length >= this.maxQueue) this.queue.shift();
     this.queue.push({ audioBase64, mimeType });
     if (!this.playing) this.playNext();
+    return true;
   }
 
   replayNow(audioBase64: string, mimeType: string) {
+    const settings = soundEngine.getSettings();
+    if (settings.muted || !settings.voiceEnabled || !audioBase64) return;
     if (this.activeEl) {
       try {
         this.activeEl.pause();
@@ -183,7 +204,7 @@ class VoicePlaybackQueue {
       this.activeEl = null;
     }
     this.playing = false;
-    this.queue.unshift({ audioBase64, mimeType });
+    this.queue = [{ audioBase64, mimeType }, ...this.queue].slice(0, this.maxQueue);
     this.playNext();
   }
 
@@ -202,7 +223,8 @@ class VoicePlaybackQueue {
     soundEngine.setBgmDucked(true);
     const src = `data:${next.mimeType || 'audio/webm'};base64,${next.audioBase64}`;
     const el = new Audio(src);
-    el.volume = Math.min(1, Math.max(0.25, soundEngine.getSettings().sfxVolume));
+    const settings = soundEngine.getSettings();
+    el.volume = Math.min(1, Math.max(0.2, settings.sfxVolume * 0.78));
     this.activeEl = el;
     const done = () => {
       if (this.activeEl === el) this.activeEl = null;

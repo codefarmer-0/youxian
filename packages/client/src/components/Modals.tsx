@@ -731,7 +731,10 @@ export const SettingsModal: React.FC<{
                 padding: isCompactH ? '4px 9px' : '7px 10px',
               }}
             >
-              <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700 }}>总静音开关</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700 }}>总静音开关</span>
+                <span style={{ fontSize: 10.5, color: '#cbb78e' }}>关闭后会暂停背景音乐、音效和语音播报</span>
+              </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
@@ -856,9 +859,12 @@ export const SettingsModal: React.FC<{
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: isCompactH ? 12 : 12.5, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <VoiceIcon size={13} /> 出牌与吃碰胡语音
-                </span>
+                  </span>
+                  <span style={{ fontSize: 10.5, color: '#cbb78e' }}>包含局内语音消息，音量跟随音效音量并自动压低背景音乐</span>
+                </div>
                 <button
                   type="button"
                   className={audio.voiceEnabled && !audio.muted ? 'btn-jade' : 'btn-wood'}

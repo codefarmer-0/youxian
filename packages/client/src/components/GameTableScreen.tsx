@@ -1564,7 +1564,7 @@ const HandTileSlot: React.FC<{
 
     return (
       <div
-        className={tileAnimClass}
+        className={`hand-tile-slot${tileAnimClass ? ` ${tileAnimClass}` : ''}`}
         style={{
           position: 'absolute',
           left: -touchInset,
@@ -2980,6 +2980,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const passHint = prompt?.canPass && !prompt.isForcedHu && (prompt.canChi || prompt.canPeng) && '过后本局此牌禁吃碰';
   const claimHint = [
     (prompt?.canChi || prompt?.canPeng) && state.spotlightTile && (drawSource ? '明摸' : '打出'),
+    // 明摸牌是桌面活动牌，规则上要么被吃/碰/胡，要么直接入河，不能并回暗手牌。
+    drawSource && state.spotlightTile?.fromSeat === state.mySeat && (prompt?.canChi || prompt?.canPeng || prompt?.canHu)
+      && (compactHint ? '明摸暂不入手，无人接牌时入河' : '明摸牌暂在桌面，不能收回手牌，无人接牌时入河'),
     prompt?.canPeng && '可碰',
     prompt?.canChi && (chiCount > 1 ? `可吃 ${chiCount} 种` : '可吃'),
     compactHint && `余 ${state.deckRemaining}`,
@@ -3234,7 +3237,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const table = (
     <div
       inert={connectionLost || recordsOpen || leaveOpen}
-      className={tableShaking ? 'table-shake-light' : undefined}
+      className={`game-table-stage${tableShaking ? ' table-shake-light' : ''}${hasActionPrompt ? ' has-action-prompt' : ''}${isMyTurnDiscard ? ' is-my-turn' : ''}${vp.isNarrowPortrait ? ' is-narrow-portrait' : ''}${vp.isShortLandscape ? ' is-short-landscape' : ''}${vp.isUltraShort ? ' is-ultra-short' : ''}`}
+      data-phase={state.phase}
+      data-mode={state.mode}
+      data-orientation={vp.isNarrowPortrait ? 'portrait' : 'landscape'}
       style={{
         width: '100%',
         height: '100%',
@@ -3350,6 +3356,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
       {/* ===== Floating Native Game Table HUD (Left Plaque + Right Orbs, NO full-width web bar!) ===== */}
       <div
+        className="game-top-hud"
         style={{
           zIndex: showMoreMenu ? 79 : 25,
           display: 'flex',
@@ -3362,7 +3369,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       >
         {/* Top-Left Floating Mahogany Scroll Room/Round Plaque */}
         <div
-          className="game-hud-plaque"
+          className="game-hud-room game-hud-plaque"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -3514,7 +3521,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         </div>
 
         {/* Top-Right Floating Game Action Orbs & Pills (Collapsed to 4 crisp controls on <1024px mobile!) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, pointerEvents: 'auto' }}>
+        <div className="game-hud-actions" style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, pointerEvents: 'auto' }}>
           {state.phase === 'playing' && !state.roundResult && (
             <button type="button" className="game-hud-plaque" aria-haspopup="dialog" disabled={recordsBlocked}
               onClick={() => openRecords('river')}
@@ -4228,6 +4235,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       >
         {/* Top Seat (对家 — clears portrait landscape-tip banner, waiting toast, and top HUD cleanly!) */}
         <div
+          className="game-action-dock"
           style={{
             gridColumn: '1 / span 3',
             display: 'flex',
@@ -4942,7 +4950,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {compactHint && passHint && <div>{passHint}</div>}
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen || vp.isNarrowPortrait ? 9 : 13 }}>
+          <div className="game-action-buttons" style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen || vp.isNarrowPortrait ? 9 : 13 }}>
             {state.actionPrompt.targetTile && (
               <div
                 className="action-seal-enter"
@@ -5526,6 +5534,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {compactTools ? '表情' : '快捷表情'}
             </button>
           ) : (
+            <>
             <button
               type="button"
               onPointerDown={handleMicDown}
@@ -5541,10 +5550,18 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 gap: 4,
               }}
               title="按住说话，上滑取消，松开发送语音"
+              aria-label={isRecordingVoice ? `正在录音 ${recordingSec} 秒，上滑取消` : '按住说话，松开发送语音'}
+              aria-pressed={isRecordingVoice}
             >
               {!compactTools && <MicIcon size={12} />}
               {isRecordingVoice ? `${recordingSec}s` : compactTools ? '按住说' : '按住说话'}
             </button>
+            {isRecordingVoice && (
+              <span className="voice-recording-status" role="status" aria-live="polite">
+                <span className="voice-recording-dot" aria-hidden="true" /> 松开发送 · 上滑取消
+              </span>
+            )}
+            </>
           )}
           {state.phase !== 'waiting' && (
             <button

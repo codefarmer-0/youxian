@@ -30,6 +30,8 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --table-control-height: 44px;
+  --table-panel-shadow: 0 10px 26px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 245, 205, 0.12);
 }
 
 *,
@@ -74,6 +76,196 @@ button:disabled {
 button:focus-visible {
   outline: 2px solid rgba(253, 224, 71, 0.85);
   outline-offset: 2px;
+}
+
+/* Game table interaction layer. These hooks keep the dense inline layout readable
+   while giving every viewport a consistent visual hierarchy. */
+.game-table-stage {
+  isolation: isolate;
+  --table-action-bottom-gap: 8px;
+}
+
+.game-table-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  border: 1px solid rgba(255, 231, 160, 0.08);
+  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.26);
+}
+
+.hand-tile-slot {
+  touch-action: none;
+  -webkit-user-select: none;
+}
+
+.hand-tile-slot > svg,
+.hand-tile-slot > div {
+  touch-action: none;
+}
+
+.game-top-hud {
+  position: relative;
+  min-height: 42px;
+  padding-inline: 1px;
+}
+
+.game-hud-room,
+.game-hud-actions {
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.36));
+}
+
+.game-hud-room {
+  box-shadow: var(--table-panel-shadow);
+}
+
+.game-hud-actions > button,
+.game-hud-actions > .game-hud-plaque {
+  min-height: var(--table-control-height);
+  touch-action: manipulation;
+}
+
+.game-hud-actions > button:active,
+.game-hud-room button:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.game-table-stage.has-action-prompt .game-hud-room,
+.game-table-stage.has-action-prompt .game-hud-actions {
+  opacity: 0.72;
+  transition: opacity 160ms ease;
+}
+
+.game-table-stage.is-my-turn .game-hud-room {
+  border-color: rgba(253, 224, 71, 0.62) !important;
+}
+
+.game-action-dock {
+  max-width: min(92vw, 520px);
+  padding: 6px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(28, 12, 7, 0.28), rgba(12, 5, 3, 0.82));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34);
+}
+
+.game-action-buttons > button,
+.game-action-buttons > div > button {
+  min-width: 52px;
+  min-height: 52px;
+  touch-action: manipulation;
+}
+
+.game-action-buttons .game-seal-3d {
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.42));
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.game-action-buttons .game-seal-3d:active {
+  transform: translateY(2px) scale(0.95);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.34));
+}
+
+.voice-recording-status {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid rgba(252, 165, 165, 0.7);
+  border-radius: 999px;
+  background: rgba(76, 9, 9, 0.94);
+  color: #fee2e2;
+  font-size: 10.5px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.46);
+  pointer-events: none;
+}
+
+.voice-recording-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18);
+  animation: voiceDotPulse 900ms ease-in-out infinite;
+}
+
+@keyframes voiceDotPulse {
+  0%, 100% { opacity: 0.5; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.game-table-stage.is-short-landscape .game-action-dock,
+.game-table-stage.is-ultra-short .game-action-dock {
+  padding: 3px;
+  border-radius: 14px;
+  background: rgba(18, 7, 4, 0.72);
+}
+
+.game-table-stage.is-short-landscape .game-action-buttons,
+.game-table-stage.is-ultra-short .game-action-buttons {
+  gap: 5px !important;
+}
+
+.game-table-stage.is-short-landscape .game-action-buttons > button,
+.game-table-stage.is-ultra-short .game-action-buttons > button,
+.game-table-stage.is-short-landscape .game-action-buttons > div > button,
+.game-table-stage.is-ultra-short .game-action-buttons > div > button {
+  min-width: 46px;
+  min-height: 46px;
+}
+
+.game-table-stage.is-narrow-portrait .game-action-dock {
+  right: max(6px, var(--safe-right)) !important;
+  left: max(6px, var(--safe-left));
+  max-width: none;
+  width: max-content;
+  padding: 4px;
+}
+
+.game-table-stage.is-narrow-portrait .game-action-buttons > button,
+.game-table-stage.is-narrow-portrait .game-action-buttons > div > button {
+  min-width: 50px;
+  min-height: 50px;
+}
+
+@media (max-width: 420px) {
+  .game-top-hud {
+    min-height: 38px;
+  }
+  .game-hud-room {
+    max-width: calc(100vw - 142px) !important;
+  }
+  .game-hud-actions {
+    gap: 3px !important;
+  }
+  .game-hud-actions > button,
+  .game-hud-actions > .game-hud-plaque {
+    min-width: 42px;
+    padding-inline: 6px !important;
+    font-size: 10px !important;
+  }
+}
+
+@media (max-height: 390px) and (orientation: landscape) {
+  .game-top-hud {
+    min-height: 34px;
+  }
+  .game-hud-actions > button,
+  .game-hud-actions > .game-hud-plaque {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-hud-actions > button,
+  .game-hud-room button {
+    transition: none !important;
+  }
 }
 
 input,

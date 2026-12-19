@@ -988,7 +988,10 @@ export const App: React.FC = () => {
                 Math.max(3500, (msg.durationMs || 2000) + 1500),
               );
               if (msg.audioBase64) {
-                voicePlaybackQueue.enqueue(msg.audioBase64, msg.mimeType || 'audio/webm');
+                const queued = voicePlaybackQueue.enqueue(msg.audioBase64, msg.mimeType || 'audio/webm');
+                if (queued) {
+                  showToast(`${msg.nickname || '牌友'}发来语音，正在播放`);
+                }
               }
             }
             pushChatHistory({
