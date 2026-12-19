@@ -38,7 +38,9 @@ function normalizeShopName(name: string): string {
 function normalizeShopDesc(desc: string): string {
   return desc
     .replace(/(\d+)\s*张房卡(?:\(钻石\)|（钻石）)?/g, '$1 枚元宝')
-    .replace(/房卡(?:\(钻石\)|（钻石）)?/g, '元宝');
+    .replace(/房卡(?:\(钻石\)|（钻石）)?/g, '元宝')
+    // Keep an amount and its currency together even when a narrow card wraps.
+    .replace(/(\d[\d,]*)\s*(金币|元宝)/g, '$1\u2060$2');
 }
 
 /* Custom Sculpted Imperial Chalice Medal SVG for Top 3 Leaderboard (replaces raw OS emoji!) */

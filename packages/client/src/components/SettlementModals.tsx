@@ -1284,7 +1284,7 @@ export const FinalResultModal: React.FC<{
             })}
           </div>
 
-          {(early || summary.lastRound) && (
+          {(early || summary.lastRound || summary.roundReplays?.length || lastReplayRecord) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', color: '#ffe9a8', fontSize: 12 }}>
               {early && <span>{rounds}</span>}
               {summary.lastRound && (
