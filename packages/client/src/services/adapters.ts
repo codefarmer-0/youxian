@@ -291,6 +291,7 @@ export function roundResultToVM(
   totalRounds: number,
   seatNames?: string[],
   actionScoreLog?: readonly ActionScoreEvent[],
+  replayFrames?: ReplayFrameVM[],
 ): RoundSettlementVM {
   const getNick = (seat: number) =>
     room?.players[seat]?.nickname || seatNames?.[seat] || `玩家${seat + 1}`;
@@ -345,6 +346,7 @@ export function roundResultToVM(
       isDealer: result.nextDealerSeat === seat,
       dealerStreak: result.nextDealerSeat === seat ? result.nextDealerStreak : 0,
     })),
+    replayFrames,
   };
 }
 

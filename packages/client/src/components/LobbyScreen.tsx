@@ -705,8 +705,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           gap: vp.width >= 1024 ? 8 : 6,
           overflow: 'hidden',
           flexShrink: 0,
-          maskImage: 'linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%)',
-          WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%)',
         }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>

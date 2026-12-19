@@ -110,6 +110,13 @@ button:focus-visible {
   }
 }
 
+@media (min-width: 1200px) {
+  .game-table-stage::before {
+    inset: 42px;
+    border-radius: 34px;
+  }
+}
+
 .hand-tile-slot {
   touch-action: none;
   -webkit-user-select: none;
@@ -2663,6 +2670,10 @@ textarea:focus {
   box-shadow: 0 0 14px rgba(253,224,71,.7);
   pointer-events: none;
   animation: hand-zone-breath 1.65s ease-in-out infinite;
+}
+
+.game-hand-zone-3d::before {
+  display: none !important;
 }
 
 [data-reduced-motion="true"] .game-hand-zone-active::before,

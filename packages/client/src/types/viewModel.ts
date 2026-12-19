@@ -285,6 +285,8 @@ export interface RoundSettlementVM {
     isDealer: boolean;
     dealerStreak: number;
   }[];
+  /** Optional in-memory replay for the just-finished round. */
+  replayFrames?: ReplayFrameVM[];
 }
 
 export interface FinalSettlementVM {
@@ -305,6 +307,8 @@ export interface FinalSettlementVM {
     dianPaoCount?: number;
     isBigWinner: boolean;
   }[];
+  /** Optional replay frames for each completed round, when available locally. */
+  roundReplays?: MatchRecordVM[];
 }
 
 export interface ReplayFrameVM {

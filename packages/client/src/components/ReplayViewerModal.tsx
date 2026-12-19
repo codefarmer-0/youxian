@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { MatchRecordVM } from '../types/viewModel';
 import { ModalShell } from './ModalShell';
 import { TileSVG } from './TileSVG';
@@ -33,8 +33,9 @@ export const ReplayViewerModal: React.FC<{
   error?: string | null;
   onRefresh?: () => void;
   onLoadReplay?: (recordId: string, mySeat: number) => Promise<MatchRecordVM | null>;
+  initialRecord?: MatchRecordVM | null;
   onClose: () => void;
-}> = ({ records, loading = false, error, onRefresh, onLoadReplay, onClose }) => {
+}> = ({ records, loading = false, error, onRefresh, onLoadReplay, initialRecord = null, onClose }) => {
   const vp = useViewport();
   const short = vp.height <= 430;
   const narrow = vp.width < 520;
@@ -46,6 +47,8 @@ export const ReplayViewerModal: React.FC<{
   const [speedMs, setSpeedMs] = useState(1100);
   const [loadingReplay, setLoadingReplay] = useState(false);
   const [replayError, setReplayError] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'offline' | 'online' | 'wins' | 'big'>('all');
+  const [viewMode, setViewMode] = useState<'self' | 'all'>('self');
   const requestId = useRef(0);
   const listScroll = useRef(0);
   const body = useRef<HTMLDivElement>(null);
@@ -53,6 +56,7 @@ export const ReplayViewerModal: React.FC<{
   const frames = replay?.replayFrames ?? [];
   const frame = frames[stepIdx];
   const last = frames.length - 1;
+  const hasPlayback = frames.length > 1;
   const atEnd = stepIdx === last;
   const partial = Boolean(frame && replay && isPartial(replay));
   const roundIds = onLoadReplay ? match?.replayIds ?? [] : [];
@@ -61,8 +65,40 @@ export const ReplayViewerModal: React.FC<{
   const draw = replay && !matchSummary && isDraw(replay);
   const settlement = replay && (!frames.length || atEnd);
   const huText = !draw && replay?.huLabels?.filter(label => label !== '黄庄').join(' · ');
+  const filteredRecords = useMemo(() => records.filter((record) => {
+    if (filter === 'offline') return /单机/.test(record.modeLabel);
+    if (filter === 'online') return /联机|在线|茶楼|金币/.test(record.modeLabel);
+    if (filter === 'wins') return record.myDelta > 0 || record.winnerName === record.players[record.mySeat ?? 0]?.nickname;
+    if (filter === 'big') return Boolean(record.huLabels?.some(label => /天胡|地胡|五福|四清|三大|双龙|红胡|黑胡|自摸|提胡/.test(label)));
+    return true;
+  }), [filter, records]);
+  const career = useMemo(() => {
+    const wins = records.filter((record) => record.myDelta > 0).length;
+    const best = records.reduce((max, record) => Math.max(max, record.myDelta), 0);
+    const fan = records.flatMap(record => record.huLabels ?? []).find(label => /天胡|地胡|五福|四清|三大|双龙|红胡|黑胡/.test(label)) || '—';
+    return { total: records.length, wins, rate: records.length ? Math.round((wins / records.length) * 100) : 0, best, fan };
+  }, [records]);
+  const chapters = useMemo(() => {
+    if (!frames.length) return [] as Array<{ label: string; index: number }>;
+    const found: Array<{ label: string; index: number }> = [{ label: '开局', index: 0 }];
+    const rules: Array<[RegExp, string]> = [
+      [/碰|跑|提|偎|臭偎/, '碰/跑/提'],
+      [/三大|四清|报警|五福/, '三大/四清/报警'],
+      [/胡|结算|黄庄/, '胡牌/结算'],
+    ];
+    for (const [rule, label] of rules) {
+      const index = frames.findIndex((item) => rule.test(item.actionText));
+      if (index > 0) found.push({ label, index });
+    }
+    if (last > 0 && !found.some(chapter => chapter.index === last)) found.push({ label: '结算', index: last });
+    return found.sort((a, b) => a.index - b.index);
+  }, [frames, last]);
 
   useEffect(() => () => { requestId.current++; }, []);
+
+  useEffect(() => {
+    if (initialRecord) void openRecord(initialRecord);
+  }, [initialRecord]);
 
   React.useLayoutEffect(() => {
     if (match && stepIdx !== 0 && !atEnd) return;
@@ -83,12 +119,21 @@ export const ReplayViewerModal: React.FC<{
       else if (e.key === 'ArrowRight') seek(Math.min(last, stepIdx + 1));
       else if (e.key === 'Home') seek(0);
       else if (e.key === 'End') seek(last);
+      else if (e.key === ' ' || e.code === 'Space') {
+        if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement) return;
+        if (hasPlayback) {
+          if (atEnd) setStepIdx(0);
+          setPlaying(value => !value);
+          e.preventDefault();
+        }
+        return;
+      }
       else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stepIdx, last]);
+  }, [stepIdx, last, atEnd, hasPlayback]);
 
   useEffect(() => {
     if (!playing || stepIdx >= last) return;
@@ -137,7 +182,6 @@ export const ReplayViewerModal: React.FC<{
   };
 
   const controlStyle = { ...buttonStyle, padding: '4px 1px', fontSize: narrow ? 12 : 13 };
-  const hasPlayback = frames.length > 1;
   const controls = frame && hasPlayback && (
     <div style={{ display: 'grid', gap: 5, gridTemplateColumns: short && vp.width >= 480 ? 'minmax(256px, 3fr) minmax(136px, 2fr)' : '1fr' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
@@ -160,11 +204,14 @@ export const ReplayViewerModal: React.FC<{
           onChange={e => seek(e.currentTarget.valueAsNumber)}
           style={{ flex: 1, minWidth: 0, width: 0, height: 44, margin: 0, accentColor: '#f5cb5c', cursor: 'pointer' }} />
         <span style={{ fontSize: 12, color: '#ffe594', fontVariantNumeric: 'tabular-nums' }}>{frame.step}/{frames[last].step}</span>
-        <button type="button" className="btn-wood" style={{ ...controlStyle, minWidth: 44 }}
-          aria-label={`播放倍速 ${speedMs === 1100 ? 1 : 2} 倍`} onClick={() => setSpeedMs(speedMs === 1100 ? 550 : 1100)}>
-          {speedMs === 1100 ? '1×' : '2×'}
-        </button>
+        <select className="btn-wood" style={{ ...controlStyle, minWidth: 58, background: '#341a0e', color: '#ffe594' }}
+          aria-label="播放倍速" value={speedMs} onChange={e => setSpeedMs(Number(e.currentTarget.value))}>
+          {[2200, 1100, 550, 275].map(ms => <option key={ms} value={ms}>{ms === 2200 ? '0.5×' : ms === 1100 ? '1×' : ms === 550 ? '2×' : '4×'}</option>)}
+        </select>
       </div>
+      {chapters.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }} aria-label="回放关键节点">
+        {chapters.map(chapter => <button key={`${chapter.label}-${chapter.index}`} type="button" className={stepIdx === chapter.index ? 'btn-gold' : 'btn-wood'} style={{ ...controlStyle, minHeight: 32, padding: '2px 7px' }} onClick={() => seek(chapter.index)}>{chapter.label}</button>)}
+      </div>}
     </div>
   );
 
@@ -178,6 +225,16 @@ export const ReplayViewerModal: React.FC<{
         gap: short ? 5 : 8, fontSize: 13, color: '#f3dfba', overflowWrap: 'anywhere' }}>
         {!match ? (
           <>
+            <div style={{ display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }} aria-label="战绩筛选">
+                {([['all', '全部'], ['offline', '单机'], ['online', '联机'], ['wins', '仅胜局'], ['big', '大牌']] as const).map(([value, label]) => (
+                  <button key={value} type="button" className={filter === value ? 'btn-gold' : 'btn-wood'} style={{ ...buttonStyle, minHeight: 32, padding: '2px 10px' }} onClick={() => setFilter(value)}>{label}</button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,.28)', border: '1px solid rgba(230,182,71,.24)', fontSize: 12 }} aria-label="生涯战绩概览">
+                <strong>生涯 {career.total} 场</strong><span>胜率 {career.rate}%</span><span>最高净胜 {scoreText(career.best)}</span><span>高频大牌 {career.fan}</span>
+              </div>
+            </div>
             {(loading || error || onRefresh) && (
               <div style={rowStyle}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -196,7 +253,7 @@ export const ReplayViewerModal: React.FC<{
                 <button type="button" className="btn-gold" style={buttonStyle} onClick={onClose}>去大厅开一局</button>
               </div>
             )}
-            {records.map(record => {
+            {filteredRecords.map(record => {
               const remote = Boolean(onLoadReplay || record.replayIds);
               const seat = record.mySeat ?? 0;
               const available = Boolean(record.replayFrames?.length || (onLoadReplay && record.replayIds?.length));
@@ -324,19 +381,20 @@ export const ReplayViewerModal: React.FC<{
                           </div>
                         )}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                          {hand.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} width={narrow ? 17 : 20} />)}
+                          {hand.map((t, hi) => <TileSVG key={`${seat}-hand-${hi}-${t.id}`} value={t.value} isBig={t.isBig} faceDown={viewMode === 'self' && seat !== mySeat ? true : t.faceDown} width={narrow ? 17 : 20} />)}
                         </div>
+                        {seat === mySeat && <div style={{ display: 'flex', gap: 4, marginTop: 3 }}><button type="button" className={viewMode === 'all' ? 'btn-gold' : 'btn-wood'} style={{ ...controlStyle, minHeight: 28, padding: '1px 6px' }} onClick={() => setViewMode(viewMode === 'all' ? 'self' : 'all')}>{viewMode === 'all' ? '我方视角' : '全亮复盘'}</button></div>}
                         {frame.melds?.[seat]?.map((meld, i) => (
-                          <div key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, margin: '4px 4px 0 0', color: '#ffe594', fontSize: 12 }}>
+                          <div key={`${seat}-meld-${i}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, margin: '4px 4px 0 0', color: '#ffe594', fontSize: 12 }}>
                             {meld.label}
-                            {meld.tiles.map(t => <TileSVG key={t.id} value={t.value} isBig={t.isBig} faceDown={t.faceDown} width={16} />)}
+                            {meld.tiles.map((t, ti) => <TileSVG key={`${seat}-meld-${i}-${ti}-${t.id}`} value={t.value} isBig={t.isBig} faceDown={t.faceDown} width={16} />)}
                           </div>
                         ))}
                         {frame.discards?.[seat]?.length > 0 && (
                           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 12, gap: 1, color: '#bde3d2' }}>
                             牌河
-                            {frame.discards[seat].map(t => (
-                              <span key={t.id} style={{ display: 'inline-grid', justifyItems: 'center', gap: 2 }}>
+                            {frame.discards[seat].map((t, di) => (
+                              <span key={`${seat}-disc-${di}-${t.id}`} style={{ display: 'inline-grid', justifyItems: 'center', gap: 2 }}>
                                 <TileSVG value={t.value} isBig={t.isBig} width={18} />
                                 {t.riverSource && <span style={{ fontSize: 11, color: t.riverSource === 'draw' ? '#a7f3d0' : '#fde68a' }}>
                                   {t.riverSource === 'draw' ? '摸' : '打'}

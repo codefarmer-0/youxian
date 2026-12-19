@@ -454,10 +454,14 @@ export const ShopModal: React.FC<{
             paddingTop: isUltraShort ? 0 : 4,
           }}
         >
-          {filtered.map((item) => {
+          {filtered.map((item, idx) => {
             const displayName = normalizeShopName(item.name);
             const displayDesc = normalizeShopDesc(item.description);
-            const featuredBundle = offline && isNarrowShop && item.category === 'bundle';
+            // Keep the bundle showcase full-width in offline mode and also fill the
+            // otherwise empty final cell for odd product counts in online mode.
+            const featuredBundle =
+              isNarrowShop &&
+              (item.category === 'bundle' || (filtered.length % 2 === 1 && idx === filtered.length - 1));
             return (
               <div
                 key={item.id}
@@ -481,7 +485,7 @@ export const ShopModal: React.FC<{
                   containIntrinsicSize: 'auto 210px',
                 }}
               >
-                {item.tag && (
+                {item.tag && !featuredBundle && (
                   <span
                     style={{
                       position: 'absolute',
@@ -535,8 +539,40 @@ export const ShopModal: React.FC<{
                 </div>
 
                 <div style={{ width: '100%', minWidth: 0 }}>
-                  <div style={{ fontSize: isNarrowShop ? 12.5 : 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
-                    {displayName}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      minWidth: 0,
+                      fontSize: isNarrowShop ? 12.5 : 13.5,
+                      fontWeight: 900,
+                      color: '#fff3c4',
+                      fontFamily: 'var(--font-serif)',
+                    }}
+                  >
+                    <span style={{ minWidth: 0 }}>{displayName}</span>
+                    {item.tag && featuredBundle && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          flexShrink: 0,
+                          background: 'linear-gradient(180deg, #ef4444, #991b1b)',
+                          color: '#fff7d6',
+                          border: '1px solid #f7cf63',
+                          borderRadius: 999,
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          lineHeight: 1.1,
+                          padding: '2px 6px',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {item.tag}
+                      </span>
+                    )}
                   </div>
                   <div
                     style={{
@@ -549,7 +585,8 @@ export const ShopModal: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       textWrap: 'balance',
-                      overflowWrap: 'anywhere',
+                      overflowWrap: 'normal',
+                      wordBreak: 'keep-all',
                     }}
                   >
                     {displayDesc}
@@ -573,7 +610,7 @@ export const ShopModal: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: isNarrowShop ? 5 : 7,
-                      flexWrap: 'nowrap',
+                      flexWrap: 'wrap',
                       fontSize: isNarrowShop ? 11 : 11.5,
                       color: '#86efac',
                       fontWeight: 800,
@@ -581,12 +618,12 @@ export const ShopModal: React.FC<{
                     }}
                   >
                     {item.coins ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
                         <GoldCoinSVG size={13} />+{formatAssetAmount(item.coins)}
                       </span>
                     ) : null}
                     {item.roomCards ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#fde047', whiteSpace: 'nowrap' }}>
                         <YuanbaoSVG size={14} />+{formatAssetAmount(item.roomCards)} 元宝
                       </span>
                     ) : null}

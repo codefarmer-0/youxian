@@ -410,6 +410,7 @@ export const App: React.FC = () => {
 
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [settlementReplay, setSettlementReplay] = useState<MatchRecordVM | null>(null);
   useEffect(() => {
     if (modal !== null) {
       setGlobalToast(null);
@@ -652,6 +653,7 @@ export const App: React.FC = () => {
     inFlightActionRef.current = null;
     lastOnlineGameSigRef.current = '';
     reconnectSyncPendingRef.current = false;
+    setSettlementReplay(null);
   }, [clearPendingLeave, finishWaitingAction]);
 
   const returnToLobby = useCallback(() => {
@@ -2224,6 +2226,10 @@ export const App: React.FC = () => {
   const handleOpenQuickScoring = useCallback(() => setModal('scoringQuick'), []);
   const handleOpenRules = useCallback(() => setModal('rules'), []);
   const handleOpenSettings = useCallback(() => setModal('settings'), []);
+  const openSettlementReplay = useCallback((record: MatchRecordVM) => {
+    setSettlementReplay(record);
+    setModal('history');
+  }, []);
 
   const latestChatHandlersRef = useRef({
     quick: handleSendQuickChat,
@@ -2398,6 +2404,7 @@ export const App: React.FC = () => {
                 }
               }}
               onLeave={handleLeaveTable}
+              onOpenReplay={openSettlementReplay}
             />
           )}
 
@@ -2440,6 +2447,7 @@ export const App: React.FC = () => {
                 }
               }}
               onBackLobby={handleLeaveTable}
+              onOpenReplay={openSettlementReplay}
             />
           )}
           </Suspense>
@@ -2482,6 +2490,7 @@ export const App: React.FC = () => {
           onOpenRelief={() => void openReward('relief')}
           onOpenHistory={() => {
             if (appMode === 'offline') setOfflineHistory(loadOfflineHistory());
+            setSettlementReplay(null);
             setModal('history');
           }}
           onOpenLeaderboard={() => setModal('leaderboard')}
@@ -2628,7 +2637,8 @@ export const App: React.FC = () => {
           error={appMode === 'online' ? historyError : null}
           onRefresh={appMode === 'online' ? refreshHistory : undefined}
           onLoadReplay={appMode === 'online' ? loadReplay : undefined}
-          onClose={() => setModal(null)}
+          initialRecord={settlementReplay}
+          onClose={() => { setSettlementReplay(null); setModal(null); }}
         />
       )}
 

@@ -104,6 +104,7 @@ export class OfflinePracticeSession {
   private ownsSave = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
+  private completedReplayRecords: MatchRecordVM[] = [];
   private lastReplayStep = 0;
   private roundRecorded = false;
   private lastAiDelayMs = getThemePrefs().aiThinkDelayMs;
@@ -492,6 +493,7 @@ export class OfflinePracticeSession {
         replayFrames: [...this.replayFrames],
       };
       saveOfflineHistoryRecord(rec);
+      this.completedReplayRecords = [...this.completedReplayRecords, rec];
       this.cb.onRecordSaved(rec);
       if (this.subMode === 'gold') {
         this.cb.onRoundGoldDelta?.(res.roundDeltas[0], res.winnerSeat === 0, rec.id);
@@ -689,6 +691,15 @@ export class OfflinePracticeSession {
         },
       });
       finalRes = matchSummaryToVM(summary, room);
+      if (finalRes.lastRound && this.replayFrames.length) {
+        finalRes = {
+          ...finalRes,
+          lastRound: { ...finalRes.lastRound, replayFrames: [...this.replayFrames] },
+        };
+      }
+      if (this.completedReplayRecords.length) {
+        finalRes = { ...finalRes, roundReplays: [...this.completedReplayRecords] };
+      }
     } else if (this.state.phase === 'ROUND_END' && this.state.roundResult) {
       roundRes = roundResultToVM(
         this.state.roundResult,
@@ -696,6 +707,7 @@ export class OfflinePracticeSession {
         this.state.totalRounds,
         undefined,
         this.state.actionScoreLog,
+        [...this.replayFrames],
       );
     }
 

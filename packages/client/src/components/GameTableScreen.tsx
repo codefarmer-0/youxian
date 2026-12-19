@@ -3434,7 +3434,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         flexDirection: 'column',
         justifyContent: 'space-between',
         padding:
-          'max(6px, var(--safe-top)) max(12px, var(--safe-right)) max(5px, var(--safe-bottom)) max(12px, var(--safe-left))',
+          `max(6px, var(--safe-top)) max(${isLargeTable ? 42 : 12}px, var(--safe-right)) max(5px, var(--safe-bottom)) max(${isLargeTable ? 42 : 12}px, var(--safe-left))`,
         overflow: 'clip',
         position: 'relative',
         backgroundColor: isTrue3D ? '#140b07' : '#072418',
@@ -4480,7 +4480,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             justifyContent:
               (isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait) || (!isTrue3D && vp.height <= 420)
                 ? 'flex-start'
-                : 'center',
+                : vp.isNarrowPortrait ? 'flex-start' : 'center',
             gap: !isTrue3D && vp.height <= 420 ? 2 : 4,
             overflow: 'visible',
             marginTop: !isTrue3D ? (vp.height <= 420 ? -24 : -10) : 0,
@@ -4777,7 +4777,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             justifyContent:
               (isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait) || (!isTrue3D && vp.height <= 420)
                 ? 'flex-start'
-                : 'center',
+                : vp.isNarrowPortrait ? 'flex-start' : 'center',
             gap: !isTrue3D && vp.height <= 420 ? 2 : 4,
             overflow: 'visible',
             marginTop: !isTrue3D && vp.height <= 420 ? -24 : 0,
@@ -5454,7 +5454,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 }
           }
         >
-          {!waitingRoom && !isTrue3D && (
+          {!waitingRoom && !isTrue3D && !vp.isNarrowPortrait && (
             <div
               ref={selfMeldStripRef}
               style={{
@@ -5519,12 +5519,30 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </button>
             )}
           </div>
+          {!waitingRoom && !isTrue3D && vp.isNarrowPortrait && (
+            <div
+              ref={selfMeldStripRef}
+              style={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 5,
+              }}
+            >
+              <MeldCluster
+                melds={selfSeat.melds}
+                compact
+                matchTile={selectedTileObj}
+                cardBack={themePrefs.cardBack}
+              />
+              <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
+            </div>
+          )}
         </div>
 
         {/* Manual & Auto-Sorted Zipai Vertical Hand Columns (2D DOM in 2D/Fallback mode; transparent pass-through in True 3D Hand mode!) */}
         <div
           ref={handZoneRef}
-          className={`game-hand-zone${isMyTurnDiscard ? ' game-hand-zone-active' : ''}${hasActionPrompt ? ' game-hand-zone-action' : ''}`}
+          className={`game-hand-zone${isMyTurnDiscard ? ' game-hand-zone-active' : ''}${hasActionPrompt ? ' game-hand-zone-action' : ''}${isHand3D ? ' game-hand-zone-3d' : ''}`}
           inert={manualPlayLocked}
           style={{
             position: 'relative',

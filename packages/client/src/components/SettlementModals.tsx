@@ -1,7 +1,7 @@
 import type { RoomPlayerInfo } from '@youxian/shared';
 import { useCopyText } from './useCopyText';
 import React, { useEffect, useState } from 'react';
-import { FinalSettlementVM, RoundSettlementVM } from '../types/viewModel';
+import { FinalSettlementVM, MatchRecordVM, RoundSettlementVM } from '../types/viewModel';
 import { TileSVG } from './TileSVG';
 import { PlayerAvatar } from './Avatars';
 import { SettlementRibbonBanner } from './GuofengIcons';
@@ -61,6 +61,26 @@ const MELD_NAMES: Record<string, string> = {
 };
 
 const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七对|七小对|大红|红胡|黑胡|自摸|提胡/;
+const settlementScoreText = (score: number) => score > 0 ? `+${score}` : String(score);
+
+function settlementReplayRecord(result: RoundSettlementVM, mySeat = 0): MatchRecordVM | null {
+  if (!result.replayFrames?.length) return null;
+  return {
+    id: `settlement-round-${result.roundNumber}`,
+    roomCode: '本局',
+    playedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+    rounds: result.roundNumber,
+    mySeat,
+    myDelta: result.playerDeltas[mySeat]?.delta ?? 0,
+    roundDeltas: result.playerDeltas.map(player => player.delta),
+    huLabels: result.huTypes?.length ? result.huTypes : [result.winType],
+    isDraw: result.isDraw,
+    winnerName: result.winnerName,
+    modeLabel: '本局结算回放',
+    players: result.playerDeltas.map(player => ({ nickname: player.nickname, score: player.totalScore })),
+    replayFrames: result.replayFrames,
+  };
+}
 
 const SettlementActions: React.FC<{
   copyLabel: string;
@@ -71,7 +91,8 @@ const SettlementActions: React.FC<{
   onCopy: () => void;
   onLeave: () => void;
   onContinue: () => void;
-}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue }) => {
+  onReplay?: () => void;
+}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue, onReplay }) => {
   const buttonStyle: React.CSSProperties = {
     minWidth: 0,
     minHeight: 44,
@@ -87,8 +108,8 @@ const SettlementActions: React.FC<{
         flexShrink: 0,
         display: 'grid',
         gridTemplateColumns: leaveLabel === null
-          ? 'minmax(0, 1fr) minmax(0, 1.45fr)'
-          : 'repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr)',
+          ? onReplay ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr) minmax(0, 1.45fr)'
+          : onReplay ? 'repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr)' : 'repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr)',
         gap: 7,
         padding: '7px 9px 10px',
         borderTop: '1px solid rgba(230,182,71,0.3)',
@@ -98,6 +119,7 @@ const SettlementActions: React.FC<{
       <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>
         {copyLabel}
       </button>
+      {onReplay && <button type="button" className="btn-gold" style={buttonStyle} onClick={onReplay}>本局回放</button>}
       {leaveLabel !== null && (
         <button
           type="button"
@@ -156,7 +178,8 @@ export const RoundResultModal: React.FC<{
   reconnecting?: boolean;
   onNextRound: () => void;
   onLeave: () => void;
-}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, leavingRoom = false, waitingForNext = false, reconnecting = false, onNextRound, onLeave }) => {
+  onOpenReplay?: (record: MatchRecordVM) => void;
+}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, leavingRoom = false, waitingForNext = false, reconnecting = false, onNextRound, onLeave, onOpenReplay }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -168,6 +191,7 @@ export const RoundResultModal: React.FC<{
   const [showActionLedger, setShowActionLedger] = useState(false);
   const [showRevealedHands, setShowRevealedHands] = useState(false);
   const lastRound = result.roundNumber >= result.totalRounds;
+  const replayRecord = settlementReplayRecord(result, mySeat);
   const nextDealer = !lastRound && result.playerDeltas.find((p) => p.isDealer);
   const roundInfo = `${baseScore ? `底分${baseScore} · ` : ''}第${result.roundNumber}/${result.totalRounds}局`;
   const nextLabel = reconnecting
@@ -575,7 +599,7 @@ export const RoundResultModal: React.FC<{
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, color: '#f2d29a', fontSize: 10, lineHeight: 1.2 }}>
                                 {result.revealedMelds?.[seat]?.map((meld, meldIndex) => (
                                   <span key={`${seat}-meld-${meldIndex}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, padding: '1px 3px', borderRadius: 4, background: 'rgba(230,182,71,0.12)' }}>
-                                    <b>{MELD_NAMES[meld.type] || meld.type}</b>
+                                    <b>{meld.label || MELD_NAMES[meld.type] || meld.type}</b>
                                     {meld.tiles.map((tile, tileIndex) => (
                                       <TileSVG key={`${seat}-meld-${meldIndex}-${tile.id}-${tileIndex}`} value={tile.value} isBig={tile.isBig} size="xs" />
                                     ))}
@@ -935,6 +959,7 @@ export const RoundResultModal: React.FC<{
             onCopy={handleCopyReport}
             onLeave={onLeave}
             onContinue={onNextRound}
+            onReplay={replayRecord && onOpenReplay ? () => onOpenReplay(replayRecord) : undefined}
           />
         </div>
       </div>
@@ -952,8 +977,11 @@ export const FinalResultModal: React.FC<{
   reconnecting?: boolean;
   onPlayAgain: () => void;
   onBackLobby: () => void;
-}> = ({ summary, mySeat, goldPlayer, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby }) => {
+  onOpenReplay?: (record: MatchRecordVM) => void;
+  replayRecord?: MatchRecordVM | null;
+}> = ({ summary, mySeat, goldPlayer, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby, onOpenReplay, replayRecord }) => {
   const [showLastRound, setShowLastRound] = useState(false);
+  const [showRoundTable, setShowRoundTable] = useState(false);
   const early = summary.plannedRounds !== undefined && summary.totalRounds < summary.plannedRounds;
   const rounds = early ? `提前解散 · 已结算 ${summary.totalRounds}/${summary.plannedRounds} 局` : `共 ${summary.totalRounds} 局`;
   const [themePrefs] = useThemePrefs();
@@ -962,6 +990,7 @@ export const FinalResultModal: React.FC<{
   const isUltraNarrowW = vp.width <= 720;
   const isPortraitW = vp.width < 540;
   const { copied: copiedToast, copy, manualCopy } = useCopyText();
+  const lastReplayRecord = replayRecord || (summary.lastRound ? settlementReplayRecord(summary.lastRound, mySeat) : null);
 
   // Compute fun honorary titles (手气王 & 慈善财神) cleanly
   const nonWinners = summary.players.filter((p) => !p.isBigWinner);
@@ -983,7 +1012,7 @@ export const FinalResultModal: React.FC<{
   if (showLastRound && summary.lastRound) {
     const back = () => setShowLastRound(false);
     return <RoundResultModal result={summary.lastRound} mySeat={mySeat} goldPlayer={goldPlayer} baseScore={baseScore}
-      leaveLabel={null} onNextRound={back} onLeave={back} />;
+      leaveLabel={null} onNextRound={back} onLeave={back} onOpenReplay={onOpenReplay} />;
   }
 
   const handleCopyFinalReport = () => {
@@ -1256,12 +1285,25 @@ export const FinalResultModal: React.FC<{
           </div>
 
           {(early || summary.lastRound) && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', color: '#ffe9a8', fontSize: 12 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', color: '#ffe9a8', fontSize: 12 }}>
               {early && <span>{rounds}</span>}
               {summary.lastRound && (
                 <button type="button" className="btn-wood" style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
                   onClick={() => setShowLastRound(true)}>末局明细</button>
               )}
+              {lastReplayRecord && onOpenReplay && <button type="button" className="btn-gold" style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }} onClick={() => onOpenReplay(lastReplayRecord)}>本局回放</button>}
+              {(summary.roundReplays?.length ?? 0) > 0 && <button type="button" className="btn-wood" style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }} onClick={() => setShowRoundTable(v => !v)}>{showRoundTable ? '收起逐局战况' : '逐局战况表'}</button>}
+            </div>
+          )}
+          {showRoundTable && summary.roundReplays && (
+            <div style={{ display: 'grid', gap: 5, padding: '6px 8px', borderRadius: 10, background: 'rgba(18,6,4,.5)', border: '1px solid rgba(230,182,71,.28)' }}>
+              <strong style={{ color: '#fde68a', fontSize: 12 }}>逐局战况表</strong>
+              {summary.roundReplays.map((record, index) => (
+                <div key={record.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '4px 6px', borderRadius: 6, background: 'rgba(0,0,0,.24)', fontSize: 12 }}>
+                  <strong>第 {index + 1} 局</strong><span>{record.isDraw ? '黄庄' : `${record.winnerName} 胡牌`}</span><span>我方 {settlementScoreText(record.myDelta)}</span>
+                  {onOpenReplay && record.replayFrames?.length && <button type="button" className="btn-wood" style={{ minHeight: 30, padding: '2px 8px', marginLeft: 'auto' }} onClick={() => onOpenReplay(record)}>回放</button>}
+                </div>
+              ))}
             </div>
           )}
           <SettlementActions
@@ -1271,6 +1313,7 @@ export const FinalResultModal: React.FC<{
             onCopy={handleCopyFinalReport}
             onLeave={onBackLobby}
             onContinue={onPlayAgain}
+            onReplay={lastReplayRecord && onOpenReplay ? () => onOpenReplay(lastReplayRecord) : undefined}
           />
         </div>
       </div>

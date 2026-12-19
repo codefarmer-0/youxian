@@ -61,7 +61,7 @@ export const ModalShell: React.FC<{
     const onKeyDown = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== stackEntry || hideCloseRef.current || e.key !== 'Escape') return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -83,13 +83,6 @@ export const ModalShell: React.FC<{
     }
   }, []);
 
-  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (hideCloseRef.current || e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    onCloseRef.current();
-  };
-
   return (
     <div
       className="modal-backdrop"
@@ -100,7 +93,6 @@ export const ModalShell: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onKeyDown={handleDialogKeyDown}
         className={`wood-panel animate-pop${className ? ` ${className}` : ''}`}
         style={{
           position: 'relative',
