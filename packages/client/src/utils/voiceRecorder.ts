@@ -51,6 +51,41 @@ export class HoldToTalkRecorder {
   private maxTimer: number | null = null;
   private cancelled = false;
   private stopResolver: ((clip: RecordedVoiceClip | null) => void) | null = null;
+  private lifecycleBound = false;
+  private lifecycleCancel: (() => void) | null = null;
+  private lifecyclePagehide: (() => void) | null = null;
+
+  constructor() {
+    this.bindLifecycle();
+  }
+
+  private bindLifecycle() {
+    if (this.lifecycleBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.lifecycleCancel = () => {
+      if (document.hidden) this.forceCancel();
+    };
+    this.lifecyclePagehide = () => this.forceCancel();
+    window.addEventListener('pagehide', this.lifecyclePagehide);
+    document.addEventListener('visibilitychange', this.lifecycleCancel);
+    this.lifecycleBound = true;
+  }
+
+  dispose() {
+    this.forceCancel();
+    if (this.lifecycleBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      if (this.lifecyclePagehide) window.removeEventListener('pagehide', this.lifecyclePagehide);
+      if (this.lifecycleCancel) document.removeEventListener('visibilitychange', this.lifecycleCancel);
+      this.lifecycleCancel = null;
+      this.lifecyclePagehide = null;
+      this.lifecycleBound = false;
+    }
+  }
+
+  private ensureLifecycle() {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      this.bindLifecycle();
+    }
+  }
 
   async start(onAutoStop?: (clip: RecordedVoiceClip | null) => void): Promise<void> {
     if (
@@ -64,10 +99,15 @@ export class HoldToTalkRecorder {
 
     this.cancelled = false;
     this.chunks = [];
+    this.ensureLifecycle();
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       throw new Error('未获得麦克风权限，请在浏览器或系统设置中允许录音');
+    }
+    if (this.cancelled) {
+      this.cleanupStream();
+      return;
     }
 
     this.mimeType = pickSupportedMime();
@@ -147,6 +187,23 @@ export class HoldToTalkRecorder {
     });
   }
 
+  forceCancel(): void {
+    this.cancelled = true;
+    if (this.maxTimer !== null) {
+      window.clearTimeout(this.maxTimer);
+      this.maxTimer = null;
+    }
+    if (this.recorder && this.recorder.state === 'recording') {
+      try {
+        this.recorder.stop();
+      } catch {
+        this.cleanupStream();
+      }
+    } else {
+      this.cleanupStream();
+    }
+  }
+
   private cleanupStream() {
     if (this.stream) {
       this.stream.getTracks().forEach((t) => {
@@ -167,6 +224,7 @@ class VoicePlaybackQueue {
   private queue: { audioBase64: string; mimeType: string }[] = [];
   private playing = false;
   private activeEl: HTMLAudioElement | null = null;
+  private watchdog: number | null = null;
   private recentKeys = new Map<string, number>();
   private readonly maxQueue = 3;
   private readonly dedupeWindowMs = 1800;
@@ -196,6 +254,8 @@ class VoicePlaybackQueue {
     const settings = soundEngine.getSettings();
     if (settings.muted || !settings.voiceEnabled || !audioBase64) return;
     if (this.activeEl) {
+      this.activeEl.onended = null;
+      this.activeEl.onerror = null;
       try {
         this.activeEl.pause();
       } catch {
@@ -203,9 +263,35 @@ class VoicePlaybackQueue {
       }
       this.activeEl = null;
     }
+    this.clearWatchdog();
     this.playing = false;
     this.queue = [{ audioBase64, mimeType }, ...this.queue].slice(0, this.maxQueue);
     this.playNext();
+  }
+
+  stopAll() {
+    this.queue = [];
+    if (this.activeEl) {
+      this.activeEl.onended = null;
+      this.activeEl.onerror = null;
+      try {
+        this.activeEl.pause();
+        this.activeEl.currentTime = 0;
+      } catch {
+        // ignore restricted WebView media errors
+      }
+      this.activeEl = null;
+    }
+    this.clearWatchdog();
+    this.playing = false;
+    soundEngine.setBgmDucked(false);
+  }
+
+  private clearWatchdog() {
+    if (this.watchdog !== null) {
+      window.clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
   }
 
   private playNext() {
@@ -226,12 +312,17 @@ class VoicePlaybackQueue {
     const settings = soundEngine.getSettings();
     el.volume = Math.min(1, Math.max(0.2, settings.sfxVolume * 0.78));
     this.activeEl = el;
+    let settled = false;
     const done = () => {
+      if (settled) return;
+      settled = true;
+      this.clearWatchdog();
       if (this.activeEl === el) this.activeEl = null;
       this.playNext();
     };
     el.onended = done;
     el.onerror = done;
+    this.watchdog = window.setTimeout(done, CHAT_VOICE_MAX_DURATION_MS + 3000);
     el.play().catch(done);
   }
 }

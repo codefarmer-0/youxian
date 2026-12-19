@@ -49,6 +49,7 @@ export class GameWsClient {
     }
     this.session = session;
     window.addEventListener('online', this.resume);
+    window.addEventListener('offline', this.handleOffline);
     document.addEventListener('visibilitychange', this.resume);
     this.open();
   }
@@ -168,6 +169,7 @@ export class GameWsClient {
     this.session = null;
     this.refreshed = false;
     window.removeEventListener('online', this.resume);
+    window.removeEventListener('offline', this.handleOffline);
     document.removeEventListener('visibilitychange', this.resume);
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
@@ -179,6 +181,22 @@ export class GameWsClient {
   resyncRoom() {
     // Re-authentication returns both activeRoomCode and the authoritative table snapshot.
     if (this.status === 'connected') this.retry();
+  }
+
+  reconnectNow() {
+    if (!this.session) {
+      this.connect();
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.setStatus('reconnecting');
+      return;
+    }
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.releaseSocket();
+    this.reconnectAttempts = 0;
+    this.open();
   }
 
   send(msg: ClientMessage) {
@@ -209,15 +227,27 @@ export class GameWsClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
       this.open();
+    } else if (!this.ws) {
+      this.reconnectAttempts = 0;
+      this.open();
     } else {
       this.probe();
     }
+  };
+
+  private handleOffline = () => {
+    if (!this.session) return;
+    this.releaseSocket();
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.setStatus('reconnecting');
   };
 
   private retry() {
     this.releaseSocket();
     if (!this.session || this.reconnectTimer !== null) return;
     this.setStatus('reconnecting');
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const delay = Math.min(8000, 800 * Math.pow(1.6, this.reconnectAttempts));
     this.reconnectAttempts++;
     this.reconnectTimer = window.setTimeout(() => {

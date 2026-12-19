@@ -1,4 +1,4 @@
-import type { RoomPlayerInfo } from '@youxian/shared';
+import { HU_TYPE_LABELS, type RoomPlayerInfo } from '@youxian/shared';
 import { useCopyText } from './useCopyText';
 import React, { useEffect, useState } from 'react';
 import { FinalSettlementVM, MatchRecordVM, RoundSettlementVM } from '../types/viewModel';
@@ -63,8 +63,20 @@ const MELD_NAMES: Record<string, string> = {
 const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七对|七小对|大红|红胡|黑胡|自摸|提胡/;
 const settlementScoreText = (score: number) => score > 0 ? `+${score}` : String(score);
 
+function chineseHuLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const mapped = trimmed.split(/\s*[·|,/]+\s*/).map((part) => HU_TYPE_LABELS[part] || part).filter(Boolean);
+  const result = mapped.join(' · ');
+  return /^[A-Z][A-Z0-9_]*(?: · [A-Z][A-Z0-9_]*)*$/.test(result) ? '胡牌' : result;
+}
+
 function settlementReplayRecord(result: RoundSettlementVM, mySeat = 0): MatchRecordVM | null {
   if (!result.replayFrames?.length) return null;
+  const fanLabels = result.fanBreakdown.map((fan) => chineseHuLabel(fan.name)).filter(Boolean);
+  const huLabels = Array.from(new Set(
+    (fanLabels.length > 0 ? fanLabels : [chineseHuLabel(result.winType)]).concat(result.isDraw ? ['黄庄'] : []),
+  )).slice(0, 6);
   return {
     id: `settlement-round-${result.roundNumber}`,
     roomCode: '本局',
@@ -73,7 +85,7 @@ function settlementReplayRecord(result: RoundSettlementVM, mySeat = 0): MatchRec
     mySeat,
     myDelta: result.playerDeltas[mySeat]?.delta ?? 0,
     roundDeltas: result.playerDeltas.map(player => player.delta),
-    huLabels: result.huTypes?.length ? result.huTypes : [result.winType],
+    huLabels,
     isDraw: result.isDraw,
     winnerName: result.winnerName,
     modeLabel: '本局结算回放',
@@ -1296,12 +1308,23 @@ export const FinalResultModal: React.FC<{
             </div>
           )}
           {showRoundTable && summary.roundReplays && (
-            <div style={{ display: 'grid', gap: 5, padding: '6px 8px', borderRadius: 10, background: 'rgba(18,6,4,.5)', border: '1px solid rgba(230,182,71,.28)' }}>
+            <div style={{ display: 'grid', gap: 5, maxHeight: isCompactH ? 150 : isPortraitW ? 260 : 320, overflowY: 'auto', overscrollBehavior: 'contain', padding: '6px 8px', borderRadius: 10, background: 'rgba(18,6,4,.5)', border: '1px solid rgba(230,182,71,.28)' }}>
               <strong style={{ color: '#fde68a', fontSize: 12 }}>逐局战况表</strong>
               {summary.roundReplays.map((record, index) => (
-                <div key={record.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '4px 6px', borderRadius: 6, background: 'rgba(0,0,0,.24)', fontSize: 12 }}>
-                  <strong>第 {index + 1} 局</strong><span>{record.isDraw ? '黄庄' : `${record.winnerName} 胡牌`}</span><span>我方 {settlementScoreText(record.myDelta)}</span>
-                  {onOpenReplay && record.replayFrames?.length && <button type="button" className="btn-wood" style={{ minHeight: 30, padding: '2px 8px', marginLeft: 'auto' }} onClick={() => onOpenReplay(record)}>回放</button>}
+                <div key={record.id} style={{ display: 'grid', gap: 4, padding: '5px 6px', borderRadius: 6, background: 'rgba(0,0,0,.24)', fontSize: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <strong>第 {index + 1} 局</strong>
+                    <span>{record.isDraw ? '黄庄' : `${record.winnerName} 胡牌`}</span>
+                    {record.huLabels?.length ? <span style={{ color: '#ffe594' }}>{record.huLabels.join(' · ')}</span> : null}
+                    {onOpenReplay && record.replayFrames?.length && <button type="button" className="btn-wood" style={{ minHeight: 30, padding: '2px 8px', marginLeft: 'auto' }} onClick={() => onOpenReplay(record)}>回放</button>}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3, fontSize: 11 }}>
+                    {(record.roundDeltas ?? [record.myDelta]).map((delta, seat) => (
+                      <span key={`${record.id}-delta-${seat}`} style={{ textAlign: 'center', color: settlementScoreText(delta).startsWith('-') ? '#fca5a5' : '#a7f3d0' }}>
+                        {['东', '南', '西', '北'][seat]} {settlementScoreText(delta)}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1313,7 +1336,6 @@ export const FinalResultModal: React.FC<{
             onCopy={handleCopyFinalReport}
             onLeave={onBackLobby}
             onContinue={onPlayAgain}
-            onReplay={lastReplayRecord && onOpenReplay ? () => onOpenReplay(lastReplayRecord) : undefined}
           />
         </div>
       </div>

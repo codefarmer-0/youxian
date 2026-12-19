@@ -61,6 +61,7 @@ import { AudioSettings, soundEngine } from '../utils/audio';
 import { AI_SPEED_PRESETS, useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
+import { gameWs } from '../services/wsClient';
 import {
   DismissVoteModal,
   QuickChatDrawer,
@@ -1672,6 +1673,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const previousMyTurnDiscardRef = useRef(false);
   const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
   const [showReload, setShowReload] = useState(false);
+  const [connectionAnnouncement, setConnectionAnnouncement] = useState('');
+  const previousConnectionLostRef = useRef(connectionLost);
   const [hostingPending, setHostingPending] = useState(false);
   const hostingInFlight = useRef(false);
   const [hostingNotice, setHostingNotice] = useState('');
@@ -1683,6 +1686,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     }
     const timer = window.setTimeout(() => setShowReload(true), 10000);
     return () => window.clearTimeout(timer);
+  }, [connectionLost]);
+  useEffect(() => {
+    const previous = previousConnectionLostRef.current;
+    if (previous !== connectionLost) {
+      setConnectionAnnouncement(connectionLost ? '牌桌连接中断，正在重连' : '牌桌连接已恢复');
+      const timer = window.setTimeout(() => setConnectionAnnouncement(''), 2400);
+      previousConnectionLostRef.current = connectionLost;
+      return () => window.clearTimeout(timer);
+    }
+    previousConnectionLostRef.current = connectionLost;
+    return undefined;
   }, [connectionLost]);
   useEffect(() => {
     if (state.mode !== 'offline' || state.phase !== 'playing' || state.roundNumber !== 1) {
@@ -1880,7 +1894,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   useEffect(() => {
     return () => {
       stopRecordingTimer();
-      recorderRef.current?.stop(true);
+      recorderRef.current?.dispose();
+      voicePlaybackQueue.stopAll();
       if (handAnimTimerRef.current !== null) window.clearTimeout(handAnimTimerRef.current);
       if (dropSpringTimerRef.current !== null) window.clearTimeout(dropSpringTimerRef.current);
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
@@ -2057,6 +2072,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       // Guard async race: if user released before getUserMedia/start resolved, immediately cancel
       if (micReleasedRef.current || recorderRef.current !== rec) {
         await rec.stop(true).catch(() => {});
+        rec.dispose();
         if (recorderRef.current === rec) recorderRef.current = null;
         return;
       }
@@ -2067,6 +2083,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         setRecordingSec(Math.min(15, Math.max(1, Math.ceil((Date.now() - started) / 1000))));
       }, 250);
     } catch (err) {
+      rec.dispose();
       if (recorderRef.current === rec) recorderRef.current = null;
       if (!micReleasedRef.current) {
         onVoiceError(err instanceof Error ? err.message : '无法启动录音');
@@ -2103,6 +2120,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     micStartYRef.current = null;
     const epoch = recordingEpoch.current;
     const clip = await activeRec?.stop(shouldCancel);
+    activeRec?.dispose();
     if (epoch !== recordingEpoch.current) return;
     if (shouldCancel) {
       onVoiceError('已取消发送语音');
@@ -2431,7 +2449,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     recordingEpoch.current++;
     micReleasedRef.current = true;
     stopRecordingTimer();
-    void recorderRef.current?.stop(true).catch(() => {});
+    recorderRef.current?.dispose();
     recorderRef.current = null;
     setIsRecordingVoice(false);
   }, [connectionLost]);
@@ -3291,6 +3309,50 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (leavePrompt && !leaveOpen) setLeavePrompt(null);
   }, [leavePrompt, leaveOpen]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName))) return;
+      if (modalOpen || connectionLost || showFirstPlayGuide) return;
+      if (e.key === 'Escape') {
+        if (showChiPicker) setShowChiPicker(false);
+        else if (recordView) setRecordView(null);
+        else if (showCurrentTingPopover) setShowCurrentTingPopover(false);
+        else if (showChat) setShowChat(false);
+        else if (showMoreMenu) setShowMoreMenu(false);
+        else if (leavePrompt) setLeavePrompt(null);
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (state.phase !== 'playing' || isHand3D || showChat || showMoreMenu || recordView || leavePrompt || state.dismissVote) return;
+      const hand = columns.flat();
+      if (!hand.length) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const current = selectedTileIdRef.current === null ? -1 : hand.findIndex((tile) => tile.id === selectedTileIdRef.current);
+        const next = e.key === 'ArrowRight' ? Math.min(hand.length - 1, current + 1) : Math.max(0, current <= 0 ? 0 : current - 1);
+        setSelectedTileId(hand[next]?.id ?? null);
+        e.preventDefault();
+      } else if ((e.key === 'Enter' || e.code === 'Space') && isMyTurnDiscard && selectedTileIdRef.current !== null && canPlayTileRef.current(selectedTileIdRef.current)) {
+        onDiscardRef.current(selectedTileIdRef.current);
+        setSelectedTileId(null);
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [columns, connectionLost, isHand3D, isMyTurnDiscard, leavePrompt, modalOpen, recordView, showChat, showChiPicker, showCurrentTingPopover, showFirstPlayGuide, showMoreMenu, state.dismissVote, state.phase]);
+
+  const accessibilityStatus = connectionAnnouncement || (connectionLost
+    ? '牌桌连接中断，正在重连，可按按钮立即重连'
+    : selfSeat.hosted
+      ? '当前处于托管中，点击接管牌局恢复手动操作'
+      : isMyTurnDiscard
+        ? '轮到你出牌，可用左右方向键选牌，按回车或空格出牌'
+        : hasActionPrompt
+          ? `出现操作提示${state.actionPrompt?.canHu ? '，可胡' : ''}${state.actionPrompt?.canPeng ? '，可碰' : ''}${state.actionPrompt?.canChi ? '，可吃' : ''}`
+          : `第 ${state.roundNumber} 局，余牌 ${state.deckRemaining} 张`);
+
   const requestExit = (dismiss: boolean) => {
     if (leaveLocked || leavePrompt) return;
     soundEngine.playClick();
@@ -3445,6 +3507,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         backgroundPosition: isTrue3D ? undefined : 'center center',
       }}
     >
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{accessibilityStatus}</div>
       {/* True Three.js Full 3D Tabletop + PBR + Teahouse + Raycaster 3D Hand + 3D Props/Dragon VFX */}
       {isTrue3D && (
         <Suspense fallback={null}>
@@ -6958,9 +7021,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </div>
             </div>
             {(disconnected || showReload) && (
-              <button type="button" className="btn-gold" style={{ marginTop: 10, minHeight: 44, padding: '0 18px' }} onClick={() => window.location.reload()}>
-                重新加载
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 10 }}>
+                <button type="button" className="btn-gold" style={{ minHeight: 44, padding: '0 18px' }} onClick={() => gameWs.reconnectNow()}>
+                  立即重连
+                </button>
+                {showReload && <button type="button" className="btn-wood" style={{ minHeight: 44, padding: '0 18px' }} onClick={() => window.location.reload()}>
+                  刷新页面
+                </button>}
+              </div>
             )}
           </div>
         </div>

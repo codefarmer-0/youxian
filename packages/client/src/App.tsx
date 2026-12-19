@@ -1723,6 +1723,7 @@ export const App: React.FC = () => {
   }, [showToast]);
 
   const handleLeaveTable = () => {
+    voicePlaybackQueue.stopAll();
     if (appMode === 'offline' && offlineRef.current) {
       exitOffline();
       return;
@@ -2221,6 +2222,7 @@ export const App: React.FC = () => {
 
   const handleUpdateAudio = useCallback((patch: Partial<AudioSettings>) => {
     soundEngine.updateSettings(patch);
+    if (patch.muted === true || patch.voiceEnabled === false) voicePlaybackQueue.stopAll();
   }, []);
 
   const handleOpenQuickScoring = useCallback(() => setModal('scoringQuick'), []);

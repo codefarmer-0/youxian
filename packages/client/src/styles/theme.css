@@ -78,6 +78,27 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.game-table-stage button:focus-visible,
+.game-table-stage [role='button']:focus-visible,
+.modal-backdrop button:focus-visible,
+.lobby-main-scroll button:focus-visible {
+  outline: 3px solid #fde047;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px rgba(34, 16, 6, 0.9), 0 0 14px rgba(253, 224, 71, 0.72);
+}
+
 /* Game table interaction layer. These hooks keep the dense inline layout readable
    while giving every viewport a consistent visual hierarchy. */
 .game-table-stage {

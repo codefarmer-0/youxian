@@ -1,17 +1,18 @@
 {
-  "version": "2.11.31",
-  "versionCode": 51,
+  "version": "2.11.32",
+  "versionCode": 52,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Round 4 商城窄屏与结算回放器深度精修",
-    "五视口 UI 碰撞审查与 900+900 全量回归"
+    "Round 5 结算回放、语音断线与无障碍键盘加固",
+    "五视口托管接管、极限状态与筛选空态精修",
+    "独立 UI 实测与单机/联机 900+900 局回归"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=8a97523aeb85",
-  "sizeBytes": 6734267,
-  "sha256": "8a97523aeb85a5aa82a2e904283c5959d0605525b80aaf216029464c25c59dcb",
-  "builtAt": "2026-12-19T19:33:28Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=e4a210fb5014",
+  "sizeBytes": 6736199,
+  "sha256": "e4a210fb5014d47adab433e42ee01103c7f12910c732c638c7f5ec4e6bb8b10c",
+  "builtAt": "2026-12-19T20:22:06Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

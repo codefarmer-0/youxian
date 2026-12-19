@@ -546,6 +546,7 @@ export const ShopModal: React.FC<{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 5,
+                      flexWrap: 'wrap',
                       minWidth: 0,
                       fontSize: isNarrowShop ? 12.5 : 13.5,
                       fontWeight: 900,
