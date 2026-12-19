@@ -3098,6 +3098,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   }, [hoveredChiOptionId, prompt, state.myHand]);
   const compactChiLabels = sidePicker && prompt?.chiOptions.some(option => option.biGroups.length > 0);
   const compactHint = Boolean(useActionPreviewOnly && !showChiPicker && (prompt?.canChi || prompt?.canPeng));
+  const ultraNarrowHint = Boolean(compactHint && vp.isNarrowPortrait && vp.width <= 340);
   const besideActions = compactHint && vp.width >= 440 && !vp.isNarrowPortrait;
   const chiOrder = prompt?.canChi && state.spotlightTile && (
     !drawSource ? '手打仅下家可吃，不可跨座'
@@ -3106,16 +3107,23 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         : '摸牌者优先，其次是我'
   );
   const passHint = prompt?.canPass && !prompt.isForcedHu && (prompt.canChi || prompt.canPeng) && '过后本局此牌禁吃碰';
-  const claimHint = [
-    (prompt?.canChi || prompt?.canPeng) && state.spotlightTile && (drawSource ? '明摸' : '打出'),
-    // 明摸牌是桌面活动牌，规则上要么被吃/碰/胡，要么直接入河，不能并回暗手牌。
-    drawSource && state.spotlightTile?.fromSeat === state.mySeat && (prompt?.canChi || prompt?.canPeng || prompt?.canHu)
-      && (compactHint ? '明摸暂不入手，无人接牌时入河' : '明摸牌暂在桌面，不能收回手牌，无人接牌时入河'),
-    prompt?.canPeng && '可碰',
-    prompt?.canChi && (chiCount > 1 ? `可吃 ${chiCount} 种` : '可吃'),
-    compactHint && `余 ${state.deckRemaining}`,
-    !compactHint && passHint,
-  ].filter(Boolean).join(' · ');
+  const claimHint = ultraNarrowHint
+    ? [
+        (prompt?.canChi || prompt?.canPeng) && state.spotlightTile && (drawSource ? '明摸' : '打出'),
+        prompt?.canPeng && '可碰',
+        prompt?.canChi && (chiCount > 1 ? `可吃 ${chiCount}种` : '可吃'),
+        `余${state.deckRemaining}`,
+      ].filter(Boolean).join(' · ')
+    : [
+        (prompt?.canChi || prompt?.canPeng) && state.spotlightTile && (drawSource ? '明摸' : '打出'),
+        // 明摸牌是桌面活动牌，规则上要么被吃/碰/胡，要么直接入河，不能并回暗手牌。
+        drawSource && state.spotlightTile?.fromSeat === state.mySeat && (prompt?.canChi || prompt?.canPeng || prompt?.canHu)
+          && (compactHint ? '明摸暂不入手，无人接牌时入河' : '明摸牌暂在桌面，不能收回手牌，无人接牌时入河'),
+        prompt?.canPeng && '可碰',
+        prompt?.canChi && (chiCount > 1 ? `可吃 ${chiCount} 种` : '可吃'),
+        compactHint && `余 ${state.deckRemaining}`,
+        !compactHint && passHint,
+      ].filter(Boolean).join(' · ');
 
   const tableBgUrl =
     themePrefs.tableTheme === 'mahogany'
@@ -3404,7 +3412,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const table = (
     <div
-      inert={connectionLost || recordsOpen || leaveOpen || showFirstPlayGuide}
+      inert={connectionLost || recordsOpen || leaveOpen}
       className={`game-table-stage${tableShaking ? ' table-shake-light' : ''}${hasActionPrompt ? ' has-action-prompt' : ''}${isMyTurnDiscard ? ' is-my-turn' : ''}${vp.isNarrowPortrait ? ' is-narrow-portrait' : ''}${vp.isShortLandscape ? ' is-short-landscape' : ''}${vp.isUltraShort ? ' is-ultra-short' : ''}`}
       data-phase={state.phase}
       data-mode={state.mode}
@@ -5136,17 +5144,29 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: compactHint ? 'center' : 'right',
               lineHeight: besideActions ? 1.2 : 1.4,
               ...(compactHint && !besideActions ? {
-                position: 'absolute', bottom: 'calc(100% + 5px)', width: 'max-content',
-                right: 'calc(50vw - max(12px, var(--safe-right)))', transform: 'translateX(50%)',
+                position: 'absolute', bottom: ultraNarrowHint ? 'calc(100% + 7px)' : 'calc(100% + 5px)',
+                ...(ultraNarrowHint
+                  ? {
+                      left: 'calc(50% + 64px)',
+                      right: 'auto',
+                      width: '132px',
+                      maxWidth: '132px',
+                      transform: 'translateX(-50%)',
+                    }
+                  : {
+                      width: 'max-content',
+                      right: 'calc(50vw - max(12px, var(--safe-right)))',
+                      transform: 'translateX(50%)',
+                    }),
               } : {}),
             }}>
               {claimHint}
-              {chiOrder && (
+              {chiOrder && !ultraNarrowHint && (
                 <span style={{ display: compactHint ? 'block' : 'inline', color: '#a7f3d0', fontSize: tightHud ? 11 : 12 }}>
                   {compactHint ? chiOrder : ` · ${chiOrder}`}
                 </span>
               )}
-              {compactHint && passHint && <div>{passHint}</div>}
+              {compactHint && passHint && !ultraNarrowHint && <div>{passHint}</div>}
             </div>
           )}
           <div className="game-action-buttons" style={{ display: 'flex', alignItems: 'center', gap: isShortActionScreen || vp.isNarrowPortrait ? 9 : 13 }}>

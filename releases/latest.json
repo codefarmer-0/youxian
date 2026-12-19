@@ -1,17 +1,17 @@
 {
-  "version": "2.11.27",
-  "versionCode": 47,
+  "version": "2.11.29",
+  "versionCode": 49,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Round 2 深度精修：清零五视口碰撞并完成 3D/2D 对齐、联动高亮与胡牌特效",
-    "修复单机引导暂停、黄庄四家摊牌、已见牌统计与窄屏大厅/操作栏细节"
+    "Round 2 最终窄屏操作态修复与五视口零碰撞验证",
+    "更新最终签名 APK 与版本元数据"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=daa445d9dc90",
-  "sizeBytes": 6731447,
-  "sha256": "daa445d9dc90859deb128385c1372cd7904c23dfeb34af043e023074162a5b92",
-  "builtAt": "2026-12-19T17:02:21Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=012cf4cb3fbe",
+  "sizeBytes": 6731583,
+  "sha256": "012cf4cb3fbead15fd9991f1ae0fd0e2293ce1167936170f654762cd98cc3526",
+  "builtAt": "2026-12-19T17:51:32Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

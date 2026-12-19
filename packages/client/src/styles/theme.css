@@ -244,7 +244,7 @@ button:focus-visible {
   transform: translateX(-50%);
   /* Keep claim seals in the clear lane above the hand and left of the
      right-thumb quick tools on 667x375 and other short landscape screens. */
-  bottom: clamp(108px, 30dvh, 132px) !important;
+  bottom: clamp(124px, 35dvh, 148px) !important;
   max-width: min(56vw, 360px);
 }
 
@@ -279,6 +279,15 @@ button:focus-visible {
 .game-table-stage.is-narrow-portrait .game-action-buttons > div > button {
   min-width: clamp(52px, 17vw, 66px);
   min-height: clamp(52px, 17vw, 66px);
+}
+
+@media (max-width: 340px) {
+  /* The right opponent card can drift down during a claim prompt. Move the
+     entire ultra-narrow action lane left so both claim seals stay outside
+     that card's touch and visual corridor. */
+  .game-table-stage.is-narrow-portrait .game-action-dock {
+    right: calc(50% + 32px) !important;
+  }
 }
 
 @media (max-width: 420px) {
