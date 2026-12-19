@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TileSVG } from './TileSVG';
 import { GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
 import {
@@ -97,6 +97,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const noticeTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setLocalError(null);
+  }, [authDialog]);
+
   const vp = useViewport();
   const compactEntry = vp.isUltraShort || (vp.isNarrowPortrait && vp.height <= 640);
   const fs = useFullscreen();
@@ -136,6 +140,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } else if (authDialog === 'register') {
       await onRegister(username.trim(), password, nickname.trim() || username.trim());
     }
+  };
+
+  const handleOfflineNicknameSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    soundEngine.playClick();
+    setOfflineNickname(offlineNickname.trim() || defaultOfflineNickname);
+    setAuthDialog(null);
   };
 
   return (
@@ -899,6 +910,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 maxLength={14}
                 onChange={(e) => setOfflineNickname(e.target.value)}
                 placeholder="输入您的本地昵称"
+                aria-label="单机昵称"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    handleOfflineNicknameSubmit();
+                  }
+                }}
                 style={{
                   height: 36,
                   borderRadius: 9,
@@ -912,8 +930,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  soundEngine.playClick();
-                  setAuthDialog(null);
+                  handleOfflineNicknameSubmit();
                 }}
                 className="btn-jade"
                 style={{ height: 38, fontSize: 13.5 }}
@@ -926,6 +943,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <input
                 type="text"
                 placeholder="请输入账号 (4~20位字母或数字)"
+                aria-label="账号"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
@@ -943,6 +961,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <input
                   type="text"
                   placeholder="游戏昵称 (如：攸县牌圣)"
+                  aria-label="注册昵称"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
                   style={{
@@ -959,6 +978,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <input
                 type="password"
                 placeholder="请输入密码 (至少6位)"
+                aria-label="密码"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={authDialog === 'login' ? 'current-password' : 'new-password'}

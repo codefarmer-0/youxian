@@ -1301,12 +1301,16 @@ const SeatPlate: React.FC<{
                 <span style={{ fontSize: 12, color: seat.isAi || (seat.online && seat.ready) ? '#86efac' : '#fed7aa' }}>
                   {seat.isAi ? 'AI 已就位' : !seat.online ? '已离线' : seat.ready ? '已准备' : '未准备'}
                 </span>
-              ) : seat.score}
-              {!isWaiting && !portraitSide && seat.actionScore ? (
-                <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', marginLeft: 3, fontWeight: 800 }}>
-                  ({seat.actionScore > 0 ? `+${seat.actionScore}` : seat.actionScore})
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 3 }}>
+                  <span>总 {seat.score}</span>
+                  {seat.actionScore ? (
+                    <span style={{ color: seat.actionScore > 0 ? '#4ade80' : '#fca5a5', fontWeight: 900 }}>
+                      喜{seat.actionScore > 0 ? `+${seat.actionScore}` : seat.actionScore}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
+              )}
             </span>
             {!isWaiting && (
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -1697,17 +1701,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       onOfflineGuidePause?.(true);
     }
   }, [onOfflineGuidePause, state.mode, state.phase, state.roundNumber]);
-  useEffect(() => {
-    if (!showFirstPlayGuide) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        finishFirstPlayGuide();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showFirstPlayGuide]);
   const [showChat, setShowChat] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
@@ -3053,9 +3046,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   useEffect(() => {
     const rising = isMyTurnDiscard && !previousMyTurnDiscardRef.current;
     previousMyTurnDiscardRef.current = isMyTurnDiscard;
-    if (!rising || themePrefs.reducedMotion) return;
+    if (!rising) return;
     soundEngine.playTurnNotice();
-    tryLightHaptic(10, !audio.muted && audio.sfxEnabled);
+    if (!themePrefs.reducedMotion) {
+      tryLightHaptic(10, !audio.muted && audio.sfxEnabled);
+    }
   }, [audio.muted, audio.sfxEnabled, isMyTurnDiscard, themePrefs.reducedMotion]);
   const useActionPreviewOnly =
     vp.width <= 740 && hasActionPrompt &&
@@ -3096,6 +3091,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     }
     return ids;
   }, [hoveredChiOptionId, prompt, state.myHand]);
+  const actionLinkedTileIdList = useMemo(
+    () => Array.from(actionLinkedTileIds),
+    [actionLinkedTileIds],
+  );
   const compactChiLabels = sidePicker && prompt?.chiOptions.some(option => option.biGroups.length > 0);
   const compactHint = Boolean(useActionPreviewOnly && !showChiPicker && (prompt?.canChi || prompt?.canPeng));
   const ultraNarrowHint = Boolean(compactHint && vp.isNarrowPortrait && vp.width <= 340);
@@ -3202,6 +3201,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     setShowFirstPlayGuide(false);
     onOfflineGuidePause?.(false);
   }, [onOfflineGuidePause]);
+  useEffect(() => {
+    if (!showFirstPlayGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finishFirstPlayGuide();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [finishFirstPlayGuide, showFirstPlayGuide]);
 
   const publicSeenGroups = useMemo(() => {
     const counts = new Map<number, number>();
@@ -3445,7 +3455,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             cameraPreset={themePrefs.cameraPreset}
             qualityTier={themePrefs.qualityTier}
             highlightKind={selectedTileObj}
-            actionLinkedTileIds={Array.from(actionLinkedTileIds)}
+            actionLinkedTileIds={actionLinkedTileIdList}
             actionFx={actionFx}
             reducedMotion={themePrefs.reducedMotion}
             paused={modalOpen || connectionLost || recordsOpen || leaveOpen}
@@ -5138,7 +5148,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           }}
         >
           {claimHint && !showChiPicker && (
-            <div role="status" style={{
+            <div role="status" className="game-action-hint" data-action-hint="true" style={{
               padding: compactHint ? '3px 5px' : '3px 9px', borderRadius: 12, border: '1px solid #ad8346',
               background: 'rgba(30, 14, 6, 0.94)', color: '#ffe594', fontSize: 12, fontWeight: 700,
               pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: compactHint ? 'center' : 'right',
@@ -5147,7 +5157,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 position: 'absolute', bottom: ultraNarrowHint ? 'calc(100% + 7px)' : 'calc(100% + 5px)',
                 ...(ultraNarrowHint
                   ? {
-                      left: 'calc(50% + 64px)',
+                      left: '50%',
                       right: 'auto',
                       width: '132px',
                       maxWidth: '132px',
@@ -6832,7 +6842,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 {label}
               </button>
             ))}
-            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11, color: state.turnCountdownSec <= 5 ? '#fca5a5' : '#fde68a', whiteSpace: 'nowrap' }}>
+            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11, color: state.mode !== 'offline' && state.turnCountdownSec > 0 && state.turnCountdownSec <= 5 ? '#fca5a5' : '#fde68a', whiteSpace: 'nowrap' }}>
               {state.mode === 'offline'
                 ? `单机不限时 · 余牌 ${state.deckRemaining}`
                 : state.turnCountdownSec <= 0

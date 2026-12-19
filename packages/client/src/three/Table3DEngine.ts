@@ -52,7 +52,9 @@ const DECK_STEP_Y = 0.068;
 // Centered 3D hero spotlight anchor (bold 1.48x scale for unmistakable single-upright hero character)
 const SPOTLIGHT_POS = new THREE.Vector3(0.95, 0.24, 0.10);
 const SPOTLIGHT_SCALE = 1.48;
-const SPOTLIGHT_TILT_X = -1.02;
+// The southern player camera sits above the positive-Z edge of the table. A
+// positive X tilt turns the hero tile face toward that camera.
+const SPOTLIGHT_TILT_X = 1.02;
 
 // Dual camera presets (pitch ~53deg classic3d, ~70.5deg top3d)
 const CAMERA_PRESETS: Record<

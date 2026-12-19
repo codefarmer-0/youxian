@@ -16,7 +16,6 @@ import {
   LobbyCardWatermark,
   MusicIcon,
   OnlineGlobeIcon,
-  SettingsIcon,
   SoundIcon,
   SparkBoltIcon,
   VoiceIcon,
@@ -638,7 +637,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               aria-label="音乐开关"
               title={bgmActive ? '关闭背景音乐' : '开启国风背景音乐'}
               className="game-orb-btn"
-              style={{ width: 29, height: 29, opacity: bgmActive ? 1 : 0.48 }}
+              style={{ width: 34, height: 34, minWidth: 34, minHeight: 34, opacity: bgmActive ? 1 : 0.48 }}
             >
               <MusicIcon size={14} muted={!bgmActive} />
             </button>
@@ -651,7 +650,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               aria-label="音效开关"
               title={sfxActive ? '关闭牌桌音效' : '开启牌桌音效'}
               className="game-orb-btn"
-              style={{ width: 29, height: 29, opacity: sfxActive ? 1 : 0.48 }}
+              style={{ width: 34, height: 34, minWidth: 34, minHeight: 34, opacity: sfxActive ? 1 : 0.48 }}
             >
               <SoundIcon size={14} muted={!sfxActive} />
             </button>
@@ -664,7 +663,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
               aria-label="语音开关"
               title={voiceActive ? '关闭出牌语音' : '开启出牌语音'}
               className="game-orb-btn"
-              style={{ width: 29, height: 29, opacity: voiceActive ? 1 : 0.48 }}
+              style={{ width: 34, height: 34, minWidth: 34, minHeight: 34, opacity: voiceActive ? 1 : 0.48 }}
             >
               <VoiceIcon size={14} muted={!voiceActive} />
             </button>
@@ -678,37 +677,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 aria-label="全屏开关"
                 title={fs.isFullscreen ? '退出全屏' : '进入横屏全屏'}
                 className="game-orb-btn"
-                style={{ width: 29, height: 29 }}
+                style={{ width: 34, height: 34, minWidth: 34, minHeight: 34 }}
               >
                 <FullscreenIcon size={13} active={fs.isFullscreen} />
-              </button>
-            )}
-            {!vp.isNarrowPortrait && !smallHeader && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  onOpenSettings();
-                }}
-                aria-label="设置"
-                className="game-orb-btn"
-                style={{ position: 'relative', width: 29, height: 29 }}
-              >
-                <SettingsIcon size={14} />
-                {hasAppUpdate && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: -1,
-                      right: -1,
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      background: '#ef4444',
-                      border: '1px solid #fef08a',
-                    }}
-                  />
-                )}
               </button>
             )}
           </div>
@@ -734,6 +705,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
           gap: vp.width >= 1024 ? 8 : 6,
           overflow: 'hidden',
           flexShrink: 0,
+          maskImage: 'linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%)',
         }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>

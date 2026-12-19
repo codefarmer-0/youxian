@@ -649,7 +649,17 @@ export class Hand3DController {
     for (let i = 0; i < count; i++) {
       const slot = this.instanceSlotOrder[i];
       const highlight = slot.isSelected || slot.isLinked || mergeCol === slot.colIdx;
-      const sideStyle = highlight ? 0.0 : slot.isKan ? 1.0 : slot.isTing ? 2.0 : 0.0;
+      // Linked action tiles keep the gold face glow while their exposed side
+      // receives the jade tint. Selected tiles remain the dominant gold state.
+      const sideStyle = slot.isSelected || mergeCol === slot.colIdx
+        ? 0.0
+        : slot.isLinked
+          ? 2.0
+          : slot.isKan
+            ? 1.0
+            : slot.isTing
+              ? 2.0
+              : 0.0;
       const uv = getTileAtlasUvOffset(slot.tile.value, slot.tile.isBig);
       this.handAtlasAttr.setXYZW(i, uv.u, uv.v, highlight ? 1.0 : 0.0, sideStyle);
     }
@@ -977,16 +987,16 @@ export class Hand3DController {
         const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
 
         const linked = slot.isLinked && !slot.isSelected;
-        const selY = slot.isSelected ? 0.24 * s : linked ? 0.09 * s : 0;
+        const selY = slot.isSelected ? 0.24 * s : linked ? 0.14 * s : 0;
         // Linked action tiles lift slightly for a readable gold cue while the selected tile remains dominant.
-        const targetZ = slot.isSelected ? 0.34 : linked ? baseZ + 0.08 : baseZ;
+        const targetZ = slot.isSelected ? 0.34 : linked ? baseZ + 0.12 : baseZ;
         const targetX = slot.isSelected
           ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z)
           : linked
             ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z)
             : baseX;
-        const selScale = slot.isSelected ? 1.045 : linked ? 1.018 : 1.0;
-        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.025 : linked ? 0.055 : 0.10);
+        const selScale = slot.isSelected ? 1.045 : linked ? 1.032 : 1.0;
+        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.025 : linked ? 0.035 : 0.10);
 
         slot.targetPos.set(targetX, baseY + selY, targetZ);
         slot.targetRot.set(baseRotX, arcRotY, 0, 'YXZ');

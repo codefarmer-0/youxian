@@ -1938,19 +1938,22 @@ export const OfflineSetupModal: React.FC<{
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
-              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                <span style={{ display: 'block' }}>对局局数</span>
-                <span style={{ display: 'block' }}>醒牌玩法</span>
-              </span>
-              <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+                <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700, whiteSpace: 'nowrap' }}>对局局数</span>
+                <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap', alignItems: 'center' }}>
                 <OptionBtn active={cfg.rounds === 4} label="4局" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
                 <OptionBtn active={cfg.rounds === 8} label="8局" onClick={() => setCfg({ ...cfg, rounds: 8 })} />
                 <OptionBtn active={cfg.rounds === 16} label="16局" onClick={() => setCfg({ ...cfg, rounds: 16 })} />
-                <span aria-hidden="true" style={{ width: 1, height: 14, background: 'rgba(245, 203, 92, 0.34)' }} />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
+                <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700, whiteSpace: 'nowrap' }}>醒牌玩法</span>
+                <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap', alignItems: 'center' }}>
                 <OptionBtn active={cfg.xingMode === 'none'} label="无醒(标准)" onClick={() => setCfg({ ...cfg, xingMode: 'none' })} />
                 <OptionBtn active={cfg.xingMode === 'fan'} label="翻醒" onClick={() => setCfg({ ...cfg, xingMode: 'fan' })} />
                 <OptionBtn active={cfg.xingMode === 'gen'} label="跟醒" onClick={() => setCfg({ ...cfg, xingMode: 'gen' })} />
+                </div>
               </div>
             </div>
 

@@ -95,6 +95,21 @@ button:focus-visible {
   box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.26);
 }
 
+@media (min-width: 900px) {
+  /* Keep the seat plates and melds visually inside the green-felt court on
+     desktop, with a quiet inner rail that leaves the rosewood frame breathing. */
+  .game-table-stage::before {
+    content: "";
+    position: absolute;
+    inset: 24px;
+    border: 1px solid rgba(110, 231, 183, 0.14);
+    border-radius: 30px;
+    box-shadow: inset 0 0 28px rgba(3, 35, 25, 0.34);
+    pointer-events: none;
+    z-index: 1;
+  }
+}
+
 .hand-tile-slot {
   touch-action: none;
   -webkit-user-select: none;
@@ -282,11 +297,21 @@ button:focus-visible {
 }
 
 @media (max-width: 340px) {
-  /* The right opponent card can drift down during a claim prompt. Move the
-     entire ultra-narrow action lane left so both claim seals stay outside
-     that card's touch and visual corridor. */
+  /* Keep the ultra-narrow action lane centered in the clear corridor above
+     the self seat, including the default portrait recommendation banner. */
   .game-table-stage.is-narrow-portrait .game-action-dock {
-    right: calc(50% + 32px) !important;
+    right: 50% !important;
+    bottom: clamp(256px, 27.5dvh, 256px) !important;
+    max-width: calc(100vw - 16px);
+  }
+
+  .game-table-stage.is-narrow-portrait .game-action-hint,
+  .game-table-stage.is-narrow-portrait .game-action-dock [data-action-hint] {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 20px);
+    white-space: nowrap;
   }
 }
 

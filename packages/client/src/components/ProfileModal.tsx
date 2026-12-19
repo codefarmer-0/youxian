@@ -1,5 +1,5 @@
 import { useCopyText } from './useCopyText';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AppMode, UserProfileVM } from '../types/viewModel';
 import { GUOFENG_AVATAR_PRESETS, HAND_PAINTED_PORTRAITS, PlayerAvatar } from './Avatars';
 import { formatAssetAmount, GoldCoinSVG, YuanbaoSVG } from './CurrencyUI';
@@ -24,6 +24,7 @@ export const ProfileModal: React.FC<{
   const [nickname, setNickname] = useState(user.nickname);
   const [avatar, setAvatar] = useState(user.avatar);
   const [savedNotice, setSavedNotice] = useState(false);
+  const savedNoticeTimer = useRef<number | null>(null);
   const { copied: copiedUid, copy, manualCopy } = useCopyText();
   const handleCopyUid = () => {
     soundEngine.playClick();
@@ -39,6 +40,10 @@ export const ProfileModal: React.FC<{
   const isPortrait = vp.width <= 520;
   const isCompactLandscape = isCompactH && !isPortrait;
 
+  useEffect(() => () => {
+    if (savedNoticeTimer.current !== null) window.clearTimeout(savedNoticeTimer.current);
+  }, []);
+
   const shortUid = user.id.replace(/^usr_/i, '').slice(0, 8).toUpperCase();
   const games = user.gamesPlayed ?? 0;
   const wins = user.wins ?? 0;
@@ -52,7 +57,11 @@ export const ProfileModal: React.FC<{
       avatar,
     });
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1800);
+    if (savedNoticeTimer.current !== null) window.clearTimeout(savedNoticeTimer.current);
+    savedNoticeTimer.current = window.setTimeout(() => {
+      savedNoticeTimer.current = null;
+      setSavedNotice(false);
+    }, 1800);
   };
 
   return (
@@ -179,12 +188,12 @@ export const ProfileModal: React.FC<{
                 </div>
               </div>
               {/* Portrait Row 2: Action buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', width: '100%' }}>
                 <button
                   type="button"
                   onClick={handleSave}
                   className="btn-gold"
-                  style={{ padding: '4px 13px', fontSize: 11.5, minHeight: 28 }}
+                  style={{ padding: '4px 13px', fontSize: 11.5, minHeight: 28, flex: '1 1 0', minWidth: 0 }}
                 >
                   {savedNotice ? '✓ 已保存' : '保存资料'}
                 </button>
@@ -193,7 +202,7 @@ export const ProfileModal: React.FC<{
                     type="button"
                     onClick={handleCopyUid}
                     className="btn-wood"
-                    style={{ padding: '4px 10px', fontSize: 10.5, minHeight: 28 }}
+                    style={{ padding: '4px 10px', fontSize: 10.5, minHeight: 28, flex: '1 1 0', minWidth: 0 }}
                     title={`完整 ID: ${user.id}`}
                   >
                     {copiedUid ? '✓ 已复制' : '复制 UID'}
@@ -222,6 +231,8 @@ export const ProfileModal: React.FC<{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 3,
+                      flex: '1 1 0',
+                      minWidth: 0,
                     }}
                   >
                     <SparkBoltIcon size={11} />

@@ -1,7 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { soundEngine } from '../utils/audio';
 import { useViewport } from '../utils/fullscreen';
 import { BronzeCornerClasps } from './GuofengIcons';
+
+type ModalStackEntry = { onClose: React.MutableRefObject<() => void>; hideClose: React.MutableRefObject<boolean> };
+const modalStack: ModalStackEntry[] = [];
 
 export const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
   <svg
@@ -41,15 +44,51 @@ export const ModalShell: React.FC<{
   const vp = useViewport();
   const isShort = vp.height <= 430;
   const isNarrowW = vp.width <= 430;
+  const restoreFocusRef = useRef<HTMLElement | null>(
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
+  const onCloseRef = useRef(onClose);
+  const hideCloseRef = useRef(hideClose);
 
   useEffect(() => {
-    if (hideClose) return;
+    onCloseRef.current = onClose;
+    hideCloseRef.current = hideClose;
+  }, [hideClose, onClose]);
+
+  useEffect(() => {
+    const stackEntry: ModalStackEntry = { onClose: onCloseRef, hideClose: hideCloseRef };
+    modalStack.push(stackEntry);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (modalStack[modalStack.length - 1] !== stackEntry || hideCloseRef.current || e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hideClose, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const index = modalStack.indexOf(stackEntry);
+      if (index >= 0) modalStack.splice(index, 1);
+    };
+  }, []);
+
+  useEffect(() => () => {
+    const previous = restoreFocusRef.current;
+    if (previous?.isConnected) {
+      const restore = () => {
+        if (previous.isConnected) previous.focus({ preventScroll: true });
+      };
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(restore);
+      else window.setTimeout(restore, 0);
+    }
+  }, []);
+
+  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (hideCloseRef.current || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onCloseRef.current();
+  };
 
   return (
     <div
@@ -61,6 +100,7 @@ export const ModalShell: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        onKeyDown={handleDialogKeyDown}
         className={`wood-panel animate-pop${className ? ` ${className}` : ''}`}
         style={{
           position: 'relative',

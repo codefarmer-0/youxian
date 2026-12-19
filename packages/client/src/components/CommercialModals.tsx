@@ -198,8 +198,12 @@ function WalletRecords({ tab, onClaimTask }: {
           <strong>{task.title}</strong>
           <div style={{ fontSize: 11, color: '#dbc89f' }}>{task.description}</div>
           <div style={{ color: '#ffd875', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <GoldCoinSVG size={14} />{task.rewardGold.toLocaleString()} 金币
-            <YuanbaoSVG size={15} />{task.rewardRoomCards} 元宝
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+              <GoldCoinSVG size={14} />{task.rewardGold.toLocaleString()} 金币
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+              <YuanbaoSVG size={15} />{task.rewardRoomCards} 元宝
+            </span>
           </div>
         </div>
         {ready && !task.claimed ? (
@@ -236,24 +240,44 @@ export const ShopModal: React.FC<{
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [maxBusy, setMaxBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const requestRevision = useRef(0);
   const vp = useViewport();
   const isUltraShort = vp.height <= 400;
   const isNarrowShop = vp.width <= 520;
 
   const filtered = cat === 'all' ? items : items.filter((i) => i.category === cat);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestRevision.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    requestRevision.current += 1;
+    setToast(null);
+    setBuyingId(null);
+    setMaxBusy(false);
+  }, [currentPage, cat]);
+
   const handleBuy = async (item: ShopItemVM) => {
     soundEngine.playClick();
     setBuyingId(item.id);
     setToast(null);
+    const revision = requestRevision.current;
     try {
       const msg = await onBuy(item);
+      if (!mountedRef.current || revision !== requestRevision.current) return;
       soundEngine.playAction('coin');
       setToast(msg);
     } catch (e) {
+      if (!mountedRef.current || revision !== requestRevision.current) return;
       setToast(e instanceof Error ? e.message : '下单失败');
     } finally {
-      setBuyingId(null);
+      if (mountedRef.current && revision === requestRevision.current) setBuyingId(null);
     }
   };
 
@@ -262,21 +286,24 @@ export const ShopModal: React.FC<{
     soundEngine.playClick();
     setMaxBusy(true);
     setToast(null);
+    const revision = requestRevision.current;
     try {
       const msg = await onMaxTestAssets();
+      if (!mountedRef.current || revision !== requestRevision.current) return;
       soundEngine.playAction('coin');
       setToast(msg);
     } catch (e) {
+      if (!mountedRef.current || revision !== requestRevision.current) return;
       setToast(e instanceof Error ? e.message : '补满失败');
     } finally {
-      setMaxBusy(false);
+      if (mountedRef.current && revision === requestRevision.current) setMaxBusy(false);
     }
   };
 
   return (
     <ModalShell
       title={offline ? '单机体验礼包' : '湘韵商行'}
-      subtitle={`当前余额：${formatAssetAmount(coins)} 金币 · ${formatAssetAmount(roomCards)} 元宝`}
+      subtitle={`当前余额：${formatAssetAmount(coins)}\u00a0金币 · ${formatAssetAmount(roomCards)}\u00a0元宝`}
       onClose={onClose}
       width={640}
       ornament="imperial"
@@ -287,7 +314,7 @@ export const ShopModal: React.FC<{
             {tabs.map(([key, label]) => (
               <button key={key} type="button" className="segmented-tab-btn" aria-pressed={currentPage === key}
                 style={{ flex: 1, minHeight: 36, fontSize: 13 }} data-active={currentPage === key || undefined}
-                onClick={() => { setPage(key); setToast(null); }} disabled={buyingId !== null}>
+                onClick={() => { setPage(key); setCat('all'); setToast(null); }} disabled={buyingId !== null}>
                 {label}
               </button>
             ))}
@@ -430,6 +457,7 @@ export const ShopModal: React.FC<{
           {filtered.map((item) => {
             const displayName = normalizeShopName(item.name);
             const displayDesc = normalizeShopDesc(item.description);
+            const featuredBundle = offline && isNarrowShop && item.category === 'bundle';
             return (
               <div
                 key={item.id}
@@ -442,10 +470,12 @@ export const ShopModal: React.FC<{
                   boxShadow: '0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255, 240, 185, 0.22)',
                   borderRadius: 13,
                   padding: isUltraShort ? '6px 7px 6px' : isNarrowShop ? '8px 7px 7px' : '12px 11px 10px',
-                  display: 'flex',
+                  display: featuredBundle ? 'grid' : 'flex',
+                  gridTemplateColumns: featuredBundle ? '54px minmax(0, 1fr) minmax(102px, 34%)' : undefined,
+                  gridColumn: featuredBundle ? '1 / -1' : undefined,
                   flexDirection: 'column',
                   alignItems: 'center',
-                  textAlign: 'center',
+                  textAlign: featuredBundle ? 'left' : 'center',
                   gap: isUltraShort ? 3.5 : isNarrowShop ? 4 : 7,
                   contentVisibility: 'auto',
                   containIntrinsicSize: 'auto 210px',
@@ -475,8 +505,8 @@ export const ShopModal: React.FC<{
                 {/* Hand-Painted AAA Treasure Showcase Pedestal (softened border + warm-gold center glow) */}
                 <div
                   style={{
-                    width: isUltraShort || isNarrowShop ? 54 : 84,
-                    height: isUltraShort || isNarrowShop ? 54 : 84,
+                    width: featuredBundle ? 54 : isUltraShort || isNarrowShop ? 54 : 84,
+                    height: featuredBundle ? 54 : isUltraShort || isNarrowShop ? 54 : 84,
                     borderRadius: 14,
                     overflow: 'hidden',
                     background: 'radial-gradient(circle, rgba(253, 224, 71, 0.14) 0%, rgba(16, 7, 4, 0.72) 72%)',
@@ -486,6 +516,7 @@ export const ShopModal: React.FC<{
                     alignItems: 'center',
                     justifyContent: 'center',
                     position: 'relative',
+                    gridRow: featuredBundle ? '1 / span 2' : undefined,
                   }}
                 >
                   <img
@@ -503,7 +534,7 @@ export const ShopModal: React.FC<{
                   />
                 </div>
 
-                <div style={{ width: '100%' }}>
+                <div style={{ width: '100%', minWidth: 0 }}>
                   <div style={{ fontSize: isNarrowShop ? 12.5 : 13.5, fontWeight: 900, color: '#fff3c4', fontFamily: 'var(--font-serif)' }}>
                     {displayName}
                   </div>
@@ -518,6 +549,7 @@ export const ShopModal: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       textWrap: 'balance',
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {displayDesc}
@@ -531,6 +563,8 @@ export const ShopModal: React.FC<{
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: isUltraShort ? 3.5 : isNarrowShop ? 4 : 7,
+                    gridColumn: featuredBundle ? '3' : undefined,
+                    gridRow: featuredBundle ? '1 / span 2' : undefined,
                   }}
                 >
                   <div
@@ -539,10 +573,11 @@ export const ShopModal: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: isNarrowShop ? 5 : 7,
-                      flexWrap: 'wrap',
+                      flexWrap: 'nowrap',
                       fontSize: isNarrowShop ? 11 : 11.5,
                       color: '#86efac',
                       fontWeight: 800,
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {item.coins ? (
@@ -692,8 +727,8 @@ export const SignInModal: React.FC<{
                 }} />
               )}
               <div style={{ textAlign: 'center', fontWeight: 800, overflowWrap: 'anywhere' }}>
-                <div style={{ color: '#ffe580' }}>{d.rewardCoins.toLocaleString('zh-CN')} 金币</div>
-                {Boolean(d.rewardRoomCards) && <div style={{ color: '#a7f3d0' }}>{d.rewardRoomCards} 元宝</div>}
+                <div style={{ color: '#ffe580', whiteSpace: 'nowrap' }}>{d.rewardCoins.toLocaleString('zh-CN')} 金币</div>
+                {Boolean(d.rewardRoomCards) && <div style={{ color: '#a7f3d0', whiteSpace: 'nowrap' }}>{d.rewardRoomCards} 元宝</div>}
               </div>
               <strong style={{ color: claimable ? '#fff4ad' : claimed ? '#86efac' : '#d6bb94' }}>
                 {claimed ? '✓ 已领' : claimable ? '今日可领' : '待解锁'}
@@ -744,7 +779,7 @@ export const ReliefModal: React.FC<{
             <div key={name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6,
               padding: short ? '2px 0' : '4px 0', fontVariantNumeric: 'tabular-nums' }}>
               <span>{name}</span>
-              <strong style={{ color, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <strong style={{ color, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                 {name === '单次补助' && <GoldCoinSVG size={16} />}{value}
               </strong>
             </div>
@@ -797,6 +832,7 @@ export const TeahouseModal: React.FC<{
   const [pending, setPending] = useState<string | null>(null);
   const busy = pending !== null || joiningRoomCode != null || creating;
   const [msg, setMsg] = useState<string | null>(null);
+  const mountedRef = useRef(true);
   const [confirmClubId, setConfirmClubId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
   const activeClub = clubs.find((c) => c.id === selectedId) || clubs[0];
@@ -813,6 +849,13 @@ export const TeahouseModal: React.FC<{
   const statusLabels = { PENDING: '待审核', REJECTED: '已拒绝', APPROVED: '已加入' };
   const roleLabels = { OWNER: '馆主', ADMIN: '管理员', MEMBER: '成员' };
   const actionStyle: React.CSSProperties = { minHeight: 40, padding: '5px 12px', fontSize: 13, whiteSpace: 'nowrap' };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setConfirmClubId(null);
@@ -836,10 +879,10 @@ export const TeahouseModal: React.FC<{
     try {
       await operation();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : '操作失败，请重试');
+      if (mountedRef.current) setMsg(e instanceof Error ? e.message : '操作失败，请重试');
     } finally {
       inFlight.current = false;
-      setPending(null);
+      if (mountedRef.current) setPending(null);
     }
   };
 
@@ -847,6 +890,7 @@ export const TeahouseModal: React.FC<{
     if (!newName.trim()) return;
     return run('create', async () => {
       const club = await onCreateClub(newName.trim());
+      if (!mountedRef.current) return;
       setSelectedId(club.id);
       setNewName('');
     });
@@ -856,6 +900,7 @@ export const TeahouseModal: React.FC<{
     if (!code.trim()) return;
     return run('join', async () => {
       const club = await onJoinClub(code.trim());
+      if (!mountedRef.current) return;
       setSelectedId(club.id);
       if (code === joinCode) setJoinCode('');
     });
@@ -1145,6 +1190,7 @@ export const TeahouseModal: React.FC<{
                       style={actionStyle}
                       onClick={() => run('remove', async () => {
                         await removeClub(activeClub.id);
+                        if (!mountedRef.current) return;
                         setSelectedId('');
                         setMsg('已' + removeLabel + '「' + activeClub.name + '」');
                       })}
@@ -1162,6 +1208,7 @@ export const TeahouseModal: React.FC<{
                     const key = JSON.stringify([activeClub.id, userId, joinedAt]);
                     const review = (approve: boolean) => run(key, async () => {
                       await onReview(activeClub.id, userId, approve, joinedAt);
+                      if (!mountedRef.current) return;
                       setReviewed((prev) => new Set(prev).add(key));
                       setMsg((approve ? '已同意' : '已拒绝') + '「' + nickname + '」的申请');
                     });

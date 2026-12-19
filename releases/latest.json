@@ -1,17 +1,17 @@
 {
-  "version": "2.11.29",
-  "versionCode": 49,
+  "version": "2.11.30",
+  "versionCode": 50,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Round 2 最终窄屏操作态修复与五视口零碰撞验证",
-    "更新最终签名 APK 与版本元数据"
+    "Round 3 320px 默认提示横幅操作走廊修复",
+    "最终五视口与 900+900 QA 闭环"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=012cf4cb3fbe",
-  "sizeBytes": 6731583,
-  "sha256": "012cf4cb3fbead15fd9991f1ae0fd0e2293ce1167936170f654762cd98cc3526",
-  "builtAt": "2026-12-19T17:51:32Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=b609b3798217",
+  "sizeBytes": 6732367,
+  "sha256": "b609b3798217a07e7f630a06eb235b709c3e4d049d68c7731df76b496407c6f0",
+  "builtAt": "2026-12-19T18:39:24Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

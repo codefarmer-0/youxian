@@ -83,6 +83,19 @@ export const QuickChatDrawer: React.FC<{
     (opponents[0]?.seatIndex ?? ((mySeat + 1) % 4)) as SeatIndex,
   );
   const listRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const scheduleClose = () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 100);
+  };
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (tab === 'text' && listRef.current) {
@@ -371,7 +384,7 @@ export const QuickChatDrawer: React.FC<{
                   onClick={() => {
                     soundEngine.playClick();
                     onSendEmoji(em.id, em.symbol);
-                    window.setTimeout(onClose, 100);
+                    scheduleClose();
                   }}
                   className="btn-wood-tile prop-tile-btn"
                   style={{
@@ -422,7 +435,7 @@ export const QuickChatDrawer: React.FC<{
                   soundEngine.playClick();
                   soundEngine.playQuickChatVoice(phrase.id, phrase.text);
                   onSendQuick(phrase.id, phrase.text);
-                  window.setTimeout(onClose, 100);
+                  scheduleClose();
                 }}
                 style={{
                   textAlign: 'left',

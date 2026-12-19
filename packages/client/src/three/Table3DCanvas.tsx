@@ -270,14 +270,15 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
         ...style,
       }}
     >
-      <div
-        data-testid="table-3d-deck-count"
-        aria-label={`牌墩余牌 ${state.deckRemaining}`}
-        style={{
+      {state.phase === 'playing' && state.deckRemaining > 0 && (
+        <div
+          data-testid="table-3d-deck-count"
+          aria-label={`牌墩余牌 ${state.deckRemaining}`}
+          style={{
           position: 'absolute',
           left: '50%',
-          top: '47%',
-          transform: 'translate(-50%, -50%)',
+          top: '56%',
+          transform: 'translate(-50%, 0)',
           zIndex: 2,
           padding: '3px 9px',
           borderRadius: 999,
@@ -289,10 +290,11 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
           letterSpacing: 0.5,
           pointerEvents: 'none',
           textShadow: '0 1px 3px rgba(0,0,0,0.8)',
-        }}
-      >
-        余 {Math.max(0, state.deckRemaining)}
-      </div>
+          }}
+        >
+          余 {Math.max(0, state.deckRemaining)}
+        </div>
+      )}
     </div>
   );
 });
