@@ -46,6 +46,7 @@ interface HandTileSlot {
   isKan: boolean;
   isTing: boolean;
   isSelected: boolean;
+  isLinked: boolean;
   instanceIndex: number;
   targetPos: THREE.Vector3;
   targetRot: THREE.Euler;
@@ -218,6 +219,7 @@ export class Hand3DController {
   private discardableSet: Set<number> | null = null;
   private tingIdSet = new Set<number>();
   private kanKindSet = new Set<number>();
+  private actionLinkedIdSet = new Set<number>();
   private lastSortWaveSeq = 0;
 
   // Layout metrics (cached containerRect eliminates 120-180 forced layout reflows/sec during 3D drag!)
@@ -646,7 +648,7 @@ export class Hand3DController {
 
     for (let i = 0; i < count; i++) {
       const slot = this.instanceSlotOrder[i];
-      const highlight = slot.isSelected || mergeCol === slot.colIdx;
+      const highlight = slot.isSelected || slot.isLinked || mergeCol === slot.colIdx;
       const sideStyle = highlight ? 0.0 : slot.isKan ? 1.0 : slot.isTing ? 2.0 : 0.0;
       const uv = getTileAtlasUvOffset(slot.tile.value, slot.tile.isBig);
       this.handAtlasAttr.setXYZW(i, uv.u, uv.v, highlight ? 1.0 : 0.0, sideStyle);
@@ -743,6 +745,7 @@ export class Hand3DController {
     discardTingIds?: number[];
     protectedKanKinds?: number[];
     sortWaveSeq?: number;
+    actionLinkedTileIds?: number[];
   }): void {
     const prevCount = this.tileSlots.size;
     this.columns = params.columns || [];
@@ -758,6 +761,7 @@ export class Hand3DController {
         : null;
     this.tingIdSet = new Set(params.discardTingIds || []);
     this.kanKindSet = new Set(params.protectedKanKinds || []);
+    this.actionLinkedIdSet = new Set(params.actionLinkedTileIds || []);
 
     const nextIds = new Set<number>();
     for (const col of this.columns) {
@@ -783,6 +787,7 @@ export class Hand3DController {
         const isKan = this.kanKindSet.has(tileKind);
         const isTing = this.canDiscard && !isKan && this.tingIdSet.has(tile.id);
         const isSelected = this.selectedTileId === tile.id;
+        const isLinked = this.actionLinkedIdSet.has(tile.id);
         const instIdx = nextOrder.length;
 
         let slot = this.tileSlots.get(tile.id);
@@ -796,6 +801,7 @@ export class Hand3DController {
             isKan,
             isTing,
             isSelected,
+            isLinked,
             instanceIndex: instIdx,
             targetPos: new THREE.Vector3(),
             targetRot: new THREE.Euler(0, 0, 0, 'YXZ'),
@@ -817,6 +823,7 @@ export class Hand3DController {
           slot.isKan = isKan;
           slot.isTing = isTing;
           slot.isSelected = isSelected;
+          slot.isLinked = isLinked;
           slot.instanceIndex = instIdx;
         }
         nextOrder.push(slot);
@@ -969,12 +976,17 @@ export class Hand3DController {
         const baseX = colX * parallaxXFactor;
         const baseY = bottomY + tileH * 0.5 + fromBottomIdx * STACK_STEP_Y * s + arcDropY;
 
-        const selY = slot.isSelected ? 0.24 * s : 0;
-        // Selected tile pops cleanly forward to z = 0.34 with gentle forward presentation lean (-0.025 vs -0.10)!
-        const targetZ = slot.isSelected ? 0.34 : baseZ;
-        const targetX = slot.isSelected ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z) : baseX;
-        const selScale = slot.isSelected ? 1.045 : 1.0;
-        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.025 : 0.10);
+        const linked = slot.isLinked && !slot.isSelected;
+        const selY = slot.isSelected ? 0.24 * s : linked ? 0.09 * s : 0;
+        // Linked action tiles lift slightly for a readable gold cue while the selected tile remains dominant.
+        const targetZ = slot.isSelected ? 0.34 : linked ? baseZ + 0.08 : baseZ;
+        const targetX = slot.isSelected
+          ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z)
+          : linked
+            ? colX * ((HAND_CAM_Z - targetZ) / HAND_CAM_Z)
+            : baseX;
+        const selScale = slot.isSelected ? 1.045 : linked ? 1.018 : 1.0;
+        const baseRotX = Math.PI / 2 - (slot.isSelected ? 0.025 : linked ? 0.055 : 0.10);
 
         slot.targetPos.set(targetX, baseY + selY, targetZ);
         slot.targetRot.set(baseRotX, arcRotY, 0, 'YXZ');

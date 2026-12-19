@@ -332,6 +332,7 @@ export function roundResultToVM(
     winnerHand: winnerHandIds.map((id) => tileIdToVM(id)),
     winnerMelds: (result.winnerMelds || []).map((m) => meldToVM(m)),
     revealedHands: result.revealedHands.map((hand) => hand.map((id) => tileIdToVM(id))),
+    revealedMelds: result.revealedMelds?.map((melds) => melds.map((m) => meldToVM(m))),
     winTile: result.winTileId !== null && result.winTileId >= 0 ? tileIdToVM(result.winTileId) : undefined,
     playerDeltas: [0, 1, 2, 3].map((seat) => ({
       seatIndex: seat,

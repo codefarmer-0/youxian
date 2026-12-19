@@ -137,8 +137,12 @@ button:focus-visible {
 
 .game-hud-actions > button,
 .game-hud-actions > .game-hud-plaque {
-  min-height: 34px;
-  height: 34px;
+  min-height: 34px !important;
+  height: 34px !important;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   touch-action: manipulation;
   flex-shrink: 0;
   white-space: nowrap;
@@ -235,7 +239,13 @@ button:focus-visible {
 .game-table-stage.is-short-landscape .game-action-dock,
 .game-table-stage.is-ultra-short .game-action-dock {
   right: max(6px, var(--safe-right)) !important;
-  bottom: calc(max(6px, var(--safe-bottom)) + 62px) !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%);
+  /* Keep claim seals in the clear lane above the hand and left of the
+     right-thumb quick tools on 667x375 and other short landscape screens. */
+  bottom: clamp(108px, 30dvh, 132px) !important;
+  max-width: min(56vw, 360px);
 }
 
 .game-table-stage.is-short-landscape .game-action-buttons,
@@ -258,8 +268,10 @@ button:focus-visible {
   max-width: calc(100vw - 12px);
   width: max-content;
   padding: 4px;
-  /* Keep claim seals in the corridor above the hand zone on 390x844 and 320x568. */
-  bottom: calc(max(8px, var(--safe-bottom)) + 200px) !important;
+  /* Keep claim seals and their hint in the dedicated corridor above the
+     self seat and below the center stage. The previous +200px placement
+     clipped the self seat on both 390x844 and 320x568. */
+  bottom: clamp(248px, 30dvh, 262px) !important;
   align-items: center !important;
 }
 
@@ -285,14 +297,44 @@ button:focus-visible {
     min-width: 30px;
     padding-inline: 5px !important;
     font-size: 10px !important;
-    height: 32px;
-    min-height: 32px;
+    height: 32px !important;
+    min-height: 32px !important;
   }
   .game-hud-actions > .game-orb-btn {
     width: 32px !important;
     min-width: 32px !important;
     height: 32px !important;
     min-height: 32px !important;
+  }
+}
+
+/* A visible scroll lane for the stacked lobby cards. The footer remains in
+   normal flow while this fade marks the last safe pixels above the dock. */
+.lobby-main-scroll {
+  position: relative;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  isolation: isolate;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 76px;
+}
+
+.lobby-main-scroll::after {
+  content: "";
+  position: absolute;
+  display: block;
+  z-index: 4;
+  pointer-events: none;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 30px;
+  background: linear-gradient(180deg, rgba(20, 9, 6, 0), rgba(20, 9, 6, .92));
+}
+
+@media (max-width: 420px) {
+  .lobby-main-scroll {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 
@@ -2587,6 +2629,22 @@ textarea:focus {
   box-shadow: 0 0 14px rgba(253,224,71,.7);
   pointer-events: none;
   animation: hand-zone-breath 1.65s ease-in-out infinite;
+}
+
+[data-reduced-motion="true"] .game-hand-zone-active::before,
+[data-reduced-motion="true"] .game-hand-zone-action::before {
+  animation: none !important;
+  opacity: .72;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-hand-zone-active::before,
+  .game-hand-zone-action::before {
+    animation: none !important;
+    opacity: .72;
+    transform: none;
+  }
 }
 
 .game-hand-zone-action::before {

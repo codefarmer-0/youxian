@@ -1939,7 +1939,10 @@ export const OfflineSetupModal: React.FC<{
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
             <div style={{ display: 'grid', gridTemplateColumns: isPortrait ? '1fr' : '74px 1fr', alignItems: 'center', gap: isPortrait ? 3 : isCompactH ? 5 : 8 }}>
-              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700 }}>局数醒牌</span>
+              <span style={{ fontSize: isCompactH ? 11 : 12, color: '#e6b647', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'block' }}>对局局数</span>
+                <span style={{ display: 'block' }}>醒牌玩法</span>
+              </span>
               <div style={{ display: 'flex', gap: isCompactH ? 4 : 7, flexWrap: 'wrap', alignItems: 'center' }}>
                 <OptionBtn active={cfg.rounds === 4} label="4局" onClick={() => setCfg({ ...cfg, rounds: 4 })} />
                 <OptionBtn active={cfg.rounds === 8} label="8局" onClick={() => setCfg({ ...cfg, rounds: 8 })} />

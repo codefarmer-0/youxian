@@ -228,6 +228,8 @@ export interface RoundResult {
   nextDealerSeat: SeatIndex;
   nextDealerStreak: number;
   dealerStreakUsed: number;
+  /** 结算阶段公开四家桌面门子，局中仍由 sanitizer 按座位脱敏。 */
+  revealedMelds?: [Meld[], Meld[], Meld[], Meld[]];
 }
 
 export interface MatchPlayerSummary {

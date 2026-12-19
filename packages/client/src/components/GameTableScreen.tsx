@@ -71,6 +71,19 @@ import { ClimaxEventBanner, type ClimaxBannerEvent, type ClimaxBannerTier } from
 import { detectWebGLSupport } from '../utils/webglSupport';
 import type { ActivePropEvent3D, Hand3DDragState } from '../three/types';
 
+// Some WebViews reject localStorage access altogether. Keep the first-play
+// guide session-safe in memory so it cannot reopen on every state emission.
+let firstPlayGuideMemorySeen = false;
+
+function tryLightHaptic(pattern: number | number[], enabled: boolean): void {
+  if (!enabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Some WebViews expose vibrate but reject calls outside a user gesture.
+  }
+}
+
 const Table3DCanvas = React.memo(
   lazy(() => import('../three/Table3DCanvas').then((m) => ({ default: m.Table3DCanvas }))),
 );
@@ -113,6 +126,7 @@ interface GameTableScreenProps {
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onSyncOnlineAiSpeed?: (ms: number) => void;
+  onOfflineGuidePause?: (paused: boolean) => void;
 }
 
 const MELD_TAG: Record<string, string> = {
@@ -1641,6 +1655,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onOpenRules,
   onOpenSettings,
   onSyncOnlineAiSpeed,
+  onOfflineGuidePause,
 }) => {
   const [columns, setColumns] = useState<TileVM[][]>([]);
   const [sortMode, setSortMode] = useState<'smart' | 'face' | 'manual'>('smart');
@@ -1650,6 +1665,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [showFirstPlayGuide, setShowFirstPlayGuide] = useState(false);
   const [firstPlayGuideStep, setFirstPlayGuideStep] = useState(0);
   const lastUrgentTickRef = useRef<number>(-1);
+  const previousMyTurnDiscardRef = useRef(false);
   const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
   const [showReload, setShowReload] = useState(false);
   const [hostingPending, setHostingPending] = useState(false);
@@ -1665,16 +1681,33 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     return () => window.clearTimeout(timer);
   }, [connectionLost]);
   useEffect(() => {
-    if (state.mode !== 'offline' || state.phase !== 'playing' || state.roundNumber !== 1) return;
+    if (state.mode !== 'offline' || state.phase !== 'playing' || state.roundNumber !== 1) {
+      onOfflineGuidePause?.(false);
+      return;
+    }
+    if (firstPlayGuideMemorySeen) return;
     try {
       if (window.localStorage.getItem('yxph_first_play_guide_v1') !== 'seen') {
         setFirstPlayGuideStep(0);
         setShowFirstPlayGuide(true);
+        onOfflineGuidePause?.(true);
       }
     } catch {
       setShowFirstPlayGuide(true);
+      onOfflineGuidePause?.(true);
     }
-  }, [state.mode, state.phase, state.roundNumber]);
+  }, [onOfflineGuidePause, state.mode, state.phase, state.roundNumber]);
+  useEffect(() => {
+    if (!showFirstPlayGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finishFirstPlayGuide();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showFirstPlayGuide]);
   const [showChat, setShowChat] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [propPopoverSeat, setPropPopoverSeat] = useState<SeatIndex | null>(null);
@@ -1992,6 +2025,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       setTableShaking(false);
       window.requestAnimationFrame(() => {
         setTableShaking(true);
+        tryLightHaptic(heavy.type === 'hu' || heavy.type === 'tianhu' || heavy.type === 'wufu' ? [12, 18, 12] : 9, !audio.muted && audio.sfxEnabled);
         if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
         shakeTimerRef.current = window.setTimeout(() => {
           setTableShaking(false);
@@ -1999,7 +2033,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         }, 240);
       });
     }
-  }, [actionFx, themePrefs.reducedMotion]);
+  }, [actionFx, audio.muted, audio.sfxEnabled, themePrefs.reducedMotion]);
 
   const handleMicDown = async (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -2129,6 +2163,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       setShowChiPicker(false);
     }
   }, [state.actionPrompt, state.roundResult, state.phase]);
+  useEffect(() => {
+    if (!showChiPicker || !state.actionPrompt?.canChi || Boolean(state.roundResult) || state.phase !== 'playing') {
+      setHoveredChiOptionId(null);
+    }
+  }, [showChiPicker, state.actionPrompt, state.roundResult, state.phase]);
 
   // Commercial Ting Helper powered by @youxian/shared (zero dark-tile leakage, <1ms)
   const currentTingHints = useMemo<TingTileHint[]>(() => {
@@ -2186,6 +2225,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       targetSeat: latest.targetSeat,
     };
   }, [isTrue3D, flyingProps]);
+
+  const huEffectEvent = useMemo(() => {
+    if (!isTrue3D || actionFx.length === 0) return null;
+    const latest = [...actionFx].reverse().find((fx) =>
+      fx.type === 'hu' || fx.type === 'tianhu' || fx.type === 'wufu',
+    );
+    if (!latest) return null;
+    return {
+      id: latest.id,
+      winnerSeat: latest.seatIndex,
+      isSelf: latest.seatIndex === state.mySeat,
+      huLabel: latest.text || '胡牌',
+      isSpecial: latest.type !== 'hu' || /四清|五福|天胡|地胡|跑双|双龙|七小对|提胡/.test(latest.text || ''),
+    };
+  }, [actionFx, isTrue3D, state.mySeat]);
 
   // Seat mapping relative to mySeat
   const seatAt = (offset: number): SeatVM => {
@@ -2721,7 +2775,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     }
     if (state.spotlightTile) {
       const origin = state.spotlightTile.source === 'draw' ? '牌墩明摸' : '手牌打出';
-      if (vp.isNarrowPortrait && !isTrue3D) return `${lowDeckPrefix}${origin}`;
+      if (vp.isNarrowPortrait && !isTrue3D) {
+        return `${lowDeckPrefix}${state.spotlightTile.source === 'draw' ? '明摸' : '出牌'}`;
+      }
       return `${lowDeckPrefix}${isTrue3D ? spotlightOriginLabel : origin} · 无人接牌则入河`;
     }
     if (state.rawSanitized?.lastAction?.type === 'CHI') {
@@ -2990,7 +3046,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (lastUrgentTickRef.current === sec) return;
     lastUrgentTickRef.current = sec;
     soundEngine.playAction('tick');
-  }, [hasActionPrompt, isMyTurnDiscard, state.turnCountdownSec]);
+    if (sec <= 3) {
+      tryLightHaptic(7, !audio.muted && audio.sfxEnabled && !themePrefs.reducedMotion);
+    }
+  }, [audio.muted, audio.sfxEnabled, hasActionPrompt, isMyTurnDiscard, state.turnCountdownSec, themePrefs.reducedMotion]);
+  useEffect(() => {
+    const rising = isMyTurnDiscard && !previousMyTurnDiscardRef.current;
+    previousMyTurnDiscardRef.current = isMyTurnDiscard;
+    if (!rising || themePrefs.reducedMotion) return;
+    soundEngine.playTurnNotice();
+    tryLightHaptic(10, !audio.muted && audio.sfxEnabled);
+  }, [audio.muted, audio.sfxEnabled, isMyTurnDiscard, themePrefs.reducedMotion]);
   const useActionPreviewOnly =
     vp.width <= 740 && hasActionPrompt &&
     state.actionPrompt?.targetTile && !state.actionPrompt.canAlarm;
@@ -3010,8 +3076,22 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       option.biGroups.forEach((group) => group.forEach((tile) => ids.add(tile.id)));
     }
     if (prompt.targetTile && (prompt.canPeng || prompt.canChi || prompt.canHu)) {
+      const target = prompt.targetTile;
+      const linkedCodes = new Set<number>([(target.isBig ? 10 : 0) + target.value]);
+      // 碰/偎/跑/对的同牌，顺子的前中后搭，二七十以及绞牌的同值异大小。
+      if (prompt.canHu && !prompt.canChi) {
+        for (const delta of [-2, -1, 1, 2]) {
+          const value = target.value + delta;
+          if (value >= 1 && value <= 10) linkedCodes.add((target.isBig ? 10 : 0) + value);
+        }
+        if ([2, 7, 10].includes(target.value)) {
+          for (const value of [2, 7, 10]) linkedCodes.add((target.isBig ? 10 : 0) + value);
+        }
+        linkedCodes.add((target.isBig ? 0 : 10) + target.value);
+      }
       for (const tile of state.myHand) {
-        if (tile.value === prompt.targetTile.value && tile.isBig === prompt.targetTile.isBig) ids.add(tile.id);
+        const code = (tile.isBig ? 10 : 0) + tile.value;
+        if (linkedCodes.has(code)) ids.add(tile.id);
       }
     }
     return ids;
@@ -3101,21 +3181,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     soundEngine.playClick();
     setFirstPlayGuideStep(0);
     setShowFirstPlayGuide(true);
+    onOfflineGuidePause?.(true);
     setShowMoreMenu(false);
-  }, []);
+  }, [onOfflineGuidePause]);
   const finishFirstPlayGuide = useCallback(() => {
+    firstPlayGuideMemorySeen = true;
     try {
       window.localStorage.setItem('yxph_first_play_guide_v1', 'seen');
     } catch {
-      // ignore storage failures, the guide can still be dismissed for this session
+      // memory flag above is the fallback when localStorage is unavailable
     }
     setShowFirstPlayGuide(false);
-  }, []);
+    onOfflineGuidePause?.(false);
+  }, [onOfflineGuidePause]);
 
-  const publicSeenCounts = useMemo(() => {
+  const publicSeenGroups = useMemo(() => {
     const counts = new Map<number, number>();
+    const seenIds = new Set<number>();
     const add = (tile: TileVM, hidden = false) => {
-      if (hidden || tile.faceDown || tile.code === 'HIDDEN') return;
+      if (hidden || tile.faceDown || tile.code === 'HIDDEN' || tile.id < 0 || seenIds.has(tile.id)) return;
+      seenIds.add(tile.id);
       const code = tile.isBig ? tile.value + 10 : tile.value;
       counts.set(code, (counts.get(code) || 0) + 1);
     };
@@ -3124,12 +3209,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       seat.discards.forEach((tile) => add(tile));
       seat.melds.forEach((meld) => meld.tiles.forEach((tile) => add(tile, Boolean(meld.faceDown))));
     });
-    return Array.from({ length: 20 }, (_, idx) => {
-      const code = idx + 1;
+    if (state.spotlightTile) add(state.spotlightTile.tile);
+    const makeGroup = (big: boolean) => Array.from({ length: 10 }, (_, idx) => {
+      const code = big ? idx + 11 : idx + 1;
       const seen = counts.get(code) || 0;
       return { code, seen, remaining: Math.max(0, 4 - seen) };
     });
-  }, [state.myHand, state.seats]);
+    return { small: makeGroup(false), big: makeGroup(true) };
+  }, [state.myHand, state.seats, state.spotlightTile]);
 
   const quickTools = (
     <>
@@ -3317,7 +3404,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const table = (
     <div
-      inert={connectionLost || recordsOpen || leaveOpen}
+      inert={connectionLost || recordsOpen || leaveOpen || showFirstPlayGuide}
       className={`game-table-stage${tableShaking ? ' table-shake-light' : ''}${hasActionPrompt ? ' has-action-prompt' : ''}${isMyTurnDiscard ? ' is-my-turn' : ''}${vp.isNarrowPortrait ? ' is-narrow-portrait' : ''}${vp.isShortLandscape ? ' is-short-landscape' : ''}${vp.isUltraShort ? ' is-ultra-short' : ''}`}
       data-phase={state.phase}
       data-mode={state.mode}
@@ -3350,6 +3437,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             cameraPreset={themePrefs.cameraPreset}
             qualityTier={themePrefs.qualityTier}
             highlightKind={selectedTileObj}
+            actionLinkedTileIds={Array.from(actionLinkedTileIds)}
             actionFx={actionFx}
             reducedMotion={themePrefs.reducedMotion}
             paused={modalOpen || connectionLost || recordsOpen || leaveOpen}
@@ -3362,6 +3450,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             protectedKanKinds={protectedKanKinds}
             sortWaveSeq={sortWaveSeq}
             activePropEvent={activePropEvent}
+            huEffectEvent={huEffectEvent}
             onSelectTile={manualPlayLocked ? undefined : handle3DSelectTile}
             onDiscard={handle3DDiscard}
             onMoveTileToColumn={manualPlayLocked ? undefined : handle3DMoveTileToColumn}
@@ -4792,6 +4881,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 onClick={() => {
                   soundEngine.playClick();
                   setShowChiPicker(false);
+                  setHoveredChiOptionId(null);
                 }}
                 className="btn-wood"
                 style={{
@@ -4821,10 +4911,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   onMouseLeave={() => setHoveredChiOptionId(null)}
                   onFocus={() => setHoveredChiOptionId(opt.id)}
                   onBlur={() => setHoveredChiOptionId(null)}
+                  onPointerDown={() => setHoveredChiOptionId(opt.id)}
                   onClick={() => {
                     if (hostingInFlight.current) return;
                     soundEngine.playAction('chi');
                     setShowChiPicker(false);
+                    setHoveredChiOptionId(null);
                     onActionChi(opt);
                   }}
                   style={{
@@ -5244,6 +5336,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   if (hostingInFlight.current) return;
                   const opts = state.actionPrompt?.chiOptions || [];
                   if (opts.length === 1) {
+                    setHoveredChiOptionId(null);
                     onActionChi(opts[0]);
                   } else {
                     soundEngine.playClick();
@@ -5271,6 +5364,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   if (hostingInFlight.current) return;
                   soundEngine.playAction('pass');
                   setShowChiPicker(false);
+                  setHoveredChiOptionId(null);
                   onActionPass();
                 }}
                 className="game-seal-3d seal-pass action-seal-enter"
@@ -5322,7 +5416,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 }
               : {
                   display: 'flex',
-                  flexDirection: vp.isNarrowPortrait ? (isTrue3D ? 'row' : 'row-reverse') : 'column',
+                  flexDirection: vp.isNarrowPortrait ? 'row' : 'column',
                   gap: 4,
                   alignItems: vp.isNarrowPortrait ? 'center' : 'flex-start',
                   justifyContent: vp.isNarrowPortrait ? 'flex-start' : 'space-between',
@@ -6614,6 +6708,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           aria-modal="true"
           aria-label="攸县碰胡新手引导"
           className="first-play-guide-backdrop"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) finishFirstPlayGuide();
+          }}
         >
           <div className="first-play-guide-card">
             <div className="first-play-guide-kicker">攸县碰胡 · 三步上手</div>
@@ -6716,7 +6813,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               </button>
             ))}
             <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11, color: state.turnCountdownSec <= 5 ? '#fca5a5' : '#fde68a', whiteSpace: 'nowrap' }}>
-              {hasActionPrompt ? `操作倒计时 ${state.turnCountdownSec}s` : isMyTurnDiscard ? `出牌倒计时 ${state.turnCountdownSec}s` : `余牌 ${state.deckRemaining}`}
+              {state.mode === 'offline'
+                ? `单机不限时 · 余牌 ${state.deckRemaining}`
+                : state.turnCountdownSec <= 0
+                  ? `余牌 ${state.deckRemaining}`
+                : hasActionPrompt
+                  ? `操作倒计时 ${state.turnCountdownSec}s`
+                  : isMyTurnDiscard
+                    ? `出牌倒计时 ${state.turnCountdownSec}s`
+                    : `余牌 ${state.deckRemaining}`}
             </span>
           </div>
           {recordView === 'river' ? (
@@ -6770,14 +6875,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <div style={{ fontSize: 12, lineHeight: 1.5, color: '#d7c094' }}>
                 统计仅包含自己手牌、公开门子、四家牌河和明摸牌，不读取任何暗扫或底牌。
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(82px, 1fr))', gap: 5 }}>
-                {publicSeenCounts.map(({ code, seen, remaining }) => (
-                  <div key={code} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 6px', borderRadius: 7, background: seen > 0 ? 'rgba(16,84,58,.45)' : 'rgba(18,6,4,.46)', border: seen > 0 ? '1px solid rgba(110,231,183,.38)' : '1px solid rgba(230,182,71,.18)' }}>
-                    <strong style={{ width: 24, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4, background: '#fff1cc', color: [2, 7, 10, 12, 17, 20].includes(code) ? '#ad1916' : '#291508', fontFamily: 'var(--font-serif)', fontSize: 17 }}>{codeToLabel(code as TileCode)}</strong>
-                    <span style={{ fontSize: 10.5, lineHeight: 1.25 }}>已见 {seen}<br /><b style={{ color: remaining <= 1 ? '#fca5a5' : '#a7f3d0' }}>余 {remaining}</b></span>
+              {(['small', 'big'] as const).map((group) => (
+                <section key={group}>
+                  <div style={{ marginBottom: 4, fontSize: 11, fontWeight: 800, color: group === 'small' ? '#a7f3d0' : '#fde68a' }}>
+                    {group === 'small' ? '小写（一～十）' : '大写（壹～拾）'}
                   </div>
-                ))}
-              </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(${vp.width <= 520 ? 5 : 10}, minmax(0, 1fr))`, gap: 5 }}>
+                    {publicSeenGroups[group].map(({ code, seen, remaining }) => (
+                      <div key={code} style={{ display: 'flex', minWidth: 0, flexDirection: 'column', alignItems: 'center', gap: 3, padding: '5px 3px', borderRadius: 7, background: seen > 0 ? 'rgba(16,84,58,.45)' : 'rgba(18,6,4,.46)', border: seen > 0 ? '1px solid rgba(110,231,183,.38)' : '1px solid rgba(230,182,71,.18)' }}>
+                        <strong style={{ width: 24, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4, background: '#fff1cc', color: [2, 7, 10, 12, 17, 20].includes(code) ? '#ad1916' : '#291508', fontFamily: 'var(--font-serif)', fontSize: 17 }}>{codeToLabel(code as TileCode)}</strong>
+                        <span style={{ fontSize: 10, lineHeight: 1.2, textAlign: 'center' }}>已见 {seen}<br /><b style={{ color: remaining <= 1 ? '#fca5a5' : '#a7f3d0' }}>余 {remaining}</b></span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
             </div>
           )}
         </ModalShell>

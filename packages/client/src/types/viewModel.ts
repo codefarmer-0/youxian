@@ -272,6 +272,7 @@ export interface RoundSettlementVM {
   winnerHand: TileVM[];
   winnerMelds: MeldVM[];
   revealedHands: TileVM[][];
+  revealedMelds?: MeldVM[][];
   winTile?: TileVM;
   playerDeltas: {
     seatIndex: number;

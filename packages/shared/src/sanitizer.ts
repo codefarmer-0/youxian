@@ -239,6 +239,9 @@ export function sanitizeStateForSeat(
             [...state.roundResult.revealedHands[2]],
             [...state.roundResult.revealedHands[3]],
           ],
+          revealedMelds: state.roundResult.revealedMelds?.map((melds) =>
+            melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+          ) as [Meld[], Meld[], Meld[], Meld[]] | undefined,
         }
       : null,
     config: { ...state.config },

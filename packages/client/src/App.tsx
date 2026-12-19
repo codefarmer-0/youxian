@@ -2195,6 +2195,10 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleOfflineGuidePause = useCallback((paused: boolean) => {
+    if (appModeRef.current === 'offline') offlineRef.current?.setGuidePaused(paused);
+  }, []);
+
   const handleRequestDismiss = useCallback(() => {
     const table = activeTableRef.current;
     if (!table || pendingLeave.current || pendingWaiting.current) return;
@@ -2359,6 +2363,7 @@ export const App: React.FC = () => {
             onOpenRules={handleOpenRules}
             onOpenSettings={handleOpenSettings}
             onSyncOnlineAiSpeed={canSyncOnlineAiSpeed ? handleSyncOnlineAiSpeed : undefined}
+              onOfflineGuidePause={handleOfflineGuidePause}
           />
 
           {activeTable.roundResult && shouldShowHuCelebration && (

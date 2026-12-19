@@ -95,10 +95,12 @@ export class OfflinePracticeSession {
   private aiTimer: number | null = null;
   private aiTimerSeat?: SeatIndex;
   private stepTimer: number | null = null;
+  private stepResume: (() => void) | null = null;
   private isStepping = false;
   private remainingFrames: GameState[] = [];
   private disposed = false;
   private savePaused = false;
+  private guidePaused = false;
   private ownsSave = false;
   private fxSeq = 1;
   private replayFrames: ReplayFrameVM[] = [];
@@ -219,6 +221,7 @@ export class OfflinePracticeSession {
   private finishAnimation() {
     this.clearTimers();
     this.isStepping = false;
+    this.stepResume = null;
     // 中途退出动画也要保存已裁决的整段牌谱。
     for (const frame of this.remainingFrames) {
       this.state = frame;
@@ -230,6 +233,8 @@ export class OfflinePracticeSession {
 
   private close() {
     this.disposed = true;
+    this.guidePaused = false;
+    this.stepResume = null;
     this.unsubPrefs?.();
     this.unsubPrefs = null;
   }
@@ -248,6 +253,31 @@ export class OfflinePracticeSession {
     if (!this.savePaused || this.disposed) return;
     this.savePaused = false;
     this.scheduleLoop();
+  }
+
+  /** Pause the offline controller while the first-play guide is visible. */
+  setGuidePaused(paused: boolean) {
+    if (this.disposed || this.guidePaused === paused) return;
+    this.guidePaused = paused;
+    if (paused) {
+      if (this.aiTimer !== null) {
+        window.clearTimeout(this.aiTimer);
+        this.aiTimer = null;
+      }
+      if (this.stepTimer !== null) {
+        window.clearTimeout(this.stepTimer);
+        this.stepTimer = null;
+      }
+      return;
+    }
+    if (this.isStepping && this.stepResume) {
+      this.stepTimer = window.setTimeout(() => {
+        this.stepTimer = null;
+        this.stepResume?.();
+      }, 0);
+    } else {
+      this.scheduleLoop();
+    }
   }
 
   dispose(preserveSave = true) {
@@ -479,7 +509,7 @@ export class OfflinePracticeSession {
   }
 
   private execute(action: PlayerActionInput, automated = false) {
-    if (this.disposed || this.savePaused || this.isStepping) return;
+    if (this.disposed || this.savePaused || this.guidePaused || this.isStepping) return;
     const prevSeq = this.state.lastAction?.seq ?? -1;
     let trace: ReturnType<typeof applyActionWithTrace>;
     try {
@@ -509,7 +539,7 @@ export class OfflinePracticeSession {
     let lastSeq = prevSeq;
 
     const playFrame = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.guidePaused) return;
       this.state = this.remainingFrames.shift()!;
       this.triggerFxFromLastAction(lastSeq);
       lastSeq = this.state.lastAction?.seq ?? lastSeq;
@@ -518,6 +548,7 @@ export class OfflinePracticeSession {
       if (!this.remainingFrames.length) {
         this.stepTimer = null;
         this.isStepping = false;
+        this.stepResume = null;
         this.finalizeExecutedState();
       } else {
         this.emit();
@@ -529,11 +560,12 @@ export class OfflinePracticeSession {
       }
     };
 
+    this.stepResume = playFrame;
     playFrame();
   }
 
   private scheduleLoop() {
-    if (this.disposed || this.savePaused || this.isStepping || isRoundOver(this.state) || isMatchOver(this.state)) return;
+    if (this.disposed || this.savePaused || this.guidePaused || this.isStepping || isRoundOver(this.state) || isMatchOver(this.state)) return;
     if (this.aiTimer !== null) {
       window.clearTimeout(this.aiTimer);
       this.aiTimer = null;
@@ -561,7 +593,7 @@ export class OfflinePracticeSession {
       const timer = window.setTimeout(() => {
         if (this.aiTimer !== timer) return;
         this.aiTimer = null;
-        if (this.disposed || this.savePaused || this.isStepping) return;
+        if (this.disposed || this.savePaused || this.guidePaused || this.isStepping) return;
         if (scheduledAction.seat === 0 && !this.hosted) return;
         this.execute(scheduledAction, true);
       }, delayMs);

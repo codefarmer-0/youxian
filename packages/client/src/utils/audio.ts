@@ -696,6 +696,12 @@ class SoundEngine {
     this.playTileClack(1.32);
   }
 
+  /** Gentle jade-bell turn cue, deliberately shorter and softer than action voices. */
+  playTurnNotice() {
+    this.playPluck(659.25, 0, 0.24, 0.18);
+    this.playPluck(880, 0.09, 0.30, 0.16);
+  }
+
   /** Crisp UI click */
   playClick() {
     const ctx = this.ensureContext();

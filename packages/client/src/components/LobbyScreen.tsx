@@ -760,10 +760,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
 
       {/* ===== Scenic Open-Center Game Lobby Arena (Left Hero Plaque · Open Moon-Gate · Right 3D Plaques) ===== */}
       <main
+        className="lobby-main-scroll"
         style={{
           position: 'relative',
           zIndex: 5,
-          flex: 1,
+          flex: '1 1 0',
           minHeight: 0,
           display: 'flex',
           flexDirection: stackLobby ? 'column' : 'row',
@@ -779,6 +780,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
                 : '6px 4px 10px',
           overflowY: 'auto',
           overscrollBehavior: 'contain',
+          scrollPaddingBottom: '76px',
         }}
       >
         {stackLobby && saveCard}

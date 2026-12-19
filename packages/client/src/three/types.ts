@@ -90,6 +90,8 @@ export interface Table3DCanvasProps {
   qualityTier?: QualityTier;
   /** Selected hand tile kind to highlight matching face-up tiles on table */
   highlightKind?: HighlightKind3D;
+  /** Tile IDs linked to the current action prompt, highlighted in the 3D hand. */
+  actionLinkedTileIds?: number[];
   /** Optional active action FX array for triggering 3D shockwaves, micro-shake & Hu celebration */
   actionFx?: ActionFxVM[];
   reducedMotion?: boolean;

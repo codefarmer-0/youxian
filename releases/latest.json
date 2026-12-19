@@ -1,19 +1,17 @@
 {
-  "version": "2.11.26",
-  "versionCode": 46,
+  "version": "2.11.27",
+  "versionCode": 47,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "修复窄屏牌桌操作栏与手牌碰撞，统一 HUD、当前牌与门子归属布局",
-    "完善吃碰胡手牌联动高亮、选吃下比预览、精确结算门子标签与四家摊牌复盘",
-    "开放牌河/过张/已见牌统计情报抽屉，加入倒计时滴答、轮转提示与单机三步引导",
-    "完成 Playwright 五视口复核与单机900局、四人联机900局、Gold、重连回归"
+    "Round 2 深度精修：清零五视口碰撞并完成 3D/2D 对齐、联动高亮与胡牌特效",
+    "修复单机引导暂停、黄庄四家摊牌、已见牌统计与窄屏大厅/操作栏细节"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=bdf7b547a601",
-  "sizeBytes": 6729731,
-  "sha256": "bdf7b547a601fbafc7a081030e90b16060bba13ef8ac0a61d4dbfb4cd98e959d",
-  "builtAt": "2026-12-19T16:19:01Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=daa445d9dc90",
+  "sizeBytes": 6731447,
+  "sha256": "daa445d9dc90859deb128385c1372cd7904c23dfeb34af043e023074162a5b92",
+  "builtAt": "2026-12-19T17:02:21Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

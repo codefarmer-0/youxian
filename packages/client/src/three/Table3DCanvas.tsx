@@ -28,6 +28,7 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
   cameraPreset = 'classic3d',
   qualityTier = 'auto',
   highlightKind = null,
+  actionLinkedTileIds = [],
   actionFx,
   reducedMotion = false,
   paused = false,
@@ -134,6 +135,7 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
           discardTingIds,
           protectedKanKinds,
           sortWaveSeq,
+          actionLinkedTileIds,
         });
       }
       if (actionFx) engine.syncActionFx(actionFx);
@@ -212,6 +214,7 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
       discardTingIds,
       protectedKanKinds,
       sortWaveSeq,
+      actionLinkedTileIds,
     });
   }, [
     handColumns,
@@ -221,6 +224,7 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
     discardTingIds,
     protectedKanKinds,
     sortWaveSeq,
+    actionLinkedTileIds,
   ]);
 
   // Sync tabletop state
@@ -265,7 +269,31 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
         backgroundColor: '#120905',
         ...style,
       }}
-    />
+    >
+      <div
+        data-testid="table-3d-deck-count"
+        aria-label={`牌墩余牌 ${state.deckRemaining}`}
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: '47%',
+          transform: 'translate(-50%, -50%)',
+          zIndex: 2,
+          padding: '3px 9px',
+          borderRadius: 999,
+          border: '1px solid rgba(253,224,71,0.42)',
+          background: 'rgba(28, 12, 7, 0.68)',
+          color: '#fde68a',
+          fontSize: 11,
+          fontWeight: 800,
+          letterSpacing: 0.5,
+          pointerEvents: 'none',
+          textShadow: '0 1px 3px rgba(0,0,0,0.8)',
+        }}
+      >
+        余 {Math.max(0, state.deckRemaining)}
+      </div>
+    </div>
   );
 });
 

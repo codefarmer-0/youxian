@@ -511,7 +511,7 @@ export const RoundResultModal: React.FC<{
             )}
 
             {/* 四家摊牌复盘区，使用结算阶段已有的公开亮牌数据 */}
-            {!result.isDraw && result.revealedHands?.length === 4 && (
+            {result.revealedHands?.length === 4 && (
               <div
                 style={{
                   borderRadius: 10,
@@ -562,13 +562,27 @@ export const RoundResultModal: React.FC<{
                             border: seat === result.winnerSeat ? '1px solid rgba(253,224,71,0.52)' : '1px solid rgba(230,182,71,0.18)',
                           }}
                         >
-                          <strong style={{ width: isPortraitW ? 34 : 58, flexShrink: 0, color: seat === result.winnerSeat ? '#fde047' : '#e8d4ad', fontSize: 11 }}>
+                          <strong style={{ width: isPortraitW ? 52 : 74, flexShrink: 0, color: seat === result.winnerSeat ? '#fde047' : '#e8d4ad', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {seat === mySeat ? '我' : player?.nickname || `玩家${seat + 1}`}
                           </strong>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, minWidth: 0 }}>
-                            {hand.map((tile, idx) => (
-                              <TileSVG key={`${seat}-${tile.id}-${idx}`} value={tile.value} isBig={tile.isBig} size="xs" />
-                            ))}
+                          <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, minWidth: 0 }}>
+                              {hand.map((tile, idx) => (
+                                <TileSVG key={`${seat}-${tile.id}-${idx}`} value={tile.value} isBig={tile.isBig} size="xs" />
+                              ))}
+                            </div>
+                            {(result.revealedMelds?.[seat]?.length ?? 0) > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, color: '#f2d29a', fontSize: 10, lineHeight: 1.2 }}>
+                                {result.revealedMelds?.[seat]?.map((meld, meldIndex) => (
+                                  <span key={`${seat}-meld-${meldIndex}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, padding: '1px 3px', borderRadius: 4, background: 'rgba(230,182,71,0.12)' }}>
+                                    <b>{MELD_NAMES[meld.type] || meld.type}</b>
+                                    {meld.tiles.map((tile, tileIndex) => (
+                                      <TileSVG key={`${seat}-meld-${meldIndex}-${tile.id}-${tileIndex}`} value={tile.value} isBig={tile.isBig} size="xs" />
+                                    ))}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
