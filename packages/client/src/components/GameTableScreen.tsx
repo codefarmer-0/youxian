@@ -4459,6 +4459,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 return (
                   <div
                     key={`${spot.tile.id}-${spot.source}-${spot.fromSeat}`}
+                    className={`spotlight-tile-stage spotlight-source-${spot.source}${spotlightMatchesSelected ? ' spotlight-is-match' : ''}`}
+                    data-spotlight-source={spot.source}
+                    aria-label={`${spot.source === 'draw' ? '当前摸牌' : '当前出牌'}，${spotlightOriginLabel}`}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -4467,10 +4470,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       position: 'relative',
                     }}
                   >
+                    <span className="spotlight-current-chip" aria-hidden="true">
+                      <span className="spotlight-current-dot" />
+                      当前牌
+                    </span>
                     <div
-                      className={spotlightMatchesSelected ? 'same-tile-match' : undefined}
+                      className={`spotlight-tile-shell${spotlightMatchesSelected ? ' same-tile-match' : ''}`}
                       style={{ position: 'relative', display: 'inline-flex' }}
                     >
+                      <span className="spotlight-corner-glint spotlight-corner-glint-left" aria-hidden="true" />
+                      <span className="spotlight-corner-glint spotlight-corner-glint-right" aria-hidden="true" />
                       <span className="spotlight-halo" />
                       {spot.source === 'discard' && <span className="tile-impact-ring" aria-hidden="true" />}
 

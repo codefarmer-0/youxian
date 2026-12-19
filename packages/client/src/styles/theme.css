@@ -1336,6 +1336,149 @@ textarea:focus {
   pointer-events: none;
 }
 
+/* Current tile focus treatment. The plate stays readable during fast turns,
+ * while the source colour distinguishes a draw from a discard at a glance. */
+@keyframes spotlightCurrentBreath {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: translate(-50%, 0) scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.03);
+  }
+}
+
+.spotlight-tile-stage {
+  isolation: isolate;
+  min-width: 74px;
+  padding: 17px 9px 7px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(30, 15, 7, 0.72), rgba(11, 8, 5, 0.18));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 226, 0.16),
+    0 7px 18px rgba(0, 0, 0, 0.28);
+}
+
+.spotlight-tile-stage::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 244, 190, 0.16);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.spotlight-tile-shell {
+  position: relative;
+  border-radius: 8px;
+  padding: 3px;
+  background: linear-gradient(145deg, rgba(255, 251, 224, 0.78), rgba(245, 203, 92, 0.28) 44%, rgba(18, 9, 6, 0.64));
+  box-shadow:
+    0 8px 16px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(255, 253, 232, 0.36),
+    0 0 0 1px rgba(245, 203, 92, 0.5);
+}
+
+.spotlight-source-draw .spotlight-tile-shell {
+  background: linear-gradient(145deg, rgba(209, 250, 229, 0.88), rgba(52, 211, 153, 0.34) 44%, rgba(8, 47, 35, 0.72));
+  box-shadow:
+    0 8px 16px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(209, 250, 229, 0.46),
+    0 0 16px rgba(52, 211, 153, 0.34);
+}
+
+.spotlight-current-chip {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 244, 190, 0.58);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(50, 25, 8, 0.96), rgba(22, 9, 5, 0.96));
+  color: #fff7cf;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 248, 212, 0.2);
+  pointer-events: none;
+  animation: spotlightCurrentBreath 2.1s ease-in-out infinite;
+}
+
+.spotlight-source-draw .spotlight-current-chip {
+  border-color: rgba(167, 243, 208, 0.78);
+  background: linear-gradient(180deg, rgba(7, 78, 59, 0.98), rgba(3, 44, 34, 0.98));
+  color: #d1fae5;
+}
+
+.spotlight-current-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 7px rgba(253, 224, 71, 0.95);
+}
+
+.spotlight-source-draw .spotlight-current-dot {
+  background: #6ee7b7;
+  box-shadow: 0 0 7px rgba(110, 231, 183, 0.95);
+}
+
+.spotlight-corner-glint {
+  position: absolute;
+  top: -2px;
+  width: 12px;
+  height: 12px;
+  border-top: 2px solid rgba(255, 250, 220, 0.94);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.spotlight-corner-glint-left {
+  left: -2px;
+  border-left: 2px solid rgba(255, 250, 220, 0.94);
+  border-radius: 7px 0 0;
+}
+
+.spotlight-corner-glint-right {
+  right: -2px;
+  border-right: 2px solid rgba(255, 250, 220, 0.94);
+  border-radius: 0 7px 0 0;
+}
+
+.spotlight-is-match .spotlight-tile-shell {
+  box-shadow:
+    0 8px 16px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(255, 253, 232, 0.6),
+    0 0 0 2px rgba(253, 224, 71, 0.78),
+    0 0 18px rgba(253, 224, 71, 0.7);
+}
+
+@media (max-height: 420px) {
+  .spotlight-tile-stage {
+    min-width: 58px;
+    padding: 13px 5px 4px;
+    border-radius: 12px;
+  }
+
+  .spotlight-current-chip {
+    top: 0;
+    padding: 1px 6px;
+    font-size: 8px;
+  }
+}
+
+[data-reduced-motion="true"] .spotlight-current-chip {
+  animation: none;
+}
+
 .marquee-track {
   display: inline-block;
   white-space: nowrap;
@@ -1350,6 +1493,53 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   transition: transform 180ms var(--ease-bounce-reward);
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.2));
+  isolation: isolate;
+}
+
+.zipai-tile-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: 7px;
+  pointer-events: none;
+  opacity: 0.62;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 220, 0.22),
+    inset 0 -2px 4px rgba(73, 36, 12, 0.16);
+  transition: opacity 180ms ease, box-shadow 180ms ease;
+}
+
+.zipai-tile-wrap.tile-face-up::before {
+  background: linear-gradient(145deg, rgba(255, 252, 232, 0.18), transparent 42%, rgba(126, 73, 20, 0.1));
+}
+
+.zipai-tile-wrap.tile-face-down::before {
+  border-radius: 8px;
+  opacity: 0.82;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 244, 190, 0.36),
+    0 0 8px rgba(245, 203, 92, 0.14);
+}
+
+.zipai-tile-wrap.tile-red-ink.tile-face-up::before {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 218, 190, 0.32),
+    inset 0 -2px 4px rgba(147, 24, 24, 0.15);
+}
+
+.zipai-tile-wrap.tile-kan-protected::before {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 246, 196, 0.64),
+    0 0 8px rgba(245, 203, 92, 0.24);
+}
+
+.zipai-tile-svg {
+  position: relative;
+  z-index: 1;
+  filter: saturate(1.03) contrast(1.015);
 }
 
 .zipai-tile-wrap.interactive {
@@ -1361,11 +1551,25 @@ textarea:focus {
   will-change: transform;
 }
 
+.zipai-tile-wrap.interactive:hover::before {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 220, 0.5),
+    0 0 10px rgba(253, 224, 71, 0.2);
+}
+
 .zipai-tile-wrap.selected {
   transform: translate3d(0, -9px, 16px) scale3d(1.045, 1.045, 1) !important;
   filter: drop-shadow(0 13px 14px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 8px rgba(254, 240, 138, 0.96));
   z-index: 30 !important;
   will-change: transform;
+}
+
+.zipai-tile-wrap.selected::before {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 253, 232, 0.82),
+    0 0 14px rgba(253, 224, 71, 0.62);
 }
 
 .zipai-tile-wrap.highlighted {

@@ -1,17 +1,18 @@
 {
-  "version": "2.11.21",
-  "versionCode": 41,
+  "version": "2.11.22",
+  "versionCode": 42,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "三轮优化牌桌 UI、窄屏触控与 HUD 层次",
-    "完善语音消息去重、录音反馈与语音设置说明"
+    "美化所有碰胡用牌与中央当前牌显示",
+    "统一摸牌、出牌、暗牌、手坎与选中反馈",
+    "完成 Chromium/Playwright 多尺寸回归和 1000 局对局验证"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=eea716e8e5bb",
-  "sizeBytes": 6725743,
-  "sha256": "eea716e8e5bb9891c2f426977f3c4602a655c1ac954e59d72c4e1bae6ecb3efa",
-  "builtAt": "2026-12-19T07:32:54Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=38741e045d3d",
+  "sizeBytes": 6726736,
+  "sha256": "38741e045d3d45ce4fda40ef58dadbd380b55ca1e6abecef590e85cc6d9d03b0",
+  "builtAt": "2026-12-19T08:14:01Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

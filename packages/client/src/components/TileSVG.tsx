@@ -204,6 +204,10 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
 
     const wrapClasses = [
       'zipai-tile-wrap',
+      faceDown ? 'tile-face-down' : 'tile-face-up',
+      isBig ? 'tile-big-character' : 'tile-small-character',
+      red ? 'tile-red-ink' : 'tile-black-ink',
+      kanProtected ? 'tile-kan-protected' : '',
       interactive ? 'interactive' : '',
       selected ? 'selected' : '',
       highlighted ? 'highlighted' : '',
@@ -225,6 +229,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
         aria-label={faceDown ? '暗牌' : `${isBig ? '大写' : '小写'}${char}`}
       >
         <svg
+          className="zipai-tile-svg"
           width={w}
           height={h}
           viewBox="0 0 46 61"
