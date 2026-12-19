@@ -143,6 +143,8 @@ export interface TileSVGProps {
   size?: TileSize;
   /** Custom pixel width override */
   width?: number;
+  /** 正宗湖南长牌双头字牌样式，适合桌心当前牌与结算拆解 */
+  variant?: 'standard' | 'long';
   selected?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
@@ -167,6 +169,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     cardBack,
     size = 'md',
     width,
+    variant = 'standard',
     selected = false,
     highlighted = false,
     dimmed = false,
@@ -184,7 +187,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     const isCeladon = resolvedBack === 'celadon';
     const dim = SIZE_MAP[size];
     const w = width ?? dim.width;
-    const h = width ? Math.round(w * TILE_ASPECT_RATIO) : dim.height;
+    const h = variant === 'long' ? Math.round(w * 2.34) : width ? Math.round(w * TILE_ASPECT_RATIO) : dim.height;
     const red = isRedValue(value);
     const char = getTileChar(value, isBig);
 
@@ -207,6 +210,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
       faceDown ? 'tile-face-down' : 'tile-face-up',
       isBig ? 'tile-big-character' : 'tile-small-character',
       red ? 'tile-red-ink' : 'tile-black-ink',
+      variant === 'long' ? 'tile-long-character' : '',
       kanProtected ? 'tile-kan-protected' : '',
       interactive ? 'interactive' : '',
       selected ? 'selected' : '',
@@ -228,7 +232,38 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
         role={interactive ? 'button' : undefined}
         aria-label={faceDown ? '暗牌' : `${isBig ? '大写' : '小写'}${char}`}
       >
-        <svg
+        {variant === 'long' && !faceDown ? (
+          <div
+            className="tile-long-face"
+            aria-hidden="true"
+            style={{
+              width: w,
+              height: h,
+              borderRadius: Math.max(4, Math.round(w * 0.12)),
+              background: 'linear-gradient(180deg, #fffdf4 0%, #f8f0db 54%, #ead8b0 100%)',
+              border: `${selected || highlighted ? 2 : 1}px solid ${selected || highlighted ? '#f5cb5c' : '#c9a66a'}`,
+              boxShadow: selected || highlighted
+                ? '0 0 0 2px rgba(253,224,71,.32), 0 6px 16px rgba(0,0,0,.5), inset 0 1px 0 #fff'
+                : '0 4px 10px rgba(0,0,0,.42), inset 0 1px 0 #fff',
+              color: red ? '#c81e1e' : '#18120e',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'space-around',
+              padding: `${Math.max(2, Math.round(h * 0.07))}px 0`,
+              fontFamily: 'var(--font-serif)',
+              fontSize: Math.max(12, Math.round(w * 0.62)),
+              fontWeight: 900,
+              lineHeight: 0.8,
+              textShadow: '0 1px 0 #fff, 0 1px 2px rgba(32,18,8,.18)',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+            }}
+          >
+            <span>{char}</span>
+            <span style={{ transform: 'rotate(180deg)' }}>{char}</span>
+          </div>
+        ) : <svg
           className="zipai-tile-svg"
           width={w}
           height={h}
@@ -605,7 +640,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
               )}
             </g>
           )}
-        </svg>
+        </svg>}
 
         {(selected || highlighted) && !faceDown && (
           <span className="tile-gloss-sweep" aria-hidden="true" />

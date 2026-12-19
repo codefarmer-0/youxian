@@ -63,6 +63,43 @@ const MELD_NAMES: Record<string, string> = {
 const MAJOR_FAN_REGEX = /天胡|地胡|五福|跑双|四清|三大|双龙|小七对|七小对|大红|红胡|黑胡|自摸|提胡/;
 const settlementScoreText = (score: number) => score > 0 ? `+${score}` : String(score);
 
+/** Hold-to-peek bridge used by settlement screens. Every global interruption
+ * releases the peek state so a transparent settlement panel can never stick. */
+function useHoldToPeek(onPeekTable?: (peeking: boolean) => void) {
+  const [peeking, setPeeking] = useState(false);
+  const peekingRef = React.useRef(false);
+  const stop = React.useCallback(() => {
+    if (!peekingRef.current) return;
+    peekingRef.current = false;
+    setPeeking(false);
+    onPeekTable?.(false);
+  }, [onPeekTable]);
+  const start = React.useCallback(() => {
+    if (peekingRef.current) return;
+    peekingRef.current = true;
+    setPeeking(true);
+    onPeekTable?.(true);
+  }, [onPeekTable]);
+  React.useEffect(() => {
+    if (!peeking) return;
+    const onKeyUp = () => stop();
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('blur', stop);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [peeking, stop]);
+  React.useEffect(() => () => {
+    if (peekingRef.current) onPeekTable?.(false);
+  }, [onPeekTable]);
+  return { peeking, start, stop };
+}
+
 function chineseHuLabel(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
@@ -104,7 +141,9 @@ const SettlementActions: React.FC<{
   onLeave: () => void;
   onContinue: () => void;
   onReplay?: () => void;
-}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue, onReplay }) => {
+  onPeekTable?: () => void;
+  peeking?: boolean;
+}> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue, onReplay, onPeekTable, peeking = false }) => {
   const buttonStyle: React.CSSProperties = {
     minWidth: 0,
     minHeight: 44,
@@ -131,6 +170,23 @@ const SettlementActions: React.FC<{
       <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>
         {copyLabel}
       </button>
+      {onPeekTable && (
+        <button
+          type="button"
+          className="btn-wood"
+          aria-pressed={peeking}
+          style={{ ...buttonStyle, gridColumn: '1 / -1', minHeight: 36, color: '#f6df9a', opacity: peeking ? 0.18 : 1 }}
+          onPointerDown={(event) => { event.preventDefault(); onPeekTable(); }}
+          onKeyDown={(event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              onPeekTable();
+            }
+          }}
+        >
+          长按查看牌桌
+        </button>
+      )}
       {onReplay && <button type="button" className="btn-gold" style={buttonStyle} onClick={onReplay}>本局回放</button>}
       {leaveLabel !== null && (
         <button
@@ -191,7 +247,8 @@ export const RoundResultModal: React.FC<{
   onNextRound: () => void;
   onLeave: () => void;
   onOpenReplay?: (record: MatchRecordVM) => void;
-}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, leavingRoom = false, waitingForNext = false, reconnecting = false, onNextRound, onLeave, onOpenReplay }) => {
+  onPeekTable?: (peeking: boolean) => void;
+}> = ({ result, mySeat, goldPlayer, baseScore, leaveLabel, leavingRoom = false, waitingForNext = false, reconnecting = false, onNextRound, onLeave, onOpenReplay, onPeekTable }) => {
   const isMeWin = !result.isDraw && result.winnerSeat === mySeat;
   const [themePrefs] = useThemePrefs();
   const vp = useViewport();
@@ -202,6 +259,7 @@ export const RoundResultModal: React.FC<{
   const { copied: copiedToast, copy, manualCopy } = useCopyText();
   const [showActionLedger, setShowActionLedger] = useState(false);
   const [showRevealedHands, setShowRevealedHands] = useState(false);
+  const holdPeek = useHoldToPeek(onPeekTable);
   const lastRound = result.roundNumber >= result.totalRounds;
   const replayRecord = settlementReplayRecord(result, mySeat);
   const nextDealer = !lastRound && result.playerDeltas.find((p) => p.isDealer);
@@ -254,7 +312,7 @@ export const RoundResultModal: React.FC<{
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
       {manualCopy}
       <div
         role="dialog"
@@ -277,10 +335,14 @@ export const RoundResultModal: React.FC<{
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
+            opacity: holdPeek.peeking ? 0.04 : 1,
+            transition: 'opacity 140ms ease-out',
             filter:
-              !result.isDraw && !isMeWin
-                ? 'drop-shadow(0 4px 12px rgba(0,0,0,0.8)) drop-shadow(0 0 8px rgba(226,232,240,0.34))'
-                : 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))',
+              result.isDraw
+                ? 'drop-shadow(0 4px 12px rgba(0,0,0,0.8))'
+                : isMeWin
+                  ? 'drop-shadow(0 4px 12px rgba(0,0,0,0.82)) drop-shadow(0 0 14px rgba(253,224,71,0.78)) drop-shadow(0 0 28px rgba(245,158,11,0.34))'
+                  : 'drop-shadow(0 4px 12px rgba(0,0,0,0.8)) drop-shadow(0 0 8px rgba(226,232,240,0.34))',
           }}
         />
         <div
@@ -291,6 +353,9 @@ export const RoundResultModal: React.FC<{
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
+            opacity: holdPeek.peeking ? 0.04 : 1,
+            pointerEvents: holdPeek.peeking ? 'none' : 'auto',
+            transition: 'opacity 140ms ease-out',
           }}
         >
           {/* Imperial Silk Ribbon Victory / Lose / Draw Header Banner */}
@@ -434,6 +499,7 @@ export const RoundResultModal: React.FC<{
                                   value={t.value}
                                   isBig={t.isBig}
                                   size="xs"
+                                  variant="long"
                                   highlighted={isWinTile}
                                   badge={isWinTile ? '胡' : undefined}
                                 />
@@ -459,6 +525,7 @@ export const RoundResultModal: React.FC<{
                                 value={t.value}
                                 isBig={t.isBig}
                                 size="xs"
+                                variant="long"
                                 highlighted={result.winTile?.id === t.id}
                                 badge={result.winTile?.id === t.id ? '胡' : undefined}
                               />
@@ -468,6 +535,19 @@ export const RoundResultModal: React.FC<{
                       </div>
                     )}
                   </div>
+
+                  {result.winTile && (
+                    <div className="settlement-winning-tile" aria-label="胡牌张">
+                      <TileSVG
+                        value={result.winTile.value}
+                        isBig={result.winTile.isBig}
+                        width={28}
+                        variant="long"
+                        highlighted
+                        badge="胡"
+                      />
+                    </div>
+                  )}
 
                   {/* Xing Tile */}
                   {result.xingTile && (
@@ -972,6 +1052,8 @@ export const RoundResultModal: React.FC<{
             onLeave={onLeave}
             onContinue={onNextRound}
             onReplay={replayRecord && onOpenReplay ? () => onOpenReplay(replayRecord) : undefined}
+            onPeekTable={holdPeek.start}
+            peeking={holdPeek.peeking}
           />
         </div>
       </div>
@@ -991,7 +1073,8 @@ export const FinalResultModal: React.FC<{
   onBackLobby: () => void;
   onOpenReplay?: (record: MatchRecordVM) => void;
   replayRecord?: MatchRecordVM | null;
-}> = ({ summary, mySeat, goldPlayer, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby, onOpenReplay, replayRecord }) => {
+  onPeekTable?: (peeking: boolean) => void;
+}> = ({ summary, mySeat, goldPlayer, baseScore, playAgainLabel, reconnecting = false, onPlayAgain, onBackLobby, onOpenReplay, replayRecord, onPeekTable }) => {
   const [showLastRound, setShowLastRound] = useState(false);
   const [showRoundTable, setShowRoundTable] = useState(false);
   const early = summary.plannedRounds !== undefined && summary.totalRounds < summary.plannedRounds;
@@ -1002,6 +1085,7 @@ export const FinalResultModal: React.FC<{
   const isUltraNarrowW = vp.width <= 720;
   const isPortraitW = vp.width < 540;
   const { copied: copiedToast, copy, manualCopy } = useCopyText();
+  const holdPeek = useHoldToPeek(onPeekTable);
   const lastReplayRecord = replayRecord || (summary.lastRound ? settlementReplayRecord(summary.lastRound, mySeat) : null);
 
   // Compute fun honorary titles (手气王 & 慈善财神) cleanly
@@ -1024,7 +1108,7 @@ export const FinalResultModal: React.FC<{
   if (showLastRound && summary.lastRound) {
     const back = () => setShowLastRound(false);
     return <RoundResultModal result={summary.lastRound} mySeat={mySeat} goldPlayer={goldPlayer} baseScore={baseScore}
-      leaveLabel={null} onNextRound={back} onLeave={back} onOpenReplay={onOpenReplay} />;
+      leaveLabel={null} onNextRound={back} onLeave={back} onOpenReplay={onOpenReplay} onPeekTable={onPeekTable} />;
   }
 
   const handleCopyFinalReport = () => {
@@ -1040,7 +1124,7 @@ export const FinalResultModal: React.FC<{
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
       {manualCopy}
       <div
         role="dialog"
@@ -1063,6 +1147,8 @@ export const FinalResultModal: React.FC<{
             width: 'auto',
             zIndex: 8,
             pointerEvents: 'none',
+            opacity: holdPeek.peeking ? 0.04 : 1,
+            transition: 'opacity 140ms ease-out',
             filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.85)) drop-shadow(0 0 14px rgba(253,224,71,0.34))',
           }}
         />
@@ -1074,6 +1160,9 @@ export const FinalResultModal: React.FC<{
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
+            opacity: holdPeek.peeking ? 0.04 : 1,
+            pointerEvents: holdPeek.peeking ? 'none' : 'auto',
+            transition: 'opacity 140ms ease-out',
           }}
         >
           <div style={{ flexShrink: 0 }}>
@@ -1336,6 +1425,8 @@ export const FinalResultModal: React.FC<{
             onCopy={handleCopyFinalReport}
             onLeave={onBackLobby}
             onContinue={onPlayAgain}
+            onPeekTable={holdPeek.start}
+            peeking={holdPeek.peeking}
           />
         </div>
       </div>

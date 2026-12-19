@@ -66,7 +66,9 @@ export const ReplayViewerModal: React.FC<{
     !frames.length && !match.roundDeltas && !match.huLabels?.length && match.isDraw == null);
   const draw = replay && !matchSummary && isDraw(replay);
   const settlement = replay && (!frames.length || atEnd);
-  const revealAll = viewMode === 'all' && Boolean(settlement);
+  // The all-views toggle is safe for every replay frame. Protocol-masked tiles
+  // remain face-down even after switching to the all-views presentation.
+  const revealAll = viewMode === 'all';
   const huText = !draw && replay?.huLabels?.filter(label => label !== '黄庄').join(' · ');
   const filteredRecords = useMemo(() => filterReplayRecords(records, filter), [filter, records]);
   const career = useMemo(() => getReplayCareerSummary(records), [records]);
@@ -313,7 +315,7 @@ export const ReplayViewerModal: React.FC<{
                 </>
               ) : <strong>{matchSummary ? `共 ${match.rounds} 局` : `第 ${replay?.rounds ?? roundIndex + 1} 局`}</strong>}
               {(!narrow || roundIds.length <= 1) && <span>我 · {seatName(mySeat)}座</span>}
-              <button type="button" className={viewMode === 'all' ? 'btn-gold' : 'btn-wood'} style={{ ...controlStyle, minHeight: 32, padding: '2px 8px' }} onClick={() => setViewMode(viewMode === 'all' ? 'self' : 'all')}>{viewMode === 'all' ? '我方视角' : '全亮复盘'}</button>
+              <button type="button" className={viewMode === 'all' ? 'btn-gold' : 'btn-wood'} style={{ ...controlStyle, minHeight: 32, padding: '2px 8px' }} onClick={() => setViewMode(viewMode === 'all' ? 'self' : 'all')}>{viewMode === 'all' ? '视角：全亮' : '视角：我方'}</button>
             </div>
             {loadingReplay ? <div role="status">正在读取第 {roundIndex + 1} 局牌谱…</div> : replayError ? (
               <div role="alert" style={rowStyle}>
@@ -385,7 +387,7 @@ export const ReplayViewerModal: React.FC<{
                           </div>
                         )}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                          {hand.map((t, hi) => <TileSVG key={`${seat}-hand-${hi}-${t.id}`} value={t.value} isBig={t.isBig} faceDown={revealAll ? false : (seat !== mySeat ? true : Boolean(t.faceDown))} width={narrow ? 17 : 20} />)}
+                          {hand.map((t, hi) => <TileSVG key={`${seat}-hand-${hi}-${t.id}`} value={t.value} isBig={t.isBig} faceDown={revealAll ? (t.id < 0 || t.code === 'HIDDEN') : (seat !== mySeat || Boolean(t.faceDown))} width={narrow ? 17 : 20} />)}
                         </div>
                         {frame.melds?.[seat]?.map((meld, i) => (
                           <div key={`${seat}-meld-${i}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 1, margin: '4px 4px 0 0', color: '#ffe594', fontSize: 12 }}>

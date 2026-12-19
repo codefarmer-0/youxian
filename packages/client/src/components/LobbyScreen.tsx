@@ -716,15 +716,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = React.memo(({
             overflow: 'hidden',
             fontSize: vp.width >= 1024 ? 12 : 10.5,
             color: '#f8e6be',
+            maskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
           }}
         >
-          <div
-            className="marquee-track"
-            style={{
-              maskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
-              WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 5%, #000 94%, transparent 100%)',
-            }}
-          >
+          <div className="marquee-track">
             {isOffline
               ? `【单机茶楼】100% 离线畅玩标准闲逸碰胡 · 起手坎落桌 · 三大四清 · 五福主动报警 · 双龙即止${offlineSaveIssue === 'unavailable' ? '' : ' · 自动存档续玩！'}`
               : announcementText ||

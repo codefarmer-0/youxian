@@ -411,6 +411,7 @@ export const App: React.FC = () => {
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [settlementReplay, setSettlementReplay] = useState<MatchRecordVM | null>(null);
+  const [settlementPeeking, setSettlementPeeking] = useState(false);
   useEffect(() => {
     if (modal !== null) {
       setGlobalToast(null);
@@ -2232,6 +2233,9 @@ export const App: React.FC = () => {
     setSettlementReplay(record);
     setModal('history');
   }, []);
+  const handleSettlementPeek = useCallback((peeking: boolean) => {
+    setSettlementPeeking(peeking);
+  }, []);
 
   const latestChatHandlersRef = useRef({
     quick: handleSendQuickChat,
@@ -2272,8 +2276,7 @@ export const App: React.FC = () => {
     modal || entry || saveDialog ||
       showUpdateModal ||
       (matchingState && appMode === 'online') ||
-      activeTable?.roundResult ||
-      activeTable?.finalResult ||
+      (!settlementPeeking && (activeTable?.roundResult || activeTable?.finalResult)) ||
       activeTable?.dismissVote,
   );
 
@@ -2407,6 +2410,7 @@ export const App: React.FC = () => {
               }}
               onLeave={handleLeaveTable}
               onOpenReplay={openSettlementReplay}
+              onPeekTable={handleSettlementPeek}
             />
           )}
 
@@ -2450,6 +2454,7 @@ export const App: React.FC = () => {
               }}
               onBackLobby={handleLeaveTable}
               onOpenReplay={openSettlementReplay}
+              onPeekTable={handleSettlementPeek}
             />
           )}
           </Suspense>

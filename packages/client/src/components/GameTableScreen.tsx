@@ -1679,6 +1679,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const hostingInFlight = useRef(false);
   const [hostingNotice, setHostingNotice] = useState('');
   const [takeoverGuard, setTakeoverGuard] = useState(false);
+  const [roomClock, setRoomClock] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  useEffect(() => {
+    const updateClock = () => setRoomClock(new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }));
+    const timer = window.setInterval(updateClock, 30_000);
+    updateClock();
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!connectionLost) {
       setShowReload(false);
@@ -3174,8 +3181,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     >
       {selfSeat.hosted ? (
         <>
-          <span style={{ display: 'block', fontSize: 11 }}>{hostingLabel(selfSeat)}</span>
-          <span>{hostingPending ? '接管中…' : '接管牌局'}</span>
+          <span>{hostingPending ? '接管中…' : '托管中 · 接管'}</span>
         </>
       ) : hostingPending ? '申请中…' : takeoverGuard ? '已接管' : '托管'}
     </button>
@@ -3312,7 +3318,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName))) return;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const focusedButton = target?.tagName === 'BUTTON';
       if (modalOpen || connectionLost || showFirstPlayGuide) return;
       if (e.key === 'Escape') {
         if (showChiPicker) setShowChiPicker(false);
@@ -3333,7 +3340,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         const next = e.key === 'ArrowRight' ? Math.min(hand.length - 1, current + 1) : Math.max(0, current <= 0 ? 0 : current - 1);
         setSelectedTileId(hand[next]?.id ?? null);
         e.preventDefault();
-      } else if ((e.key === 'Enter' || e.code === 'Space') && isMyTurnDiscard && selectedTileIdRef.current !== null && canPlayTileRef.current(selectedTileIdRef.current)) {
+      } else if (!focusedButton && (e.key === 'Enter' || e.code === 'Space') && isMyTurnDiscard && selectedTileIdRef.current !== null && canPlayTileRef.current(selectedTileIdRef.current)) {
         onDiscardRef.current(selectedTileIdRef.current);
         setSelectedTileId(null);
         e.preventDefault();
@@ -3692,6 +3699,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1', fontVariantNumeric: 'tabular-nums' }}>
             第{state.roundNumber}/{state.totalRounds}局
           </span>
+          {!vp.isNarrowPortrait && vp.width > 420 && (
+            <span className="room-clock" aria-label={`当前时间 ${roomClock}`} title="当前本地时间">
+              {roomClock}
+            </span>
+          )}
           {(state.config.baseScore || 1) > 1 && (vp.isNarrowPortrait || vp.height <= 450 || vp.width <= 900) && (
             <span
               style={{
@@ -4523,6 +4535,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             onClickAvatar={handleClickOpponentAvatar}
           />
           {!isTrue3D && (
+            <>
+            {!vp.isNarrowPortrait && topSeat.melds.length > 0 && topSeat.discards.length > 0 && (
+              <span
+                className="meld-river-divider"
+                aria-hidden="true"
+                style={{ width: 1, height: 42 }}
+              />
+            )}
             <MeldCluster
               melds={topSeat.melds}
               isOpponent
@@ -4531,6 +4551,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               matchTile={selectedTileObj}
               cardBack={themePrefs.cardBack}
             />
+            </>
           )}
         </div>
 
@@ -4580,6 +4601,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
+              {leftSeat.melds.length > 0 && leftSeat.discards.length > 0 && (
+                <span
+                  className="meld-river-divider"
+                  aria-hidden="true"
+                  style={vp.height <= 420 ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
+                />
+              )}
               <DiscardStrip
                 tiles={leftSeat.discards}
                 maxShow={vp.height <= 420 ? 6 : 8}
@@ -4755,6 +4783,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                                 value={spot.tile.value}
                                 isBig={spot.tile.isBig}
                                 width={spotW}
+                                variant="long"
                                 highlighted
                                 badge="摸"
                               />
@@ -4767,6 +4796,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                             value={spot.tile.value}
                             isBig={spot.tile.isBig}
                             width={spotW}
+                            variant="long"
                             highlighted
                             badge="出"
                           />
@@ -4877,6 +4907,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
+              {rightSeat.melds.length > 0 && rightSeat.discards.length > 0 && (
+                <span
+                  className="meld-river-divider"
+                  aria-hidden="true"
+                  style={vp.height <= 420 ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
+                />
+              )}
               <DiscardStrip
                 tiles={rightSeat.discards}
                 maxShow={vp.height <= 420 ? 6 : 8}
@@ -5227,9 +5264,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       transform: 'translateX(-50%)',
                     }
                   : {
+                      left: '50%',
+                      right: 'auto',
                       width: 'max-content',
-                      right: 'calc(50vw - max(12px, var(--safe-right)))',
-                      transform: 'translateX(50%)',
+                      transform: 'translateX(-50%)',
                     }),
               } : {}),
             }}>
@@ -7020,15 +7058,15 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 {state.phase === 'playing' ? '牌局可能仍在继续，暂时无法操作' : '暂时无法操作，请等待房间同步'}
               </div>
             </div>
+            {connectionLost && (
+              <button type="button" className="btn-gold" style={{ marginTop: 10, minHeight: 44, padding: '0 18px' }} onClick={() => gameWs.reconnectNow()}>
+                立即重连
+              </button>
+            )}
             {(disconnected || showReload) && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 10 }}>
-                <button type="button" className="btn-gold" style={{ minHeight: 44, padding: '0 18px' }} onClick={() => gameWs.reconnectNow()}>
-                  立即重连
-                </button>
-                {showReload && <button type="button" className="btn-wood" style={{ minHeight: 44, padding: '0 18px' }} onClick={() => window.location.reload()}>
-                  刷新页面
-                </button>}
-              </div>
+              <button type="button" className="btn-wood" style={{ marginTop: 8, minHeight: 44, padding: '0 18px' }} onClick={() => window.location.reload()}>
+                刷新页面
+              </button>
             )}
           </div>
         </div>
