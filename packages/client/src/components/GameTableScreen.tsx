@@ -25,7 +25,7 @@ import {
   type TableStateVM,
   type TileVM,
 } from '../types/viewModel';
-import { BIG_CHARS, SMALL_CHARS, TileSVG } from './TileSVG';
+import { BIG_CHARS, SMALL_CHARS, TILE_ASPECT_RATIO, TileSVG } from './TileSVG';
 import { PlayerAvatar } from './Avatars';
 import { ModalShell, RuyiCloudEndSVG } from './ModalShell';
 import { useCopyText } from './useCopyText';
@@ -1556,15 +1556,26 @@ const HandTileSlot: React.FC<{
       [onTilePointerDown, tile, colIdx],
     );
 
+    // Keep the visual tile fitted to the available hand width while giving
+    // narrow portrait tiles a little extra horizontal touch room. The hit
+    // area is centered so column geometry and drag coordinates stay unchanged.
+    const touchTarget = Math.max(width, 32);
+    const touchInset = Math.round((touchTarget - width) / 2);
+
     return (
       <div
         className={tileAnimClass}
         style={{
           position: 'absolute',
-          left: 0,
+          left: -touchInset,
           top: topPx,
           zIndex,
           opacity,
+          width: touchTarget,
+          height: Math.round(width * TILE_ASPECT_RATIO),
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'flex-start',
           touchAction: 'none',
           animationDelay: tileAnimDelay,
         }}
@@ -2686,10 +2697,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (hostingPending) return selfSeat.hosted ? '正在接管，等待确认' : '正在申请托管，等待确认';
     if (selfSeat.hosted && !state.spotlightTile) return `${lowDeckPrefix}${hostingLabel(selfSeat)} · 手动出牌即可接管`;
     if (isMyTurnDiscard) {
-      return `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
+      return vp.width <= 520 ? `${lowDeckPrefix}轮到您出牌` : `${lowDeckPrefix}轮到您出牌 · 单击理牌 / 双击或上滑出牌`;
     }
     if (state.spotlightTile) {
       const origin = state.spotlightTile.source === 'draw' ? '牌墩明摸' : '手牌打出';
+      if (vp.isNarrowPortrait && !isTrue3D) return `${lowDeckPrefix}${origin}`;
       return `${lowDeckPrefix}${isTrue3D ? spotlightOriginLabel : origin} · 无人接牌则入河`;
     }
     if (state.rawSanitized?.lastAction?.type === 'CHI') {
@@ -2720,6 +2732,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     state.rawSanitized,
     state.lastActionNotice,
     spotlightOriginLabel,
+    vp.width,
+    vp.isNarrowPortrait,
     state.seats,
     state.currentTurnSeat,
   ]);
@@ -2858,7 +2872,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const isShortActionScreen = vp.height <= 420;
   const compactTools = !vp.isNarrowPortrait && vp.width < 620 && !isHand3D;
   const toolStyle: React.CSSProperties = {
-    minHeight: 38, minWidth: 44, padding: compactTools ? '4px' : '5px 8px', fontSize: 12, whiteSpace: 'nowrap',
+    minHeight: vp.isUltraShort ? 40 : 44, minWidth: 44, padding: compactTools ? '4px' : '5px 8px', fontSize: 12, whiteSpace: 'nowrap',
   };
   const arrangeStyle: React.CSSProperties = { minHeight: 36, minWidth: 40, padding: '3px 5px', fontSize: 11 };
   const selfAreaRef = useRef<HTMLElement>(null);
@@ -2956,7 +2970,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const chiCount = prompt?.chiOptions.length ?? 0;
   const compactChiLabels = sidePicker && prompt?.chiOptions.some(option => option.biGroups.length > 0);
   const compactHint = Boolean(useActionPreviewOnly && !showChiPicker && (prompt?.canChi || prompt?.canPeng));
-  const besideActions = compactHint && vp.width >= 520 && !vp.isNarrowPortrait;
+  const besideActions = compactHint && vp.width >= 440 && !vp.isNarrowPortrait;
   const chiOrder = prompt?.canChi && state.spotlightTile && (
     !drawSource ? '手打仅下家可吃，不可跨座'
       : state.spotlightTile.fromSeat === state.mySeat
@@ -3274,12 +3288,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* Non-Blocking Portrait Suggestion Strip (allows immediate portrait play OR 1-tap landscape fullscreen) */}
       {vp.isNarrowPortrait && !dismissPortraitTip && !showChiPicker && (
         <div
-          className="animate-pop"
+          className="table-portrait-tip animate-pop"
           style={{
             position: 'absolute',
             top: `calc(max(6px, var(--safe-top)) + ${selfSeat.hosted ? 50 : 46}px)`,
-            left: '50%',
-            transform: 'translateX(-50%)',
             zIndex: 75,
             display: 'flex',
             alignItems: 'center',
@@ -4205,8 +4217,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           minHeight: 0,
           display: 'grid',
           gridTemplateColumns: vp.isNarrowPortrait
-            ? '86px 1fr 86px'
-            : 'minmax(124px, 19%) 1fr minmax(124px, 19%)',
+            ? '86px minmax(0, 1fr) 86px'
+            : 'minmax(124px, 19%) minmax(0, 1fr) minmax(124px, 19%)',
           gridTemplateRows: 'auto 1fr',
           gap: 4,
           paddingTop: isTrue3D ? 0 : 2,
@@ -4486,7 +4498,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     <span
                       style={{
                         position: 'absolute',
-                        bottom: -6,
+                        bottom: -3,
                         left: '50%',
                         transform: 'translateX(-50%)',
                         whiteSpace: 'nowrap',

@@ -2071,6 +2071,20 @@ textarea:focus {
   animation: seatAuraBreath 1.8s ease-in-out infinite;
 }
 
+/* Keep centering independent of the pop animation's transform. */
+.table-portrait-tip {
+  left: max(6px, var(--safe-left));
+  right: max(6px, var(--safe-right));
+  width: max-content;
+  margin-inline: auto;
+}
+
+@media (max-width: 310px) {
+  .table-portrait-tip:has(button + button) > span {
+    display: none !important;
+  }
+}
+
 .portrait-overlay {
   position: fixed;
   inset: 0;

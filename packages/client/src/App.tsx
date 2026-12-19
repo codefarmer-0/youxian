@@ -359,6 +359,7 @@ const LacquerSuspenseFallback: React.FC<{ variant: 'table' | 'modal' }> = ({ var
   </div>
 );
 
+type EntryCommand = Extract<ClientMessage, { type: 'CREATE_ROOM' | 'JOIN_ROOM' }>;
 type WaitingCommand = Extract<ClientMessage, { type: 'READY' | 'START_GAME' | 'ADD_AI' | 'REMOVE_AI' }>;
 
 export const App: React.FC = () => {
@@ -415,10 +416,12 @@ export const App: React.FC = () => {
     }
   }, [modal]);
   const [onlineRequiredFeature, setOnlineRequiredFeature] = useState<string>('联机功能');
-  const joinSequence = useRef(0);
-  const pendingJoin = useRef<{ id: string; timer: number; fromClub: boolean } | null>(null);
-  const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const entrySequence = useRef(0);
+  const pendingEntry = useRef<{ id: string; timer: number; toastOnError: boolean } | null>(null);
+  const [entry, setEntry] = useState<EntryCommand | null>(null);
+  const creatingRoom = entry?.type === 'CREATE_ROOM';
+  const joiningRoomCode = entry?.type === 'JOIN_ROOM' ? entry.roomCode : null;
+  const [entryError, setEntryError] = useState<string | null>(null);
 
   // Online Commercial Data
   const [onlineShopItems, setOnlineShopItems] = useState<ShopItemVM[]>([]);
@@ -452,17 +455,17 @@ export const App: React.FC = () => {
     }, 2800);
   }, []);
 
-  const finishJoin = useCallback((error: string | null) => {
-    const request = pendingJoin.current;
+  const finishEntry = useCallback((error: string | null) => {
+    const request = pendingEntry.current;
     if (!request) return;
     window.clearTimeout(request.timer);
-    pendingJoin.current = null;
-    setJoiningRoomCode(null);
-    setJoinError(error);
-    if (error && request.fromClub) showToast(error);
+    pendingEntry.current = null;
+    setEntry(null);
+    setEntryError(error);
+    if (error && request.toastOnError) showToast(error);
   }, [showToast]);
 
-  useEffect(() => () => window.clearTimeout(pendingJoin.current?.timer), []);
+  useEffect(() => () => window.clearTimeout(pendingEntry.current?.timer), []);
 
   const pushFx = useCallback((fx: ActionFxVM) => {
     setActionFx((prev) => [...prev.filter((f) => f.seatIndex !== fx.seatIndex), fx]);
@@ -728,7 +731,7 @@ export const App: React.FC = () => {
       setWsStatus(status);
       if (status !== 'connected') {
         finishWaitingAction();
-        finishJoin('连接中断，请在重连后重试');
+        if (status === 'disconnected') finishEntry('连接中断，请重新登录');
       }
     });
     const offMsg = gameWs.onMessage((msg: ServerMessage) => {
@@ -745,6 +748,7 @@ export const App: React.FC = () => {
         case 'AUTH_OK': {
           inFlightActionRef.current = null;
           const previousRoom = onlineRoomRef.current;
+          if (!msg.activeRoomCode) finishEntry('未进入房间，请重试');
           if (pendingLeave.current) {
             if (!msg.activeRoomCode) {
               returnToLobby();
@@ -795,7 +799,7 @@ export const App: React.FC = () => {
           setModal((prev) =>
             prev === 'createRoom' || prev === 'joinRoom' || prev === 'teahouse' ? null : prev,
           );
-          finishJoin(null);
+          finishEntry(null);
           break;
         case 'GAME_STATE': {
           inFlightActionRef.current = null;
@@ -1072,16 +1076,21 @@ export const App: React.FC = () => {
             showToast(msg.message);
             break;
           }
-          if (msg.requestId !== undefined && msg.requestId !== pendingJoin.current?.id) {
+          if (msg.requestId !== undefined && msg.requestId !== pendingEntry.current?.id) {
             // The last seat can succeed before automatic start fails.
             if (msg.code === 'INSUFFICIENT_ROOM_CARDS' && onlineRoomRef.current) showToast(msg.message);
             break;
           }
-          if (pendingJoin.current && (msg.requestId !== undefined || [
+          if (pendingEntry.current && (msg.requestId !== undefined || [
             'INVALID_ROOM_CODE', 'ROOM_NOT_FOUND', 'ROOM_FULL', 'ALREADY_IN_ROOM', 'ROOM_ALREADY_STARTED',
-            'NOT_CLUB_MEMBER', 'INSUFFICIENT_ROOM_CARDS', 'RATE_LIMITED',
+            'NOT_CLUB_MEMBER', 'INSUFFICIENT_ROOM_CARDS', 'RATE_LIMITED', 'ANTI_ADDICTION_RESTRICTED',
+            'INVALID_CONFIG', 'CLUB_NOT_FOUND', 'INVALID_CLUB_ID', 'INTERNAL_ERROR',
           ].includes(msg.code))) {
-            finishJoin(msg.code === 'RATE_LIMITED' ? '操作太快，请稍后重试' : msg.message);
+            if (msg.code === 'ALREADY_IN_ROOM') {
+              gameWs.resyncRoom();
+              break;
+            }
+            finishEntry(msg.code === 'RATE_LIMITED' ? '操作太快，请稍后重试' : msg.message);
             break;
           }
           if (pendingLeave.current && [
@@ -1110,7 +1119,7 @@ export const App: React.FC = () => {
       offStatus();
       offMsg();
     };
-  }, [clearPendingLeave, returnToLobby, finishJoin, finishWaitingAction, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
+  }, [clearPendingLeave, returnToLobby, finishEntry, finishWaitingAction, pushFx, pushBubble, pushChatHistory, pushFlyingProp, refreshOnlineLobbyData, resetTableTransients, resetOnlineUser, showToast]);
 
   // ---- Offline Session Helpers ----
   const createOfflineCallbacks = useCallback(
@@ -1336,7 +1345,7 @@ export const App: React.FC = () => {
       return;
     }
     const aiActionDelayMs = cfg.aiActionDelayMs ?? getThemePrefs().aiThinkDelayMs;
-    gameWs.send({ type: 'CREATE_ROOM', config: roomConfigToShared({ ...cfg, aiActionDelayMs }) });
+    requestEntry({ type: 'CREATE_ROOM', config: roomConfigToShared({ ...cfg, aiActionDelayMs }) });
   };
 
   const canSyncOnlineAiSpeed = Boolean(
@@ -1355,23 +1364,30 @@ export const App: React.FC = () => {
     [canSyncOnlineAiSpeed],
   );
 
-  const handleJoinRoom = (code: string) => {
-    if (pendingJoin.current) return;
-    const id = `join-${++joinSequence.current}`;
-    const fromClub = modal === 'teahouse';
-    if (appMode !== 'online' || !gameWs.send({ type: 'JOIN_ROOM', roomCode: code, requestId: id })) {
+  const requestEntry = (command: EntryCommand) => {
+    if (pendingEntry.current) return;
+    const id = `entry-${++entrySequence.current}`;
+    const toastOnError = modal === 'teahouse' || modal === null;
+    if (appMode !== 'online' || !gameWs.send({ ...command, requestId: id })) {
       const message = '当前未连接服务器，请在重连后重试';
-      setJoinError(message);
-      if (fromClub) showToast(message);
+      setEntryError(message);
+      if (toastOnError) showToast(message);
       return;
     }
     const timer = window.setTimeout(() => {
-      if (pendingJoin.current?.id === id) finishJoin('加入超时，请重试');
+      if (pendingEntry.current?.id !== id) return;
+      showToast('正在核对房间状态');
+      gameWs.resyncRoom();
+      pendingEntry.current.timer = window.setTimeout(() => {
+        if (pendingEntry.current?.id === id) finishEntry('暂时无法确认房间状态，请在重连后重试');
+      }, 10000);
     }, 8000);
-    pendingJoin.current = { id, timer, fromClub };
-    setJoiningRoomCode(code);
-    setJoinError(null);
+    pendingEntry.current = { id, timer, toastOnError };
+    setEntry(command);
+    setEntryError(null);
   };
+
+  const handleJoinRoom = (roomCode: string) => requestEntry({ type: 'JOIN_ROOM', roomCode });
 
   // ---- Active Profile & Table View Model ----
   const activeUser: UserProfileVM | null =
@@ -2238,7 +2254,7 @@ export const App: React.FC = () => {
   };
 
   const isAnyModalOpen = Boolean(
-    modal || saveDialog ||
+    modal || entry || saveDialog ||
       showUpdateModal ||
       (matchingState && appMode === 'online') ||
       activeTable?.roundResult ||
@@ -2411,7 +2427,7 @@ export const App: React.FC = () => {
                     }
                     handleQuickMatch(tier);
                   } else {
-                    gameWs.send({ type: 'CREATE_ROOM', config: cfg, clubId: cfg.clubId });
+                    requestEntry({ type: 'CREATE_ROOM', config: cfg, clubId: cfg.clubId });
                   }
                 }
               }}
@@ -2439,9 +2455,9 @@ export const App: React.FC = () => {
             );
           } : undefined}
           onQuickMatch={handleQuickMatch}
-          onOpenCreateRoom={() => setModal('createRoom')}
+          onOpenCreateRoom={() => { setEntryError(null); setModal('createRoom'); }}
           onOpenJoinRoom={() => {
-            setJoinError(null);
+            setEntryError(null);
             setModal('joinRoom');
           }}
           onOpenTeahouse={() => setModal('teahouse')}
@@ -2495,21 +2511,28 @@ export const App: React.FC = () => {
         />
       )}
 
+      {creatingRoom && modal === null && (
+        <ModalShell title="再来一局" hideClose onClose={() => {}} width={350}>
+          <div role="status">正在按上局房规开桌…</div>
+        </ModalShell>
+      )}
       {modal === 'createRoom' && (
         <CreateRoomModal
           initial={DEFAULT_ROOM_CONFIG}
-          onClose={() => setModal(null)}
+          creating={creatingRoom}
+          error={entryError}
+          onClose={() => { if (!pendingEntry.current) setModal(null); }}
           onCreate={handleCreateRoom}
         />
       )}
 
       {modal === 'joinRoom' && (
         <JoinRoomModal
-          onClose={() => { if (!pendingJoin.current) setModal(null); }}
+          onClose={() => { if (!pendingEntry.current) setModal(null); }}
           joining={joiningRoomCode !== null}
-          onEdit={() => setJoinError(null)}
+          onEdit={() => setEntryError(null)}
           onJoin={handleJoinRoom}
-          error={joinError}
+          error={entryError}
         />
       )}
 
@@ -2529,7 +2552,7 @@ export const App: React.FC = () => {
               showToast('请确认入会状态和网络连接');
               return;
             }
-            gameWs.send({
+            requestEntry({
               type: 'CREATE_ROOM',
               clubId: club.id,
               config: {
@@ -2539,9 +2562,10 @@ export const App: React.FC = () => {
               },
             });
           }}
+          creating={creatingRoom}
           joiningRoomCode={joiningRoomCode}
           onJoinTable={handleJoinRoom}
-          onClose={() => { if (!pendingJoin.current) setModal(null); }}
+          onClose={() => { if (!pendingEntry.current) setModal(null); }}
         />
       )}
 

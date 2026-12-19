@@ -768,6 +768,7 @@ export const TeahouseModal: React.FC<{
   onDissolveClub?: (clubId: string) => Promise<void>;
   onQuickStartTable: (club: TeahouseClubVM) => void;
   joiningRoomCode?: string | null;
+  creating?: boolean;
   onJoinTable: (roomCode: string) => void;
   onClose: () => void;
 }> = ({
@@ -782,6 +783,7 @@ export const TeahouseModal: React.FC<{
   onDissolveClub,
   onQuickStartTable,
   joiningRoomCode,
+  creating = false,
   onJoinTable,
   onClose,
 }) => {
@@ -793,7 +795,7 @@ export const TeahouseModal: React.FC<{
   const [joinCode, setJoinCode] = useState('');
   const inFlight = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
-  const busy = pending !== null || joiningRoomCode != null;
+  const busy = pending !== null || joiningRoomCode != null || creating;
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmClubId, setConfirmClubId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
@@ -862,6 +864,7 @@ export const TeahouseModal: React.FC<{
   return (
     <ModalShell
       title="亲友圈 · 湘韵茶楼"
+      hideClose={creating || joiningRoomCode != null}
       onClose={onClose}
       width={660}
       footer={
@@ -1092,7 +1095,7 @@ export const TeahouseModal: React.FC<{
                       className="btn-gold"
                       style={actionStyle}
                     >
-                      + 茶楼开桌
+                      {creating ? '正在开桌…' : '+ 茶楼开桌'}
                     </button>
                   )}
                   {activeClub.myStatus === 'REJECTED' && (
@@ -1247,7 +1250,7 @@ export const TeahouseModal: React.FC<{
                       className="btn-gold"
                       style={actionStyle}
                     >
-                      立即开设茶楼首桌
+                      {creating ? '正在开桌…' : '立即开设茶楼首桌'}
                     </button>
                   </div>
                 ) : (

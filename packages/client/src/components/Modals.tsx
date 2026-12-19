@@ -43,7 +43,8 @@ export const CreateRoomModal: React.FC<{
   onClose: () => void;
   onCreate: (cfg: RoomConfigVM) => void;
   creating?: boolean;
-}> = ({ initial = DEFAULT_ROOM_CONFIG, onClose, onCreate, creating = false }) => {
+  error?: string | null;
+}> = ({ initial = DEFAULT_ROOM_CONFIG, onClose, onCreate, creating = false, error }) => {
   const [themePrefs, setThemePrefs] = useThemePrefs();
   const [cfg, setCfg] = useState<RoomConfigVM>({
     ...initial,
@@ -151,17 +152,19 @@ export const CreateRoomModal: React.FC<{
   return (
     <ModalShell
       title="创建闲逸碰胡房间"
+      hideClose={creating}
       subtitle={isCompactH ? undefined : '标准闲逸碰胡四人局 · 可选扩展房规'}
       onClose={onClose}
       width={590}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span style={{ marginRight: 'auto', color: '#ffe594', fontSize: 12 }}>
+            {error && <span role="alert" style={{ display: 'block', color: '#ffb9ae', overflowWrap: 'anywhere' }}>{error}</span>}
             {cfg.payMode === 'aa'
               ? `开局每人 1 元宝${cfg.rounds === 16 ? '，仅自己和 AI 时付 2 元宝' : ''}`
               : `开局房主付 ${roomCardCostForRounds(cfg.rounds)} 元宝`}
           </span>
-          <button type="button" onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', fontSize: 12.5 }}>
+          <button type="button" disabled={creating} onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', fontSize: 12.5 }}>
             取消
           </button>
           <button
@@ -179,7 +182,7 @@ export const CreateRoomModal: React.FC<{
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
+      <fieldset disabled={creating} style={{ margin: 0, padding: 0, border: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: isCompactH ? 4 : 8 }}>
         {/* Standard Xianyi Rules Status Bar */}
         <div
           style={{
@@ -382,7 +385,7 @@ export const CreateRoomModal: React.FC<{
             </div>
           </div>
         )}
-      </div>
+      </fieldset>
     </ModalShell>
   );
 };

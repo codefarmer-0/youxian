@@ -20,7 +20,7 @@ import type {
 export type ClientMessage =
   | { type: 'AUTH'; token: string }
   | { type: 'PING'; ts: number }
-  | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string }
+  | { type: 'CREATE_ROOM'; config?: Partial<RoomConfig>; clubId?: string; requestId?: string }
   | { type: 'JOIN_ROOM'; roomCode: string; requestId?: string }
   | { type: 'LEAVE_ROOM'; roomId?: string; expectedStatus?: 'WAITING' | 'PLAYING'; expectedTransfer?: boolean }
   | { type: 'READY'; roomId?: string; ready: boolean }

@@ -4170,11 +4170,11 @@ test('v2.10.0 Round 4/5: unauthenticated WS >1MB DoS survival, HTTP non-object J
     assert.equal(healthAfterDos.status, 200);
 
     // 4. P1 #3: WS strict payload type guards (zero INTERNAL_ERROR on malformed fields)
-    const malformedCases: Array<[unknown, string, 'ERROR' | 'AUTH_ERROR']> = [
+    const malformedCases: Array<[unknown, string, 'ERROR' | 'AUTH_ERROR', string?]> = [
       [{ type: 'JOIN_ROOM', roomCode: 123456 }, 'INVALID_ROOM_CODE', 'ERROR'],
       [{ type: 'JOIN_ROOM', roomCode: null }, 'INVALID_ROOM_CODE', 'ERROR'],
-      [{ type: 'CREATE_ROOM', config: 'bad' }, 'INVALID_CONFIG', 'ERROR'],
-      [{ type: 'CREATE_ROOM', config: [] }, 'INVALID_CONFIG', 'ERROR'],
+      [{ type: 'CREATE_ROOM', config: 'bad', requestId: 'create-1' }, 'INVALID_CONFIG', 'ERROR', 'create-1'],
+      [{ type: 'CREATE_ROOM', config: [], requestId: 'x'.repeat(65) }, 'INVALID_CONFIG', 'ERROR'],
       [{ type: 'CHAT_TEXT', text: 12345 }, 'INVALID_CHAT_TEXT', 'ERROR'],
       [{ type: 'CHAT_QUICK', quickId: null }, 'INVALID_QUICK_CHAT', 'ERROR'],
       [{ type: 'CHAT_EMOJI', emojiId: {} }, 'INVALID_EMOJI', 'ERROR'],
@@ -4183,13 +4183,14 @@ test('v2.10.0 Round 4/5: unauthenticated WS >1MB DoS survival, HTTP non-object J
       [{ type: 'AUTH', token: 123 }, 'UNAUTHORIZED', 'AUTH_ERROR'],
     ];
 
-    for (const [payload, expectedCode, expectedType] of malformedCases) {
+    for (const [payload, expectedCode, expectedType, requestId] of malformedCases) {
       normalWs.ws.send(JSON.stringify(payload));
       const reply = await normalWs.waitFor(
         (m) => m.type === expectedType && 'code' in m && m.code === expectedCode,
         2000
       );
       assert.equal(reply.type, expectedType);
+      if (reply.type === 'ERROR') assert.equal(reply.requestId, requestId);
     }
 
     await normalWs.close();

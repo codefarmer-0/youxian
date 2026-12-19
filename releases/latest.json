@@ -1,17 +1,17 @@
 {
-  "version": "2.11.19",
-  "versionCode": 39,
+  "version": "2.11.20",
+  "versionCode": 40,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "修复托管与手动接管竞态，过期托管请求不会改变牌局状态。",
-    "取消托管不再重置其他座位的 AI 计时，旧回调不会误出牌，优化接管提示与三尺寸触控。"
+    "修复窄屏手牌触控热区与操作区布局",
+    "优化托管接管提示和联机房间状态同步"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=38eb86d47ee6",
-  "sizeBytes": 6723659,
-  "sha256": "38eb86d47ee6180102a715a909d637219f9ecf1da35ba256a34ede5bee3e5c5a",
-  "builtAt": "2026-12-13T12:05:34Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=b193300ebf2c",
+  "sizeBytes": 7134219,
+  "sha256": "b193300ebf2c35baa78b83d2371f618490119619c4f2bae2e0586fb4524ef947",
+  "builtAt": "2026-12-19T07:09:56Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",
