@@ -1,17 +1,17 @@
 {
-  "version": "2.11.20",
-  "versionCode": 40,
+  "version": "2.11.21",
+  "versionCode": 41,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "修复窄屏手牌触控热区与操作区布局",
-    "优化托管接管提示和联机房间状态同步"
+    "三轮优化牌桌 UI、窄屏触控与 HUD 层次",
+    "完善语音消息去重、录音反馈与语音设置说明"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=b193300ebf2c",
-  "sizeBytes": 7134219,
-  "sha256": "b193300ebf2c35baa78b83d2371f618490119619c4f2bae2e0586fb4524ef947",
-  "builtAt": "2026-12-19T07:09:56Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=eea716e8e5bb",
+  "sizeBytes": 6725743,
+  "sha256": "eea716e8e5bb9891c2f426977f3c4602a655c1ac954e59d72c4e1bae6ecb3efa",
+  "builtAt": "2026-12-19T07:32:54Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",
