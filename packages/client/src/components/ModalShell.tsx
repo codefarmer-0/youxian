@@ -280,8 +280,8 @@ export const ModalShell: React.FC<{
                   : '12px 16px 14px'
                 : !hideClose
                   ? isShort
-                    ? '18px 14px 12px'
-                    : '20px 16px 14px'
+                    ? '28px 14px 12px'
+                    : '28px 16px 14px'
                   : isShort
                     ? '8px 14px 12px'
                     : '12px 16px 14px',

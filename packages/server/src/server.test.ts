@@ -358,6 +358,10 @@ test('Auth, JWT refresh rotation, WeChat/Phone adapters, and Anti-Addiction comp
 });
 
 test('Phase-3 Round 2: UTC+8 business dates, strict club config, minor window, and calendar validation', async () => {
+  const beforeChinaMidnight = Date.UTC(2026, 11, 20, 15, 59, 59);
+  const atChinaMidnight = Date.UTC(2026, 11, 20, 16, 0, 0);
+  assert.equal(getChinaDateStr(beforeChinaMidnight), '2026-12-20');
+  assert.equal(getChinaDateStr(atChinaMidnight), '2026-12-21');
   const midnight = Date.UTC(2026, 11, 19, 16, 0, 0);
   assert.equal(getChinaDateStr(midnight), '2026-12-20');
   assert.deepEqual(getChinaDateInfo(midnight), {
