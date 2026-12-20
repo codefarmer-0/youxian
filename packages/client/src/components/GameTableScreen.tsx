@@ -348,25 +348,44 @@ const DiscardStrip: React.FC<{
   const visible = tiles.slice(-maxShow);
   return (
     <div
+      className="discard-river-strip"
+      aria-label={`牌河，${visible.length}张`}
       style={{
         display: 'flex',
         flexWrap: 'wrap',
-        gap: compactSide ? 1.5 : 2,
-        maxWidth: compactSide ? 84 : 185,
-        maxHeight: compactSide ? 58 : undefined,
+        alignItems: 'flex-end',
+        gap: compactSide ? 2 : 3,
+        maxWidth: compactSide ? 88 : 194,
+        maxHeight: compactSide ? 64 : undefined,
         overflow: compactSide ? 'hidden' : undefined,
-        background: 'rgba(0,0,0,0.22)',
-        borderRadius: 6,
-        padding: compactSide ? '1.5px 2px' : '2px 3px',
+        background: 'linear-gradient(180deg, rgba(18, 9, 5, 0.66), rgba(8, 4, 3, 0.46))',
+        border: '1px solid rgba(245, 203, 92, 0.18)',
+        borderRadius: 7,
+        padding: compactSide ? '2px 3px' : '3px 4px',
         filter: 'drop-shadow(0 4px 5px rgba(0, 0, 0, 0.48))',
       }}
     >
       {visible.map((t, i) => {
         const isMatch =
           matchTile !== null && t.value === matchTile.value && t.isBig === matchTile.isBig;
+        const isLatest = i === visible.length - 1;
+        const source = t.riverSource === 'draw' ? 'draw' : 'discard';
         return (
-          <div key={`${t.id}-${i}`} className={isMatch ? 'same-tile-match' : undefined}>
-            <TileSVG value={t.value} isBig={t.isBig} width={compactSide ? 18 : 20} />
+          <div
+            key={`river-${t.id}-${i}`}
+            className={`discard-river-tile${isLatest ? ' discard-river-latest' : ''}${isMatch ? ' same-tile-match' : ''}`}
+            data-river-source={source}
+            title={source === 'draw' ? '明摸入河' : '手打入河'}
+          >
+            <TileSVG
+              value={t.value}
+              isBig={t.isBig}
+              width={compactSide ? 18 : 20}
+              variant="river"
+              highlighted={isLatest}
+              className={source === 'draw' ? 'discard-river-draw' : 'discard-river-play'}
+            />
+            <span className={`discard-river-source ${source === 'draw' ? 'is-draw' : 'is-play'}`} aria-hidden="true">{source === 'draw' ? '摸' : '打'}</span>
           </div>
         );
       })}
@@ -3699,7 +3718,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#fff8e1', fontVariantNumeric: 'tabular-nums' }}>
             第{state.roundNumber}/{state.totalRounds}局
           </span>
-          {!vp.isNarrowPortrait && vp.width > 420 && (
+          {!vp.isNarrowPortrait && vp.width > 700 && (
             <span className="room-clock" aria-label={`当前时间 ${roomClock}`} title="当前本地时间">
               {roomClock}
             </span>
@@ -4521,7 +4540,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 : isTrue3D && vp.width >= 960 ? 2 : 8,
           }}
         >
-          {!isTrue3D && <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />}
           <SeatPlate
             seat={topSeat}
             isActive={isSeatActive(topSeat)}
@@ -4536,13 +4554,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           />
           {!isTrue3D && (
             <>
-            {!vp.isNarrowPortrait && topSeat.melds.length > 0 && topSeat.discards.length > 0 && (
-              <span
-                className="meld-river-divider"
-                aria-hidden="true"
-                style={{ width: 1, height: 42 }}
-              />
-            )}
             <MeldCluster
               melds={topSeat.melds}
               isOpponent
@@ -4551,6 +4562,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               matchTile={selectedTileObj}
               cardBack={themePrefs.cardBack}
             />
+            {!vp.isNarrowPortrait && topSeat.melds.length > 0 && topSeat.discards.length > 0 && (
+              <span
+                className="meld-river-divider"
+                aria-hidden="true"
+                style={{ width: 1, height: 42 }}
+              />
+            )}
+            <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />
             </>
           )}
         </div>
@@ -4806,7 +4825,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     <span
                       style={{
                         position: 'absolute',
-                        bottom: -3,
+                        bottom: -11,
                         left: '50%',
                         transform: 'translateX(-50%)',
                         whiteSpace: 'nowrap',
@@ -6985,16 +7004,20 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     <span>{seat.discards.length ? `${seat.discards.length} 张` : '暂无入河牌'}</span>
                   </div>
                   {seat.discards.length > 0 && (
-                    <ol style={{ display: 'flex', flexWrap: 'wrap', gap: 5, listStyle: 'none', padding: 0, margin: '6px 0 0' }}>
-                      {seat.discards.map(tile => (
-                        <li key={tile.id} style={{ width: 34, textAlign: 'center', fontSize: 12, lineHeight: '18px' }}>
-                          <strong style={{ display: 'block', border: '1px solid #d6aa5c', borderRadius: 5, background: '#fff1cc',
-                            fontFamily: 'var(--font-serif)', fontSize: 21, lineHeight: '33px',
-                            color: [2, 7, 10].includes(tile.value) ? '#ad1916' : '#291508' }}>
-                            {formatTileLabel(tile)}
-                          </strong>
-                          {tile.riverSource === 'draw' && <span style={{ color: '#a7f3d0' }}>明摸</span>}
-                          {tile.riverSource === 'discard' && <span style={{ color: '#ffe594' }}>打出</span>}
+                    <ol className="record-river-grid" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, listStyle: 'none', padding: 0, margin: '6px 0 0' }}>
+                      {seat.discards.map((tile, tileIndex) => (
+                        <li key={`record-river-${seat.seatIndex}-${tile.id}-${tileIndex}`} className="record-river-tile">
+                          <TileSVG
+                            value={tile.value}
+                            isBig={tile.isBig}
+                            width={22}
+                            variant="river"
+                            highlighted={tileIndex === seat.discards.length - 1}
+                            className={tile.riverSource === 'draw' ? 'discard-river-draw' : 'discard-river-play'}
+                          />
+                          <span className={`record-river-source ${tile.riverSource === 'draw' ? 'is-draw' : 'is-play'}`}>
+                            {tile.riverSource === 'draw' ? '摸' : '打'}
+                          </span>
                         </li>
                       ))}
                     </ol>

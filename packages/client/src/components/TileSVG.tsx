@@ -144,7 +144,7 @@ export interface TileSVGProps {
   /** Custom pixel width override */
   width?: number;
   /** 正宗湖南长牌双头字牌样式，适合桌心当前牌与结算拆解 */
-  variant?: 'standard' | 'long';
+  variant?: 'standard' | 'long' | 'river';
   selected?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
@@ -187,7 +187,11 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
     const isCeladon = resolvedBack === 'celadon';
     const dim = SIZE_MAP[size];
     const w = width ?? dim.width;
-    const h = variant === 'long' ? Math.round(w * 2.34) : width ? Math.round(w * TILE_ASPECT_RATIO) : dim.height;
+    const h = variant === 'long'
+      ? Math.round(w * 2.34)
+      : variant === 'river'
+        ? Math.round(w * 1.68)
+        : width ? Math.round(w * TILE_ASPECT_RATIO) : dim.height;
     const red = isRedValue(value);
     const char = getTileChar(value, isBig);
 
@@ -211,6 +215,7 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
       isBig ? 'tile-big-character' : 'tile-small-character',
       red ? 'tile-red-ink' : 'tile-black-ink',
       variant === 'long' ? 'tile-long-character' : '',
+      variant === 'river' ? 'tile-river-character' : '',
       kanProtected ? 'tile-kan-protected' : '',
       interactive ? 'interactive' : '',
       selected ? 'selected' : '',
@@ -232,9 +237,9 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
         role={interactive ? 'button' : undefined}
         aria-label={faceDown ? '暗牌' : `${isBig ? '大写' : '小写'}${char}`}
       >
-        {variant === 'long' && !faceDown ? (
+        {(variant === 'long' || variant === 'river') && !faceDown ? (
           <div
-            className="tile-long-face"
+            className={variant === 'river' ? 'tile-river-face' : 'tile-long-face'}
             aria-hidden="true"
             style={{
               width: w,
@@ -250,9 +255,9 @@ export const TileSVG: React.FC<TileSVGProps> = React.memo(
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'space-around',
-              padding: `${Math.max(2, Math.round(h * 0.07))}px 0`,
+              padding: `${Math.max(1, Math.round(h * (variant === 'river' ? 0.045 : 0.07)))}px 0`,
               fontFamily: 'var(--font-serif)',
-              fontSize: Math.max(12, Math.round(w * 0.62)),
+              fontSize: variant === 'river' ? Math.max(9, Math.round(w * 0.54)) : Math.max(12, Math.round(w * 0.62)),
               fontWeight: 900,
               lineHeight: 0.8,
               textShadow: '0 1px 0 #fff, 0 1px 2px rgba(32,18,8,.18)',

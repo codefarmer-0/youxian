@@ -399,11 +399,22 @@ export const ReplayViewerModal: React.FC<{
                           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, fontSize: 12, gap: 1, color: '#bde3d2' }}>
                             牌河
                             {frame.discards[seat].map((t, di) => (
-                              <span key={`${seat}-disc-${di}-${t.id}`} style={{ display: 'inline-grid', justifyItems: 'center', gap: 2 }}>
-                                <TileSVG value={t.value} isBig={t.isBig} width={18} />
-                                {t.riverSource && <span style={{ fontSize: 11, color: t.riverSource === 'draw' ? '#a7f3d0' : '#fde68a' }}>
+                              <span
+                                key={`replay-river-${seat}-${t.id}-${di}`}
+                                className={`replay-river-tile${di === frame.discards[seat].length - 1 ? ' is-latest' : ''}`}
+                                title={t.riverSource === 'draw' ? '明摸入河' : '手打入河'}
+                              >
+                                <TileSVG
+                                  value={t.value}
+                                  isBig={t.isBig}
+                                  width={18}
+                                  variant="river"
+                                  highlighted={di === frame.discards[seat].length - 1}
+                                  className={t.riverSource === 'draw' ? 'discard-river-draw' : 'discard-river-play'}
+                                />
+                                <span className={`replay-river-source ${t.riverSource === 'draw' ? 'is-draw' : 'is-play'}`}>
                                   {t.riverSource === 'draw' ? '摸' : '打'}
-                                </span>}
+                                </span>
                               </span>
                             ))}
                           </div>

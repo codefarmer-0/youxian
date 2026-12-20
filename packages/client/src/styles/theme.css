@@ -114,6 +114,111 @@ button:focus-visible {
   pointer-events: none;
 }
 
+/* Round 7 compact ivory river tiles. The face itself stays tall enough for
+   crisp cinnabar/ink calligraphy while the source marker remains a quiet edge
+   cue below the tile. */
+.tile-river-face {
+  filter: saturate(1.04) contrast(1.04);
+}
+
+.discard-river-strip {
+  align-content: flex-start;
+  isolation: isolate;
+}
+
+.discard-river-tile,
+.record-river-tile,
+.replay-river-tile {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 0;
+  line-height: 1;
+  padding-bottom: 10px;
+}
+
+.discard-river-tile > .zipai-tile-wrap,
+.record-river-tile > .zipai-tile-wrap,
+.replay-river-tile > .zipai-tile-wrap {
+  border-radius: 4px;
+}
+
+.discard-river-tile::after,
+.record-river-tile::after,
+.replay-river-tile::after {
+  content: "";
+  width: 72%;
+  height: 2px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(245, 203, 92, 0.58);
+  opacity: 0.7;
+}
+
+.discard-river-tile[data-river-source="draw"]::after,
+.record-river-tile .is-draw + .record-river-source::after,
+.replay-river-tile .is-draw + .replay-river-source::after {
+  background: rgba(167, 243, 208, 0.7);
+}
+
+.discard-river-source,
+.record-river-source,
+.replay-river-source {
+  position: absolute;
+  bottom: 0;
+  z-index: 2;
+  min-width: 12px;
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: rgba(18, 9, 6, 0.88);
+  border: 1px solid rgba(245, 203, 92, 0.42);
+  color: #ffe594;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 11px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.discard-river-source.is-draw,
+.record-river-source.is-draw,
+.replay-river-source.is-draw {
+  color: #a7f3d0;
+  border-color: rgba(167, 243, 208, 0.48);
+}
+
+.discard-river-latest {
+  z-index: 3;
+}
+
+.discard-river-latest > .zipai-tile-wrap,
+.record-river-tile:last-child > .zipai-tile-wrap,
+.replay-river-tile.is-latest > .zipai-tile-wrap {
+  box-shadow: 0 0 0 2px rgba(245, 203, 92, 0.72), 0 0 12px rgba(245, 158, 11, 0.58), 0 4px 8px rgba(0, 0, 0, 0.42);
+}
+
+@keyframes riverLatestPulse {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(245, 203, 92, 0.35)); }
+  50% { filter: drop-shadow(0 0 7px rgba(245, 203, 92, 0.9)); }
+}
+
+.discard-river-latest > .zipai-tile-wrap,
+.replay-river-tile.is-latest > .zipai-tile-wrap {
+  animation: riverLatestPulse 1.8s ease-in-out infinite;
+}
+
+[data-reduced-motion="true"] .discard-river-latest > .zipai-tile-wrap,
+[data-reduced-motion="true"] .replay-river-tile.is-latest > .zipai-tile-wrap {
+  animation: none;
+}
+
+.record-river-grid {
+  padding-bottom: 9px !important;
+}
+
 .game-table-stage::after {
   content: "";
   position: absolute;

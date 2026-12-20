@@ -131,12 +131,13 @@ function paintZipaiFaceCanvases(
   const red = isRedRank(v);
   const fontStack = resolveCalligraphyFont();
 
-  // 1. Warm Ancient Xuan-Paper Ivory Gradient (#fcf6e8 -> #f7edd6 -> #eedfc0 -> #e2cb9f)
+  // Round 7 river calibration: lift the ivory paper floor so small 3D river
+  // tiles read like the bright 2D river tiles without washing out the ink.
   const bg = ctx.createLinearGradient(0, 0, W * 0.85, H);
-  bg.addColorStop(0, '#fcf6e8');
-  bg.addColorStop(0.28, '#f7edd6');
-  bg.addColorStop(0.72, '#eedfc0');
-  bg.addColorStop(1, '#e2cb9f');
+  bg.addColorStop(0, '#fffaf0');
+  bg.addColorStop(0.28, '#faf1dc');
+  bg.addColorStop(0.72, '#f1e2c3');
+  bg.addColorStop(1, '#e5c996');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -2205,9 +2206,9 @@ function createLatestDiscardHaloTexture(): THREE.CanvasTexture {
 
   // Soft outer antique amber-gold mist aura contrasting cleanly across jade / porcelain / rosewood felts
   const rad = ctx.createRadialGradient(W / 2, H / 2, W * 0.18, W / 2, H / 2, H * 0.49);
-  rad.addColorStop(0.0, 'rgba(255, 224, 128, 0.24)');
-  rad.addColorStop(0.46, 'rgba(255, 186, 66, 0.34)');
-  rad.addColorStop(0.72, 'rgba(255, 148, 34, 0.36)');
+  rad.addColorStop(0.0, 'rgba(255, 236, 158, 0.28)');
+  rad.addColorStop(0.46, 'rgba(255, 196, 76, 0.38)');
+  rad.addColorStop(0.72, 'rgba(255, 158, 36, 0.40)');
   rad.addColorStop(0.90, 'rgba(214, 108, 18, 0.14)');
   rad.addColorStop(1.0, 'rgba(168, 76, 10, 0.0)');
   ctx.fillStyle = rad;
