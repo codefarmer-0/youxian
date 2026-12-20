@@ -93,11 +93,39 @@ export function sendJson(
 }
 
 export function getClientIp(req: http.IncomingMessage): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
+  const remote = req.socket.remoteAddress ?? 'unknown';
+  const clean = (value: string | undefined): string => {
+    const sanitized = (value ?? '')
+      .replace(/[\u0000-\u001F\u007F\s]/g, '')
+      .trim()
+      .slice(0, 64);
+    return sanitized;
+  };
+  const cleanRemote = clean(remote) || 'unknown';
+  const isLoopback =
+    remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (!isLoopback) return cleanRemote;
+
+  const lastNonEmpty = (value: string | string[] | undefined): string => {
+    const values = Array.isArray(value) ? value : value ? [value] : [];
+    for (let i = values.length - 1; i >= 0; i -= 1) {
+      const candidate = clean(values[i]);
+      if (candidate) return candidate;
+    }
+    return '';
+  };
+  const realIp = lastNonEmpty(req.headers['x-real-ip']);
+  if (realIp) return realIp;
+
+  const forwarded = Array.isArray(req.headers['x-forwarded-for'])
+    ? req.headers['x-forwarded-for'].join(',')
+    : req.headers['x-forwarded-for'];
+  const forwardedParts = typeof forwarded === 'string' ? forwarded.split(',') : [];
+  for (let i = forwardedParts.length - 1; i >= 0; i -= 1) {
+    const candidate = clean(forwardedParts[i]);
+    if (candidate) return candidate;
   }
-  return req.socket.remoteAddress ?? '127.0.0.1';
+  return cleanRemote;
 }
 
 export function getBearerToken(req: http.IncomingMessage): string | null {

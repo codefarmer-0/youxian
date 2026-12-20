@@ -531,10 +531,13 @@ export class RoomManager implements RoomApiHooks {
     return snap;
   }
 
-  public getRoomInfo(roomCode: string): RoomSnapshot {
+  public getRoomInfo(roomCode: string, viewerUserId?: string): RoomSnapshot {
     const room = this.roomsByCode.get(roomCode.trim());
     if (!room) {
       throw new HttpError(404, 'ROOM_NOT_FOUND', `Room ${roomCode} not found`);
+    }
+    if (room.config.clubId && viewerUserId) {
+      this.clubs.assertApprovedMember(room.config.clubId, viewerUserId);
     }
     return this.toRoomSnapshot(room);
   }

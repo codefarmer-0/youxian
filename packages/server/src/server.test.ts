@@ -29,6 +29,7 @@ import { createServerApp, type YouxianServerApp } from './app.js';
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, loadConfig } from './config.js';
 import { AppDatabase } from './db/database.js';
 import { hmacSha256Hex } from './utils/crypto.js';
+import { getClientIp } from './utils/http.js';
 
 interface ApiRes<T = unknown> {
   status: number;
@@ -351,6 +352,206 @@ test('Auth, JWT refresh rotation, WeChat/Phone adapters, and Anti-Addiction comp
     assert.equal(minorOrder.body.ok, false);
   } finally {
     await app.stop();
+  }
+});
+
+test('Phase-3 Round 1: proxy IP parsing trusts only loopback and uses authoritative rightmost headers', () => {
+  const makeReq = (remoteAddress: string, headers: Record<string, string | string[]>) =>
+    ({ socket: { remoteAddress }, headers }) as unknown as import('node:http').IncomingMessage;
+
+  assert.equal(
+    getClientIp(
+      makeReq('127.0.0.1', {
+        'x-forwarded-for': '1.2.3.4, 203.0.113.9',
+      })
+    ),
+    '203.0.113.9'
+  );
+  assert.equal(
+    getClientIp(
+      makeReq('::1', {
+        'x-real-ip': ['198.51.100.11', '198.51.100.12'],
+        'x-forwarded-for': '1.2.3.4, 203.0.113.9',
+      })
+    ),
+    '198.51.100.12'
+  );
+  assert.equal(
+    getClientIp(
+      makeReq('198.51.100.7', {
+        'x-real-ip': '203.0.113.1',
+        'x-forwarded-for': '1.2.3.4, 203.0.113.9',
+      })
+    ),
+    '198.51.100.7'
+  );
+  assert.equal(
+    getClientIp(
+      makeReq('::ffff:127.0.0.1', {
+        'x-forwarded-for': '  , 203.0.113.10  ',
+      })
+    ),
+    '203.0.113.10'
+  );
+});
+
+test('Phase-3 Round 1: player password login is locked per IP+username and username, then clears on success', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    const suffix = String(Date.now());
+    const firstUser = `r1lock${suffix.slice(-8)}`;
+    const firstPassword = 'Round1Pass123';
+    const registered = await api(baseUrl, 'POST', '/api/auth/register', {
+      body: { username: firstUser, password: firstPassword },
+    });
+    assert.equal(registered.status, 201);
+
+    for (let i = 0; i < 10; i += 1) {
+      const failed = await api(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: firstUser, password: `Wrong_${i}` },
+      });
+      assert.equal(failed.status, 401);
+    }
+    const locked = await api(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: firstUser, password: firstPassword },
+    });
+    assert.equal(locked.status, 429);
+    assert.equal(locked.body.ok, false);
+    if (!locked.body.ok) assert.equal(locked.body.code, 'LOGIN_RATE_LIMITED');
+
+    const secondUser = `r1clear${suffix.slice(-8)}`;
+    const secondPassword = 'Round1Pass456';
+    const secondRegistered = await api(baseUrl, 'POST', '/api/auth/register', {
+      body: { username: secondUser, password: secondPassword },
+    });
+    assert.equal(secondRegistered.status, 201);
+    for (let i = 0; i < 9; i += 1) {
+      const failed = await api(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: secondUser, password: `Wrong_${i}` },
+      });
+      assert.equal(failed.status, 401);
+    }
+    const success = await api(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: secondUser, password: secondPassword },
+    });
+    assert.equal(success.status, 200);
+    for (let i = 0; i < 10; i += 1) {
+      const failed = await api(baseUrl, 'POST', '/api/auth/login', {
+        body: { username: secondUser, password: `Wrong_after_clear_${i}` },
+      });
+      assert.equal(failed.status, 401);
+    }
+    const relocked = await api(baseUrl, 'POST', '/api/auth/login', {
+      body: { username: secondUser, password: secondPassword },
+    });
+    assert.equal(relocked.status, 429);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Phase-3 Round 1: private club room info requires membership and production 500 is sanitized', async () => {
+  const { app, baseUrl } = await startTestApp();
+  try {
+    const owner = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: 'Round1馆主' } }
+    );
+    const member = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: 'Round1成员' } }
+    );
+    const outsider = await api<{ tokens: { accessToken: string } }>(
+      baseUrl,
+      'POST',
+      '/api/auth/guest',
+      { body: { nickname: 'Round1旁观者' } }
+    );
+    assert.equal(owner.body.ok, true);
+    assert.equal(member.body.ok, true);
+    assert.equal(outsider.body.ok, true);
+    if (!owner.body.ok || !member.body.ok || !outsider.body.ok) return;
+
+    const ownerToken = owner.body.data.tokens.accessToken;
+    const memberToken = member.body.data.tokens.accessToken;
+    const club = await api<{ id: string }>(baseUrl, 'POST', '/api/clubs', {
+      token: ownerToken,
+      body: { name: 'Round1私密茶楼' },
+    });
+    assert.equal(club.status, 201);
+    assert.equal(club.body.ok, true);
+    if (!club.body.ok) return;
+    const clubId = club.body.data.id;
+    const join = await api(baseUrl, 'POST', `/api/clubs/${clubId}/join`, { token: memberToken });
+    assert.equal(join.status, 200);
+    const approve = await api(baseUrl, 'POST', `/api/clubs/${clubId}/members/${member.body.data.user.id}/review`, {
+      token: ownerToken,
+      body: { approve: true },
+    });
+    assert.equal(approve.status, 200);
+    const table = await api<{ roomCode: string }>(baseUrl, 'POST', `/api/clubs/${clubId}/tables`, {
+      token: ownerToken,
+      body: {},
+    });
+    assert.equal(table.status, 201);
+    assert.equal(table.body.ok, true);
+    if (!table.body.ok) return;
+
+    const denied = await api(baseUrl, 'GET', `/api/rooms/${table.body.data.roomCode}`, {
+      token: outsider.body.data.tokens.accessToken,
+    });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.ok, false);
+    if (!denied.body.ok) assert.equal(denied.body.code, 'NOT_CLUB_MEMBER');
+    const memberView = await api(baseUrl, 'GET', `/api/rooms/${table.body.data.roomCode}`, {
+      token: memberToken,
+    });
+    assert.equal(memberView.status, 200);
+    assert.equal(memberView.body.ok, true);
+  } finally {
+    await app.stop();
+  }
+
+  const production = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    nodeEnv: 'production',
+    adminApiKey: 'test-admin-key',
+  });
+  const productionInfo = await production.start();
+  try {
+    const registered = await api<{ tokens: { accessToken: string } }>(
+      productionInfo.baseUrl,
+      'POST',
+      '/api/auth/register',
+      { body: { username: `prod${String(Date.now()).slice(-8)}`, password: 'ProdPass123' } }
+    );
+    assert.equal(registered.status, 201);
+    assert.equal(registered.body.ok, true);
+    if (!registered.body.ok) return;
+    production.rooms.getRoomInfo = (() => {
+      throw new Error('SQLite constraint failed at /srv/private/users.sqlite');
+    }) as typeof production.rooms.getRoomInfo;
+    const internal = await api(
+      productionInfo.baseUrl,
+      'GET',
+      '/api/rooms/ROUND1',
+      { token: registered.body.data.tokens.accessToken }
+    );
+    assert.equal(internal.status, 500);
+    assert.equal(internal.body.ok, false);
+    if (!internal.body.ok) {
+      assert.equal(internal.body.code, 'INTERNAL_ERROR');
+      assert.equal(internal.body.message, '服务器内部错误，请稍后重试');
+      assert.equal(internal.body.message.includes('SQLite'), false);
+    }
+  } finally {
+    await production.stop();
   }
 });
 

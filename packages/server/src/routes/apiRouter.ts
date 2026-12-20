@@ -28,7 +28,7 @@ export interface RoomApiHooks {
     user: UserRow,
     options: { config?: Partial<RoomConfig>; clubId?: string }
   ): unknown;
-  getRoomInfo(roomCode: string): unknown;
+  getRoomInfo(roomCode: string, viewerUserId?: string): unknown;
   isSeatedInClub(userId: string, clubId: string): boolean;
   listLiveClubTables(clubId: string): ClubTableSummary[];
   getRuntimeStats(): {
@@ -71,27 +71,56 @@ async function readManagerHtml(): Promise<string | null> {
 }
 
 export function createApiHandler(ctx: ApiContext) {
-  const ADMIN_LOGIN_WINDOW_MS = 15 * 60_000;
+  const LOGIN_WINDOW_MS = 15 * 60_000;
   const ADMIN_LOGIN_MAX_FAILURES = 8;
+  const PLAYER_LOGIN_MAX_FAILURES = 10;
+  const MAX_TRACKED_LOGIN_KEYS = 5000;
   const adminLoginFailures = new Map<string, number[]>();
+  const playerLoginFailures = new Map<string, number[]>();
 
-  function pruneFailureWindow(key: string, now: number): number[] {
-    const arr = adminLoginFailures.get(key);
+  function pruneFailureWindow(store: Map<string, number[]>, key: string, now: number): number[] {
+    const arr = store.get(key);
     if (!arr || arr.length === 0) return [];
-    const cutoff = now - ADMIN_LOGIN_WINDOW_MS;
+    const cutoff = now - LOGIN_WINDOW_MS;
     const recent = arr.filter((ts) => ts > cutoff);
     if (recent.length === 0) {
-      adminLoginFailures.delete(key);
+      store.delete(key);
     } else if (recent.length !== arr.length) {
-      adminLoginFailures.set(key, recent);
+      store.set(key, recent);
     }
     return recent;
   }
 
+  function pruneFailureStore(store: Map<string, number[]>, now: number): void {
+    for (const key of store.keys()) pruneFailureWindow(store, key, now);
+    while (store.size > MAX_TRACKED_LOGIN_KEYS) {
+      const oldest = store.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      store.delete(oldest);
+    }
+  }
+
+  function recordFailure(store: Map<string, number[]>, keys: string[], now: number): void {
+    pruneFailureStore(store, now);
+    for (const key of keys) {
+      if (!store.has(key) && store.size >= MAX_TRACKED_LOGIN_KEYS) {
+        const oldest = store.keys().next().value as string | undefined;
+        if (oldest !== undefined) store.delete(oldest);
+      }
+      const recent = pruneFailureWindow(store, key, now);
+      recent.push(now);
+      store.set(key, recent);
+    }
+  }
+
   function assertAdminLoginNotRateLimited(clientIp: string, normalizedUsername: string): void {
     const now = Date.now();
-    const ipRecent = pruneFailureWindow(`ip:${clientIp}`, now);
-    const pairRecent = pruneFailureWindow(`pair:${clientIp}:${normalizedUsername}`, now);
+    const ipRecent = pruneFailureWindow(adminLoginFailures, `ip:${clientIp}`, now);
+    const pairRecent = pruneFailureWindow(
+      adminLoginFailures,
+      `pair:${clientIp}:${normalizedUsername}`,
+      now
+    );
     if (ipRecent.length >= ADMIN_LOGIN_MAX_FAILURES || pairRecent.length >= ADMIN_LOGIN_MAX_FAILURES) {
       throw new HttpError(
         429,
@@ -103,21 +132,38 @@ export function createApiHandler(ctx: ApiContext) {
 
   function recordAdminLoginFailure(clientIp: string, normalizedUsername: string): void {
     const now = Date.now();
-    if (adminLoginFailures.size > 5000) {
-      for (const k of adminLoginFailures.keys()) {
-        pruneFailureWindow(k, now);
-      }
-    }
-    for (const key of [`ip:${clientIp}`, `pair:${clientIp}:${normalizedUsername}`]) {
-      const recent = pruneFailureWindow(key, now);
-      recent.push(now);
-      adminLoginFailures.set(key, recent);
-    }
+    recordFailure(adminLoginFailures, [`ip:${clientIp}`, `pair:${clientIp}:${normalizedUsername}`], now);
   }
 
   function clearAdminLoginFailures(clientIp: string, normalizedUsername: string): void {
     adminLoginFailures.delete(`ip:${clientIp}`);
     adminLoginFailures.delete(`pair:${clientIp}:${normalizedUsername}`);
+  }
+
+  function assertPlayerLoginNotRateLimited(clientIp: string, normalizedUsername: string): void {
+    const now = Date.now();
+    const pairRecent = pruneFailureWindow(
+      playerLoginFailures,
+      `pair:${clientIp}:${normalizedUsername}`,
+      now
+    );
+    const userRecent = pruneFailureWindow(playerLoginFailures, `user:${normalizedUsername}`, now);
+    if (pairRecent.length >= PLAYER_LOGIN_MAX_FAILURES || userRecent.length >= PLAYER_LOGIN_MAX_FAILURES) {
+      throw new HttpError(429, 'LOGIN_RATE_LIMITED', '登录失败次数过多，请 15 分钟后再试');
+    }
+  }
+
+  function recordPlayerLoginFailure(clientIp: string, normalizedUsername: string): void {
+    recordFailure(
+      playerLoginFailures,
+      [`pair:${clientIp}:${normalizedUsername}`, `user:${normalizedUsername}`],
+      Date.now()
+    );
+  }
+
+  function clearPlayerLoginFailures(clientIp: string, normalizedUsername: string): void {
+    playerLoginFailures.delete(`pair:${clientIp}:${normalizedUsername}`);
+    playerLoginFailures.delete(`user:${normalizedUsername}`);
   }
 
   function requireAuth(req: http.IncomingMessage): UserRow {
@@ -339,7 +385,18 @@ export function createApiHandler(ctx: ApiContext) {
         if (!body.username || !body.password) {
           throw new HttpError(400, 'MISSING_FIELDS', 'username and password are required');
         }
-        const result = ctx.auth.loginWithPassword(body.username, body.password);
+        const normalizedUsername = String(body.username).trim().toLowerCase();
+        assertPlayerLoginNotRateLimited(clientIp, normalizedUsername);
+        let result: ReturnType<AuthService['loginWithPassword']>;
+        try {
+          result = ctx.auth.loginWithPassword(body.username, body.password);
+        } catch (err) {
+          if (err instanceof HttpError && (err.statusCode === 401 || err.code === 'INVALID_CREDENTIALS')) {
+            recordPlayerLoginFailure(clientIp, normalizedUsername);
+          }
+          throw err;
+        }
+        clearPlayerLoginFailures(clientIp, normalizedUsername);
         sendJson(res, 200, { ok: true, data: result }, ctx.config.corsOrigin);
         return;
       }
@@ -827,11 +884,11 @@ export function createApiHandler(ctx: ApiContext) {
 
       const roomInfoMatch = matchRoute('/api/rooms/:roomCode', pathname);
       if (method === 'GET' && roomInfoMatch) {
-        requireAuth(req);
+        const user = requireAuth(req);
         sendJson(
           res,
           200,
-          { ok: true, data: ctx.rooms.getRoomInfo(roomInfoMatch.params.roomCode) },
+          { ok: true, data: ctx.rooms.getRoomInfo(roomInfoMatch.params.roomCode, user.id) },
           ctx.config.corsOrigin
         );
         return;
@@ -1136,10 +1193,20 @@ export function createApiHandler(ctx: ApiContext) {
         return;
       }
       const message = err instanceof Error ? err.message : 'Internal server error';
+      console.error('[api] unexpected error', {
+        method,
+        path: pathname,
+        error: message,
+      });
       sendJson(
         res,
         500,
-        { ok: false, code: 'INTERNAL_ERROR', message },
+        {
+          ok: false,
+          code: 'INTERNAL_ERROR',
+          message:
+            ctx.config.nodeEnv === 'production' ? '服务器内部错误，请稍后重试' : message,
+        },
         ctx.config.corsOrigin
       );
     }
