@@ -1,6 +1,7 @@
 import type { AuthResponse, RealNameStatus, UserProfile } from '@youxian/shared';
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, type ServerConfig } from '../config.js';
 import type { AppDatabase, UserRow } from '../db/database.js';
+import { getChinaDateInfo, getChinaDateStr } from '../utils/chinaTime.js';
 import {
   hashPassword,
   randomDigits,
@@ -101,11 +102,14 @@ export function toUserProfile(row: UserRow): UserProfile {
   };
 }
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+function todayStr(nowMs = Date.now()): string {
+  return getChinaDateStr(nowMs);
 }
 
-function parseChineseIdCard(idCard: string): { valid: boolean; birthYear: number; age: number } {
+function parseChineseIdCard(
+  idCard: string,
+  nowMs = Date.now()
+): { valid: boolean; birthYear: number; age: number } {
   const trimmed = idCard.trim().toUpperCase();
   if (!/^\d{17}[\dX]$/.test(trimmed)) {
     return { valid: false, birthYear: 0, age: 0 };
@@ -113,19 +117,25 @@ function parseChineseIdCard(idCard: string): { valid: boolean; birthYear: number
   const year = Number.parseInt(trimmed.slice(6, 10), 10);
   const month = Number.parseInt(trimmed.slice(10, 12), 10);
   const day = Number.parseInt(trimmed.slice(12, 14), 10);
+  const chinaNow = getChinaDateInfo(nowMs);
+  const date = new Date(Date.UTC(year, month - 1, day));
   if (
     year < 1900 ||
-    year > new Date().getFullYear() ||
+    year > chinaNow.year ||
     month < 1 ||
     month > 12 ||
     day < 1 ||
-    day > 31
+    day > 31 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    year > chinaNow.year ||
+    (year === chinaNow.year && (month > chinaNow.month || (month === chinaNow.month && day > chinaNow.day)))
   ) {
     return { valid: false, birthYear: 0, age: 0 };
   }
-  const now = new Date();
-  let age = now.getFullYear() - year;
-  if (now.getMonth() + 1 < month || (now.getMonth() + 1 === month && now.getDate() < day)) {
+  let age = chinaNow.year - year;
+  if (chinaNow.month < month || (chinaNow.month === month && chinaNow.day < day)) {
     age -= 1;
   }
   return { valid: true, birthYear: year, age };
@@ -438,7 +448,12 @@ export class AuthService {
     return this.requireActiveUser(payload.sub);
   }
 
-  public verifyRealName(userId: string, realName: string, idCard: string): RealNameComplianceStatus {
+  public verifyRealName(
+    userId: string,
+    realName: string,
+    idCard: string,
+    nowMs = Date.now()
+  ): RealNameComplianceStatus {
     const user = this.requireActiveUser(userId);
     if (this.config.nodeEnv === 'production') {
       throw new HttpError(503, 'VERIFICATION_UNAVAILABLE', '实名认证服务暂未开放');
@@ -447,7 +462,7 @@ export class AuthService {
     if (cleanName.length < 2 || cleanName.length > 20) {
       throw new HttpError(400, 'INVALID_REAL_NAME', 'Real name must be 2-20 characters');
     }
-    const parsed = parseChineseIdCard(idCard);
+    const parsed = parseChineseIdCard(idCard, nowMs);
     if (!parsed.valid) {
       throw new HttpError(400, 'INVALID_ID_CARD', 'Invalid 18-digit resident ID card number');
     }
@@ -480,12 +495,13 @@ export class AuthService {
       )
       .run(user.id, Date.now());
 
-    return this.getComplianceStatus(user.id);
+    return this.getComplianceStatus(user.id, nowMs);
   }
 
-  public getComplianceStatus(userId: string, nowDate = new Date()): RealNameComplianceStatus {
+  public getComplianceStatus(userId: string, nowMs = Date.now()): RealNameComplianceStatus {
     const user = this.requireActiveUser(userId);
-    const today = todayStr();
+    const chinaNow = getChinaDateInfo(nowMs);
+    const today = chinaNow.today;
     const playedToday = user.last_play_date === today ? user.daily_play_minutes : 0;
     const realNameStatus = getRealNameStatus(user);
 
@@ -517,8 +533,8 @@ export class AuthService {
     }
 
     if (user.is_minor === 1) {
-      const day = nowDate.getDay();
-      const hour = nowDate.getHours();
+      const day = chinaNow.dayOfWeek;
+      const hour = chinaNow.hour;
       const allowedWindow = (day === 0 || day === 5 || day === 6) && hour === 20;
       const remaining = Math.max(0, 60 - playedToday);
       if (!allowedWindow || remaining <= 0) {

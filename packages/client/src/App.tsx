@@ -562,15 +562,28 @@ export const App: React.FC = () => {
     setOnlineShopItems(items.status === 'fulfilled' ? items.value.map(shopItemToVM) : []);
   }, [refreshRewards]);
 
-  // Keep existing reward calendars: online uses UTC, offline uses device-local dates.
-  const resetLabel = appMode === 'online' ? '北京时间 08:00 刷新' : '本地时间 00:00 刷新';
+  // Reward calendars use the service's UTC+8 business day, independent of device timezone.
+  const resetLabel = appMode === 'online' ? '北京时间 00:00 刷新' : '本地时间 00:00 刷新';
   useEffect(() => {
     if (!appMode) return;
     let timer: number;
     const schedule = () => {
       window.clearTimeout(timer);
       const next = new Date();
-      if (appMode === 'online') next.setUTCHours(24, 0, 0, 0);
+      if (appMode === 'online') {
+        const chinaOffsetMs = 8 * 60 * 60 * 1000;
+        const chinaNow = new Date(Date.now() + chinaOffsetMs);
+        const nextChinaMidnight = Date.UTC(
+          chinaNow.getUTCFullYear(),
+          chinaNow.getUTCMonth(),
+          chinaNow.getUTCDate() + 1,
+          0,
+          0,
+          0,
+          0,
+        ) - chinaOffsetMs;
+        next.setTime(nextChinaMidnight);
+      }
       else next.setHours(24, 0, 0, 0);
       timer = window.setTimeout(sync, Math.max(100, next.getTime() - Date.now() + 100));
     };

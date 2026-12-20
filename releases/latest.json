@@ -1,18 +1,18 @@
 {
-  "version": "2.11.41",
-  "versionCode": 61,
+  "version": "2.11.42",
+  "versionCode": 62,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Phase-3 Round 1 服务端安全与隐私加固",
-    "修复反代 IP 限流伪造与玩家密码登录防爆破锁定",
-    "亲友圈私密房查询权限校验与生产 500 错误脱敏"
+    "Phase-3 Round 2 时区、茶楼安全与联机弹窗精修",
+    "统一北京时间 00:00 刷新与未成年人合规窗口",
+    "修复 4 个联机弹窗关窗按钮遮挡及茶楼配置清洗与上限"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=8c3782969387",
-  "sizeBytes": 6742403,
-  "sha256": "8c3782969387fb67070049a60e801ec7ec69635d022e18b453776bae9fd5217d",
-  "builtAt": "2026-12-20T05:29:14Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=4046a27915dd",
+  "sizeBytes": 6742479,
+  "sha256": "4046a27915dda1598e47a65ebf83b543d0997c7bc660678d11fca25439c197f3",
+  "builtAt": "2026-12-20T05:52:04Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

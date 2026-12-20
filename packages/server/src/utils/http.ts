@@ -114,9 +114,6 @@ export function getClientIp(req: http.IncomingMessage): string {
     }
     return '';
   };
-  const realIp = lastNonEmpty(req.headers['x-real-ip']);
-  if (realIp) return realIp;
-
   const forwarded = Array.isArray(req.headers['x-forwarded-for'])
     ? req.headers['x-forwarded-for'].join(',')
     : req.headers['x-forwarded-for'];
@@ -125,6 +122,8 @@ export function getClientIp(req: http.IncomingMessage): string {
     const candidate = clean(forwardedParts[i]);
     if (candidate) return candidate;
   }
+  const realIp = lastNonEmpty(req.headers['x-real-ip']);
+  if (realIp) return realIp;
   return cleanRemote;
 }
 

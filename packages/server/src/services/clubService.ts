@@ -11,6 +11,7 @@ import {
 import type { AppDatabase } from '../db/database.js';
 import { randomDigits, randomId } from '../utils/crypto.js';
 import { HttpError, parsePositiveIntLimit } from '../utils/http.js';
+import { sanitizeRoomConfig } from '../utils/roomConfig.js';
 import type { EconomyService } from './economyService.js';
 
 export class ClubService {
@@ -25,6 +26,13 @@ export class ClubService {
     notice = '',
     defaultConfig?: Partial<RoomConfig>
   ): ClubInfo {
+    const activeOwnedCount = this.db.db
+      .prepare("SELECT COUNT(*) AS count FROM clubs WHERE owner_id = ? AND status = 'active'")
+      .get(ownerId) as { count: number };
+    if (activeOwnedCount.count >= 5) {
+      throw new HttpError(400, 'CLUB_LIMIT_REACHED', '每位玩家最多可创建 5 个茶楼');
+    }
+
     const cleanName = String(name ?? '')
       .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
       .replace(/\s+/g, ' ')
@@ -61,12 +69,10 @@ export class ClubService {
       clubCode = randomDigits(6);
     }
 
-    const mergedConfig: RoomConfig = {
-      ...DEFAULT_ROOM_CONFIG,
-      ...(defaultConfig ?? {}),
-      roomMode: 'CLUB',
-      clubId: id,
-    };
+    const mergedConfig = sanitizeRoomConfig(
+      { ...DEFAULT_ROOM_CONFIG, ...(defaultConfig ?? {}) },
+      { roomMode: 'CLUB', clubId: id }
+    );
 
     const now = Date.now();
     this.db.transaction(() => {
@@ -129,12 +135,7 @@ export class ClubService {
       ownerNickname: r.owner_nickname,
       notice: r.notice,
       memberCount: r.member_count,
-      defaultConfig: {
-        ...DEFAULT_ROOM_CONFIG,
-        ...(JSON.parse(r.default_rules_json) as Partial<RoomConfig>),
-        roomMode: 'CLUB',
-        clubId: r.id,
-      },
+      defaultConfig: this.readDefaultConfig(r.default_rules_json, r.id),
       myRole: r.my_role.toUpperCase() as ClubMember['role'],
       myStatus: r.my_status.toUpperCase() as ClubMember['status'],
       createdAt: new Date(r.created_at).toISOString(),
@@ -221,16 +222,21 @@ export class ClubService {
       ownerNickname: r.owner_nickname,
       notice: r.notice,
       memberCount: r.member_count,
-      defaultConfig: {
-        ...DEFAULT_ROOM_CONFIG,
-        ...(JSON.parse(r.default_rules_json) as Partial<RoomConfig>),
-        roomMode: 'CLUB',
-        clubId: r.id,
-      },
+      defaultConfig: this.readDefaultConfig(r.default_rules_json, r.id),
       myRole,
       myStatus,
       createdAt: new Date(r.created_at).toISOString(),
     };
+  }
+
+  private readDefaultConfig(rawJson: string, clubId: string): RoomConfig {
+    let parsed: unknown = {};
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      parsed = {};
+    }
+    return sanitizeRoomConfig(parsed, { roomMode: 'CLUB', clubId });
   }
 
   public getClubDetails(clubId: string, viewerId: string, liveTables?: ClubTableSummary[]) {
@@ -461,10 +467,13 @@ export class ClubService {
     }>;
 
     return rows.map((r) => {
-      const cfg = {
-        ...DEFAULT_ROOM_CONFIG,
-        ...(JSON.parse(r.rules_json) as Partial<RoomConfig>),
-      };
+      let parsed: unknown = {};
+      try {
+        parsed = JSON.parse(r.rules_json);
+      } catch {
+        parsed = {};
+      }
+      const cfg = sanitizeRoomConfig(parsed, { roomMode: 'CLUB', clubId });
       return {
         roomId: r.id,
         roomCode: r.room_code,

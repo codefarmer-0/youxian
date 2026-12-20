@@ -30,6 +30,8 @@ import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, loadConfig } from './config.js';
 import { AppDatabase } from './db/database.js';
 import { hmacSha256Hex } from './utils/crypto.js';
 import { getClientIp } from './utils/http.js';
+import { getChinaDateInfo, getChinaDateStr } from './utils/chinaTime.js';
+import { sanitizeRoomConfig } from './utils/roomConfig.js';
 
 interface ApiRes<T = unknown> {
   status: number;
@@ -355,7 +357,85 @@ test('Auth, JWT refresh rotation, WeChat/Phone adapters, and Anti-Addiction comp
   }
 });
 
-test('Phase-3 Round 1: proxy IP parsing trusts only loopback and uses authoritative rightmost headers', () => {
+test('Phase-3 Round 2: UTC+8 business dates, strict club config, minor window, and calendar validation', async () => {
+  const midnight = Date.UTC(2026, 11, 19, 16, 0, 0);
+  assert.equal(getChinaDateStr(midnight), '2026-12-20');
+  assert.deepEqual(getChinaDateInfo(midnight), {
+    today: '2026-12-20',
+    yesterday: '2026-12-19',
+    dayOfWeek: 0,
+    hour: 0,
+    year: 2026,
+    month: 12,
+    day: 20,
+  });
+
+  const cfg = sanitizeRoomConfig(
+    {
+      totalRounds: 99,
+      baseScore: 999,
+      scoreCap: 17,
+      xingMode: 'EVIL',
+      allowAiFill: 'yes',
+      turnTimeoutSec: 999,
+      roomMode: 'FRIEND',
+      clubId: 'forged',
+      ignored: 'drop-me',
+    },
+    { roomMode: 'CLUB', clubId: 'club_test' },
+  );
+  assert.equal(cfg.totalRounds, 8);
+  assert.equal(cfg.roomMode, 'CLUB');
+  assert.equal(cfg.clubId, 'club_test');
+  assert.equal((cfg as unknown as Record<string, unknown>).ignored, undefined);
+  assert.ok(cfg.turnTimeoutSec <= 60);
+
+  const { app } = await startTestApp();
+  try {
+    const guest = app.auth.guestLogin('时区测试');
+    const fridayEveningUtc = Date.UTC(2026, 11, 18, 12, 30, 0);
+    const verified = app.auth.verifyRealName(
+      guest.user.id,
+      '小明',
+      '430223202001011234',
+      fridayEveningUtc,
+    );
+    assert.equal(verified.isMinor, true);
+    assert.equal(verified.canPlayNow, true);
+    const outsideWindow = app.auth.getComplianceStatus(guest.user.id, Date.UTC(2026, 11, 18, 11, 30, 0));
+    assert.equal(outsideWindow.canPlayNow, false);
+
+    const invalidGuest = app.auth.guestLogin('日期测试');
+    assert.throws(
+      () => app.auth.verifyRealName(invalidGuest.user.id, '小明', '430223200002311234', fridayEveningUtc),
+      (err: unknown) => (err as { code?: string }).code === 'INVALID_ID_CARD',
+    );
+    assert.throws(
+      () => app.auth.verifyRealName(invalidGuest.user.id, '小明', '430223200102291234', fridayEveningUtc),
+      (err: unknown) => (err as { code?: string }).code === 'INVALID_ID_CARD',
+    );
+    const leap = app.auth.verifyRealName(invalidGuest.user.id, '小明', '430223200002291234', fridayEveningUtc);
+    assert.equal(leap.verified, true);
+
+    for (let i = 0; i < 5; i += 1) {
+      const club = app.clubs.createClub(guest.user.id, `测试茶楼${i + 1}`, '', {
+        totalRounds: 16,
+        scoreCap: 256,
+        xingMode: 'GEN_XING',
+      });
+      assert.equal(club.defaultConfig.totalRounds, 16);
+      assert.equal(club.defaultConfig.roomMode, 'CLUB');
+    }
+    assert.throws(
+      () => app.clubs.createClub(guest.user.id, '第六茶楼'),
+      (err: unknown) => (err as { code?: string }).code === 'CLUB_LIMIT_REACHED',
+    );
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Phase-3 Round 2: Apache proxy IP parsing trusts only loopback and prefers rightmost XFF', () => {
   const makeReq = (remoteAddress: string, headers: Record<string, string | string[]>) =>
     ({ socket: { remoteAddress }, headers }) as unknown as import('node:http').IncomingMessage;
 
@@ -374,7 +454,7 @@ test('Phase-3 Round 1: proxy IP parsing trusts only loopback and uses authoritat
         'x-forwarded-for': '1.2.3.4, 203.0.113.9',
       })
     ),
-    '198.51.100.12'
+    '203.0.113.9'
   );
   assert.equal(
     getClientIp(
@@ -392,6 +472,15 @@ test('Phase-3 Round 1: proxy IP parsing trusts only loopback and uses authoritat
       })
     ),
     '203.0.113.10'
+  );
+  assert.equal(
+    getClientIp(
+      makeReq('127.0.0.1', {
+        'x-forwarded-for': ' , ',
+        'x-real-ip': '198.51.100.12',
+      })
+    ),
+    '198.51.100.12'
   );
 });
 

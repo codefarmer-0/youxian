@@ -9,6 +9,7 @@ import type {
 } from '@youxian/shared';
 import { TEST_MAX_GOLD, TEST_MAX_YUANBAO, type ServerConfig } from '../config.js';
 import type { AppDatabase } from '../db/database.js';
+import { getChinaDateInfo } from '../utils/chinaTime.js';
 import { hmacSha256Hex, randomDigits, randomId, timingSafeEqualStr } from '../utils/crypto.js';
 import { HttpError, parsePositiveIntLimit } from '../utils/http.js';
 
@@ -154,12 +155,8 @@ class HmacPaymentAdapter implements PaymentGatewayAdapter {
   }
 }
 
-function rewardDates() {
-  const now = Date.now();
-  return {
-    today: new Date(now).toISOString().slice(0, 10),
-    yesterday: new Date(now - 86400_000).toISOString().slice(0, 10),
-  };
+function rewardDates(nowMs = Date.now()) {
+  return getChinaDateInfo(nowMs);
 }
 
 export class EconomyService {

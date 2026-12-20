@@ -214,7 +214,9 @@ export const ModalShell: React.FC<{
               color: '#e6cfa0',
               paddingBottom: isShort ? 3 : 6,
               borderBottom: '1px solid rgba(245, 203, 92, 0.24)',
-              margin: '0 16px',
+              margin: '0 52px 0 16px',
+              paddingLeft: isNarrowW ? 4 : 12,
+              paddingRight: isNarrowW ? 4 : 12,
               overflowWrap: 'anywhere',
               flexShrink: 0,
             }}
@@ -272,7 +274,17 @@ export const ModalShell: React.FC<{
           <div
             data-modal-scroll=""
             style={{
-              padding: isShort ? '8px 14px 12px' : '12px 16px 14px',
+              padding: subtitle
+                ? isShort
+                  ? '8px 14px 12px'
+                  : '12px 16px 14px'
+                : !hideClose
+                  ? isShort
+                    ? '18px 14px 12px'
+                    : '20px 16px 14px'
+                  : isShort
+                    ? '8px 14px 12px'
+                    : '12px 16px 14px',
               overflowY: 'auto',
               overscrollBehavior: 'contain',
               WebkitOverflowScrolling: 'touch',
