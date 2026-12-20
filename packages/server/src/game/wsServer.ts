@@ -23,6 +23,10 @@ export function attachWebSocketServer(params: {
   const { server, config, auth, rooms } = params;
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 * 1024 });
   const wsLimiter = new SlidingWindowRateLimiter(config.wsRateLimitPerSec, 1000);
+  // Heartbeats are cheap and may legitimately arrive in bursts while several
+  // clients recover together. Keep a generous per-key ceiling while leaving
+  // business actions on the stricter configured limiter below.
+  const pingLimiter = new SlidingWindowRateLimiter(100, 1000);
   const tracked = new Set<TrackedSocket>();
 
   wss.on('error', (err) => {
@@ -125,16 +129,6 @@ export function attachWebSocketServer(params: {
 
     ws.on('message', (rawData) => {
       entry.lastPongAt = Date.now();
-      const rateKey = entry.userId ?? req.socket.remoteAddress ?? 'anon';
-      if (!wsLimiter.allow(`ws:${rateKey}`)) {
-        safeSend(ws, {
-          type: 'ERROR',
-          code: 'RATE_LIMITED',
-          message: 'Too many WebSocket actions per second',
-        });
-        return;
-      }
-
       let parsed: unknown;
       try {
         const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
@@ -152,11 +146,22 @@ export function attachWebSocketServer(params: {
         return;
       }
       const msg = parsed as ClientMessage;
+      const rateKey = entry.userId ?? req.socket.remoteAddress ?? 'anon';
 
       try {
         if (msg.type === 'PING') {
+          if (!pingLimiter.allow(`ping:${rateKey}`)) return;
           const ts = typeof msg.ts === 'number' && Number.isFinite(msg.ts) ? msg.ts : Date.now();
           safeSend(ws, { type: 'PONG', ts, serverTime: Date.now() });
+          return;
+        }
+
+        if (!wsLimiter.allow(`ws:${rateKey}`)) {
+          safeSend(ws, {
+            type: 'ERROR',
+            code: 'RATE_LIMITED',
+            message: 'Too many WebSocket actions per second',
+          });
           return;
         }
 

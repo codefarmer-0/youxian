@@ -1420,7 +1420,7 @@ export class Lobby3DScene {
     this.ownedGeometries.push(tileGeom);
 
     this.heroTilesGroup = new THREE.Group();
-    this.heroTilesGroup.position.set(0, 1.46, 0.36);
+    this.heroTilesGroup.position.set(0, 1.58, 0.36);
     this.scene.add(this.heroTilesGroup);
 
     const specs: { value: number; x: number; y: number; z: number; rotY: number; rotZ: number; phase: number }[] = [

@@ -851,10 +851,10 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
 
   // 1. 绝张短路前先检查公开碰/臭偎的第 4 张升级风险。
   // 手牌中持有最后一张时 unseen===0，但打出它仍会送对手明跑，不能判作绝对安全。
-  // Gold 固定种子场保留原有 HARD 弃牌线路，普通对局启用双龙/暗坎新增防守。
+  // HARD AI 在所有房间模式启用双龙/暗坎新增防守，避免金币场出现规则降级。
   const specialDefenseEnabled =
     ctx.difficulty === undefined ||
-    (ctx.difficulty === 'HARD' && ctx.config.roomMode !== 'GOLD');
+    ctx.difficulty === 'HARD';
   const openUpgradeRisk = specialDefenseEnabled && ctx.config.autoWinSpecialHand && ctx.opponentProfiles.some(
     (opp) => opp.tiPaoCount >= 1 && opp.openDoubleDragonCodes.has(code),
   );
@@ -877,7 +877,7 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
     risk -= 24;
   } else if (unseen === 2) {
     risk += 4;
-  } else {
+  } else if (unseen >= 3) {
     // 3+ 张未见（生张）：他人手握对子/手坎概率高，极易放碰/放跑/点炮
     risk += 26 + (redRisk ? 14 : 0) + (rank >= 3 && rank <= 8 ? 5 : 0);
   }
@@ -918,7 +918,7 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
     // autoWinSpecialHand 开启时，对手已有一提/跑后，公开碰或臭偎同牌
     // 再打出一张会直接送其明跑并触发双龙终局，优先级高于普通生张风险。
     if (ctx.config.autoWinSpecialHand && opp.tiPaoCount >= 1) {
-      if (opp.openDoubleDragonCodes.has(code)) {
+      if (opp.openDoubleDragonCodes.has(code) && unseen > 0) {
         risk += unseen >= 2 ? 150 : 72;
       } else if (opp.hasHiddenTripletRisk && unseen >= 2) {
         // 暗坎/暗扫的牌码不可见，只能按公开剩余张数做不泄密的保守抬升。

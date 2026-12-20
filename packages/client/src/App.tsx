@@ -2423,7 +2423,7 @@ export const App: React.FC = () => {
           style={{
             position: 'fixed',
             left: '50%',
-            bottom: activeTable ? 86 : 18,
+            bottom: activeTable ? 86 : 84,
             transform: 'translateX(-50%)',
             zIndex: 91,
             display: 'flex',

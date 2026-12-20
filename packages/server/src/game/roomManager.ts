@@ -70,6 +70,7 @@ interface InternalRoom {
   dissolveVote: DissolveVoteState | null;
   nextRoundReadySeats: Set<SeatIndex>;
   createdAt: number;
+  lastActivityAt: number;
   startedAt: number | null;
   persisted: boolean;
   currentRoundSeed: number;
@@ -195,6 +196,7 @@ export class RoomManager implements RoomApiHooks {
   private readonly chatVoiceLastSent = new Map<string, number>();
   private readonly chatPropLastSent = new Map<string, number>();
   private lastChatCooldownCleanupAt = 0;
+  private readonly waitingRoomSweepTimer: ReturnType<typeof setInterval>;
   private readonly matchQueues: Record<GoldTier, QueueEntry[]> = {
     BEGINNER: [],
     INTERMEDIATE: [],
@@ -208,7 +210,11 @@ export class RoomManager implements RoomApiHooks {
     private readonly clubs: ClubService,
     private readonly ops: OpsService,
     private readonly db: AppDatabase
-  ) {}
+  ) {
+    const intervalMs = Math.max(25, Math.min(this.config.waitingRoomIdleTtlMs, 60_000));
+    this.waitingRoomSweepTimer = setInterval(() => this.sweepIdleWaitingRooms(), intervalMs);
+    this.waitingRoomSweepTimer.unref?.();
+  }
 
   public registerConnection(userId: string, conn: ClientConnection): { activeRoomCode?: string } {
     const prev = this.connections.get(userId);
@@ -223,6 +229,7 @@ export class RoomManager implements RoomApiHooks {
     if (activeRoomCode) {
       const room = this.roomsByCode.get(activeRoomCode);
       if (room && room.status !== 'FINISHED') {
+        this.touchRoom(room);
         const seat = this.findUserSeat(room, userId);
         if (seat !== null && room.players[seat]) {
           const wasOffline = !room.players[seat]!.isOnline;
@@ -492,6 +499,7 @@ export class RoomManager implements RoomApiHooks {
       dissolveVote: null,
       nextRoundReadySeats: new Set(),
       createdAt: now,
+      lastActivityAt: now,
       startedAt: null,
       persisted: false,
       currentRoundSeed: 0,
@@ -545,6 +553,7 @@ export class RoomManager implements RoomApiHooks {
 
     // Reconnect if already seated
     const alreadySeat = this.findUserSeat(room, user.id);
+    this.touchRoom(room);
     if (alreadySeat !== null) {
       room.players[alreadySeat]!.isOnline = this.connections.has(user.id);
       this.userRoomCode.set(user.id, room.roomCode);
@@ -1396,7 +1405,29 @@ export class RoomManager implements RoomApiHooks {
     });
   }
 
+  public sweepIdleWaitingRooms(now = Date.now()): number {
+    const ttl = Math.max(1, this.config.waitingRoomIdleTtlMs);
+    let dissolved = 0;
+    for (const room of [...this.roomsByCode.values()]) {
+      if (room.status !== 'WAITING' || now - room.lastActivityAt < ttl) continue;
+      this.broadcastToRoom(room, {
+        type: 'DISSOLVE_UPDATE',
+        vote: null,
+        dissolved: true,
+        settledRounds: 0,
+      });
+      this.destroyRoom(room);
+      dissolved += 1;
+    }
+    return dissolved;
+  }
+
+  private touchRoom(room: InternalRoom): void {
+    if (room.status === 'WAITING') room.lastActivityAt = Date.now();
+  }
+
   public shutdown(): void {
+    clearInterval(this.waitingRoomSweepTimer);
     for (const tier of ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const) {
       for (const entry of this.matchQueues[tier]) {
         clearTimeout(entry.timer);
@@ -1507,6 +1538,7 @@ export class RoomManager implements RoomApiHooks {
       dissolveVote: null,
       nextRoundReadySeats: new Set(),
       createdAt: now,
+      lastActivityAt: now,
       startedAt: null,
       persisted: false,
       currentRoundSeed: 0,
@@ -2306,6 +2338,7 @@ export class RoomManager implements RoomApiHooks {
     if (roomId !== undefined && room.roomId !== roomId) {
       throw new HttpError(409, 'STALE_ROOM', '房间已变更，请在当前房间重新操作');
     }
+    this.touchRoom(room);
     return room;
   }
 

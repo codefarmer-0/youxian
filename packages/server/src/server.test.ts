@@ -1103,16 +1103,73 @@ test('WS turn-timeout auto-trusteeship and action rate limiting', async () => {
     assert.equal(autoPlayTriggered, true, 'Server must trigger auto-play trusteeship on human turn timeout');
     assert.equal(settledRound, true, 'Round must complete after auto-play trusteeship');
 
-    // Verify WS rate limiter triggers RATE_LIMITED on rapid ping burst
-    for (let i = 0; i < 15; i += 1) {
-      client.send({ type: 'PING', ts: i });
-    }
+    // PING heartbeats use an independent limiter and must not consume business action quota.
+    for (let i = 0; i < 15; i += 1) client.send({ type: 'PING', ts: i });
+    const pong = await client.waitFor<Extract<ServerMessage, { type: 'PONG' }>>(
+      (m) => m.type === 'PONG' && m.ts === 14,
+      2000
+    );
+    assert.equal(pong.ts, 14);
+    // Business messages still use wsLimiter and are rate-limited independently.
+    for (let i = 0; i < 40; i += 1) client.send({ type: 'RECONNECT_SYNC' });
     const rateLimited = await client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
       (m) => m.type === 'ERROR' && m.code === 'RATE_LIMITED',
       2000
     );
     assert.equal(rateLimited.code, 'RATE_LIMITED');
 
+    await client.close();
+  } finally {
+    await app.stop();
+  }
+});
+
+test('Round 4 waiting rooms expire cleanly and release all mappings', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    waitingRoomIdleTtlMs: 50,
+    testMaxAssets: true,
+  });
+  const started = await app.start();
+  try {
+    const auth = await api<{
+      user: { id: string };
+      tokens: { accessToken: string };
+    }>(started.baseUrl, 'POST', '/api/auth/guest', { body: { nickname: 'TTL房主' } });
+    assert.equal(auth.body.ok, true);
+    if (!auth.body.ok) return;
+    const client = await WsTestClient.connect(started.wsUrl);
+    client.send({ type: 'AUTH', token: auth.body.data.tokens.accessToken });
+    await client.waitFor((m) => m.type === 'AUTH_OK');
+    client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4 } });
+    const waiting = await client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    const roomCode = waiting.room.roomCode;
+    const internals = app.rooms as unknown as {
+      roomsByCode: Map<string, unknown>;
+      userRoomCode: Map<string, string>;
+    };
+    assert.equal(internals.roomsByCode.has(roomCode), true);
+    assert.equal(internals.userRoomCode.get(auth.body.data.user.id), roomCode);
+
+    const dissolved = app.rooms.sweepIdleWaitingRooms(Date.now() + 1000);
+    assert.equal(dissolved, 1);
+    const notice = await client.waitFor<Extract<ServerMessage, { type: 'DISSOLVE_UPDATE' }>>(
+      (m) => m.type === 'DISSOLVE_UPDATE' && m.dissolved === true
+    );
+    assert.equal(notice.dissolved, true);
+    assert.equal(internals.roomsByCode.has(roomCode), false);
+    assert.equal(internals.userRoomCode.has(auth.body.data.user.id), false);
+    assert.throws(() => app.rooms.getRoomInfo(roomCode));
+
+    client.send({ type: 'CREATE_ROOM', config: { totalRounds: 4 } });
+    const replacement = await client.waitFor<Extract<ServerMessage, { type: 'ROOM_STATE' }>>(
+      (m) => m.type === 'ROOM_STATE' && m.room.status === 'WAITING'
+    );
+    assert.notEqual(replacement.room.roomCode, roomCode);
     await client.close();
   } finally {
     await app.stop();

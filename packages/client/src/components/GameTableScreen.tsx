@@ -3019,6 +3019,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
   const isShortActionScreen = vp.height <= 420;
   const compactSidePortrait = vp.isNarrowPortrait && (vp.width <= 340 || vp.height <= 600);
+  const sideMeldRow = vp.height <= 420 || vp.isNarrowPortrait;
   const compactTools = !vp.isNarrowPortrait && vp.width < 620 && !isHand3D;
   const toolStyle: React.CSSProperties = {
     minHeight: vp.isUltraShort ? 40 : 44, minWidth: 44, padding: compactTools ? '4px' : '5px 8px', fontSize: 12, whiteSpace: 'nowrap',
@@ -4663,7 +4664,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <div
               style={{
                 display: 'flex',
-                flexDirection: vp.height <= 420 ? 'row' : 'column',
+                flexDirection: sideMeldRow ? 'row' : 'column',
                 alignItems: 'flex-start',
                 gap: compactSidePortrait ? 6 : 4,
                 paddingTop: compactSidePortrait ? 4 : 0,
@@ -4680,16 +4681,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <span
                   className="meld-river-divider"
                   aria-hidden="true"
-                  style={vp.height <= 420 ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
+                  style={sideMeldRow ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
                 />
               )}
               <DiscardStrip
                 tiles={leftSeat.discards}
                 seatIndex={leftSeat.seatIndex}
                 latestTileKey={latestRiverTileKey}
-                maxShow={vp.height <= 420 ? 6 : 8}
+                maxShow={sideMeldRow ? 6 : 8}
                 matchTile={selectedTileObj}
-                compactSide={vp.height <= 420}
+                compactSide={sideMeldRow}
               />
             </div>
           )}
@@ -4973,8 +4974,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <div
               style={{
                 display: 'flex',
-                flexDirection: vp.height <= 420 ? 'row-reverse' : 'column',
-                alignItems: vp.height <= 420 ? 'flex-start' : 'flex-end',
+                flexDirection: sideMeldRow ? 'row-reverse' : 'column',
+                alignItems: sideMeldRow ? 'flex-start' : 'flex-end',
                 gap: compactSidePortrait ? 6 : 4,
                 paddingTop: compactSidePortrait ? 4 : 0,
               }}
@@ -4990,16 +4991,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <span
                   className="meld-river-divider"
                   aria-hidden="true"
-                  style={vp.height <= 420 ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
+                  style={sideMeldRow ? { width: 1, height: 42 } : { width: '72%', height: 1 }}
                 />
               )}
               <DiscardStrip
                 tiles={rightSeat.discards}
                 seatIndex={rightSeat.seatIndex}
                 latestTileKey={latestRiverTileKey}
-                maxShow={vp.height <= 420 ? 6 : 8}
+                maxShow={sideMeldRow ? 6 : 8}
                 matchTile={selectedTileObj}
-                compactSide={vp.height <= 420}
+                compactSide={sideMeldRow}
               />
             </div>
           )}

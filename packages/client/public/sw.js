@@ -73,7 +73,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   const path = url.pathname === '/' ? '/index.html' : url.pathname;
-  if (request.mode === 'navigate' || path === '/index.html') {
+  // Only the game SPA entry uses the HTML network-first fallback. Management,
+  // APK and other standalone pages must remain network-bound and never replace
+  // the cached game entry.
+  if (path === '/index.html') {
     event.respondWith(serveIndexNetworkFirst(request));
     return;
   }

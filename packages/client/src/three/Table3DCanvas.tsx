@@ -276,8 +276,8 @@ export const Table3DCanvas = React.memo<Table3DCanvasProps>(({
           aria-label={`牌墩余牌 ${state.deckRemaining}`}
           style={{
           position: 'absolute',
-          left: '50%',
-          top: '56%',
+          left: '43%',
+          top: '53%',
           transform: 'translate(-50%, 0)',
           zIndex: 2,
           padding: '3px 9px',

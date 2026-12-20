@@ -5,7 +5,7 @@ import { count } from './checks.mjs';
 // Each first deal has at least one loss larger than the minimum buy-in after fees.
 export const goldCases = [
   { tier: 'BEGINNER', seed: 1001, dealer: 0 },
-  { tier: 'INTERMEDIATE', seed: 1134, dealer: 1 },
+  { tier: 'INTERMEDIATE', seed: 1322, dealer: 1 },
   { tier: 'ADVANCED', seed: 1218, dealer: 2 },
 ];
 

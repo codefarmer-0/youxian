@@ -29,6 +29,7 @@ export interface ServerConfig {
   aiActionDelayMs: number;
   matchmakingAiFillMs: number;
   dissolveTimeoutMs: number;
+  waitingRoomIdleTtlMs: number;
   wsHeartbeatIntervalMs: number;
   wsHeartbeatTimeoutMs: number;
   httpRateLimitPerMin: number;
@@ -85,6 +86,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     aiActionDelayMs: envInt('AI_ACTION_DELAY_MS', 2000),
     matchmakingAiFillMs: envInt('MATCHMAKING_AI_FILL_MS', 6000),
     dissolveTimeoutMs: envInt('DISSOLVE_TIMEOUT_MS', 30000),
+    waitingRoomIdleTtlMs: envInt('WAITING_ROOM_IDLE_TTL_MS', 30 * 60 * 1000),
     wsHeartbeatIntervalMs: envInt('WS_HEARTBEAT_INTERVAL_MS', 15000),
     wsHeartbeatTimeoutMs: envInt('WS_HEARTBEAT_TIMEOUT_MS', 45000),
     httpRateLimitPerMin: envInt('HTTP_RATE_LIMIT_PER_MIN', 180),
