@@ -185,10 +185,6 @@ class SoundEngine {
     if (typeof document === 'undefined') return;
     if (document.hidden) {
       this.stopAudioForBackground();
-      if (this.activeScene !== 'none' || this.bgmFallbackTimer !== null) {
-        this.bgmPausedByVisibility = true;
-        this.stopAllBgm();
-      }
       if (this.ctx && this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }

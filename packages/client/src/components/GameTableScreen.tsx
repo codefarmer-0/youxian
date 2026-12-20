@@ -4838,10 +4838,12 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       position: 'relative',
                     }}
                   >
-                    <span className="spotlight-current-chip" aria-hidden="true">
-                      <span className="spotlight-current-dot" />
-                      当前牌
-                    </span>
+                    {vp.width > 340 && (
+                      <span className="spotlight-current-chip" aria-hidden="true">
+                        <span className="spotlight-current-dot" />
+                        当前牌
+                      </span>
+                    )}
                     <div
                       className={`spotlight-tile-shell${spotlightMatchesSelected ? ' same-tile-match' : ''}`}
                       style={{ position: 'relative', display: 'inline-flex' }}
