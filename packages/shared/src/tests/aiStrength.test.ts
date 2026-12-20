@@ -7,6 +7,10 @@ import {
   assertGameInvariants,
   chooseAiAction,
   chooseAiActionFromSanitized,
+  __testComputeOpponentThreat,
+  __testComputeDiscardDangerScore,
+  __testEvaluateTenpaiHand,
+  getCurrentTingHints,
   createMatchState,
   evaluateHandShanten,
   isRoundOver,
@@ -393,4 +397,71 @@ describe('攸县碰胡 AI 宗师级棋力、公平性与性能验证', () => {
     );
     assert.ok(avgMs < 3, `平均单步决策耗时应 < 3ms，实际 ${avgMs.toFixed(3)}ms`);
   });
+
+  it('Round 2 回归：红黑胡威胁严格受 enableRedBlackHu 门控', () => {
+    const baseParams = {
+      handCount: 4,
+      wufuAlarm: false,
+      pengSaoCount: 1,
+      tiPaoCount: 0,
+      visibleRedCount: 6,
+      deckCount: 20,
+    };
+    const disabled = __testComputeOpponentThreat({ ...baseParams, enableRedBlackHu: false });
+    const enabled = __testComputeOpponentThreat({ ...baseParams, enableRedBlackHu: true });
+    assert.equal(disabled, 1.7, '关闭红黑胡时不应追加红字威胁分');
+    assert.equal(enabled, 2.45, '开启红黑胡时应追加公开红字威胁分');
+  });
+
+  it('Round 2 回归：已有提跑时避开送对手公开碰牌成双龙的点炮张', () => {
+    const base = createMatchState({ seed: 2201, config: { autoWinSpecialHand: true } });
+    const dangerous = makeTiles([15, 15, 15]);
+    const used = new Set<TileId>(dangerous);
+    const pool = remainingDeckExcluding([...used]);
+    const state: GameState = {
+      ...base,
+      players: [
+        { ...base.players[0], hand: pool.slice(0, 14), melds: [], discards: [] },
+        {
+          ...base.players[1],
+          hand: pool.slice(14, 28),
+          melds: [{ type: 'PENG', tiles: dangerous, tileCode: 15, hidden: false }],
+          tiPaoCount: 1,
+          discards: [],
+        },
+        { ...base.players[2], hand: pool.slice(28, 42), melds: [], discards: [] },
+        { ...base.players[3], hand: pool.slice(42, 56), melds: [], discards: [] },
+      ],
+      deck: pool.slice(56),
+    };
+    const danger15 = __testComputeDiscardDangerScore(state, 0, 15);
+    const danger14 = __testComputeDiscardDangerScore(state, 0, 14);
+    assert.ok(danger15 > danger14, `公开碰牌升级张应更危险: 15=${danger15}, 14=${danger14}`);
+  });
+
+  it('Round 2 回归：拆对进张仍保留 PING_HU 听口估值', () => {
+    const base = createMatchState({ seed: 2202, config: { autoWinSpecialHand: false, enableRedBlackHu: false } });
+    const hand = makeTiles([12, 18, 19, 19, 20, 17, 7, 3, 5, 17, 10, 9, 2, 4]);
+    const used = new Set<TileId>(hand);
+    const pool = remainingDeckExcluding([...used]);
+    const state: GameState = {
+      ...base,
+      phase: 'WAIT_DISCARD',
+      currentTurnSeat: 0,
+      players: [
+        { ...base.players[0], hand, melds: [], discards: [] },
+        { ...base.players[1], hand: pool.slice(0, 14), melds: [], discards: [] },
+        { ...base.players[2], hand: pool.slice(14, 28), melds: [], discards: [] },
+        { ...base.players[3], hand: pool.slice(28, 42), melds: [], discards: [] },
+      ],
+      deck: pool.slice(42),
+    };
+    const tenpai = __testEvaluateTenpaiHand(state, 0, hand);
+    assert.ok(tenpai.waitCodeCount > 0, '含对子拆对候选应产生听口');
+    const hints = getCurrentTingHints(sanitizeStateForSeat(state, 0));
+    const pairHint = hints.find((hint) => hint.code === 19);
+    assert.ok(pairHint, '对子牌码应出现在听牌提示');
+    assert.ok(pairHint.huTypes.includes('PING_HU'), `应包含 PING_HU，实际 ${pairHint.huTypes.join(',')}`);
+  });
+
 });

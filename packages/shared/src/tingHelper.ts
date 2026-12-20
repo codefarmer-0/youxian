@@ -8,6 +8,7 @@ import {
 } from './constants.js';
 import { getDiscardableTiles } from './engine.js';
 import { countTilesByCode, evaluateHuCandidates, secondDragonIndex } from './handUtils.js';
+import type { HuCandidate } from './handUtils.js';
 import { pickBestHuCandidate } from './scoring.js';
 import type {
   HuType,
@@ -179,9 +180,9 @@ function computeTingHintsForHand(params: {
     });
 
     // 自摸必须偎或提。其他人亮牌时还可能拆成顺子或绞牌。
-    let allCandidates = selfCandidates;
+    let otherCandidates: HuCandidate[] = [];
     if (handCounts[code] >= 2 || tableSaoCodes.has(code)) {
-      const otherCandidates = evaluateHuCandidates({
+      otherCandidates = evaluateHuCandidates({
         hand,
         tableMelds,
         tiPaoCount,
@@ -192,30 +193,48 @@ function computeTingHintsForHand(params: {
         autoWinSpecialHand: sanitized.config.autoWinSpecialHand,
         wufuAlarm: viewer.wufuAlarm,
       });
-      if (otherCandidates.length > 0) {
-        allCandidates = selfCandidates.length > 0 ? [...selfCandidates, ...otherCandidates] : otherCandidates;
-      }
     }
 
-    if (allCandidates.length === 0) continue;
+    const selfBest = selfCandidates.length > 0
+      ? pickBestHuCandidate({
+        candidates: selfCandidates,
+        winnerSeat: viewerSeat,
+        dealerSeat: sanitized.dealerSeat,
+        dealerStreak: sanitized.dealerStreak,
+        winSource: 'DECK',
+        loserSeat: null,
+        xingTileId: null,
+        config: sanitized.config,
+      })
+      : null;
+    const otherBest = otherCandidates.length > 0
+      ? pickBestHuCandidate({
+        candidates: otherCandidates,
+        winnerSeat: viewerSeat,
+        dealerSeat: sanitized.dealerSeat,
+        dealerStreak: sanitized.dealerStreak,
+        winSource: 'DISCARD',
+        loserSeat: null,
+        xingTileId: null,
+        config: sanitized.config,
+      })
+      : null;
+    if (!selfBest && !otherBest) continue;
 
-    const best = pickBestHuCandidate({
-      candidates: allCandidates,
-      winnerSeat: viewerSeat,
-      dealerSeat: sanitized.dealerSeat,
-      dealerStreak: sanitized.dealerStreak,
-      winSource: 'DECK',
-      loserSeat: null,
-      xingTileId: null,
-      config: sanitized.config,
-    });
+    const pointsForHint = (entry: NonNullable<typeof selfBest>): number =>
+      entry.evaluation.effectiveLoserSeat === null
+        ? entry.evaluation.perOpponentHuScore
+        : entry.evaluation.packageHuScore;
+    const best = !selfBest
+      ? otherBest!
+      : !otherBest
+        ? selfBest
+        : pointsForHint(otherBest) > pointsForHint(selfBest) ? otherBest : selfBest;
 
     hints.push({
       code,
       remaining,
-      maxPoints: best.evaluation.effectiveLoserSeat === null
-        ? best.evaluation.perOpponentHuScore
-        : best.evaluation.packageHuScore,
+      maxPoints: pointsForHint(best),
       huTypes: best.evaluation.huTypes,
     });
   }

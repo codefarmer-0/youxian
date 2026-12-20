@@ -37,6 +37,10 @@ interface OpponentProfile {
   tiPaoCount: number;
   hasChiMeld: boolean;
   visibleRedCount: number;
+  /** 对手公开碰/臭偎可直接升级为跑的牌码 */
+  openDoubleDragonCodes: Set<TileCode>;
+  /** 对手存在不泄露牌码的暗坎/暗扫风险 */
+  hasHiddenTripletRisk: boolean;
   threatLevel: number;
 }
 
@@ -74,6 +78,7 @@ function computeOpponentThreat(params: {
   tiPaoCount: number;
   visibleRedCount: number;
   deckCount: number;
+  enableRedBlackHu: boolean;
 }): number {
   let threat = 0;
   if (params.wufuAlarm) threat += 4.2;
@@ -87,7 +92,7 @@ function computeOpponentThreat(params: {
   if (params.tiPaoCount >= 2) threat += 1.4;
   else if (params.tiPaoCount >= 1) threat += 0.45;
 
-  if (params.visibleRedCount >= 5) threat += 0.75;
+  if (params.enableRedBlackHu && params.visibleRedCount >= 5) threat += 0.75;
   if (params.deckCount <= 8) threat += 0.75;
   else if (params.deckCount <= 12) threat += 0.25;
 
@@ -148,9 +153,15 @@ function buildVisibleContextFromGame(state: GameState, seat: SeatIndex): Visible
 
     let visibleRedCount = 0;
     let oppHasChi = false;
+    const openDoubleDragonCodes = new Set<TileCode>();
+    let hasHiddenTripletRisk = false;
     for (const m of pl.melds) {
       visibleRedCount += addMeldVisibleCounts(m, isOwner, visibleCodeCounts);
       if (m.type === 'CHI') oppHasChi = true;
+      if (!isOwner && m.tileCode !== undefined) {
+        if (m.type === 'PENG' || m.type === 'CHOU_SAO') openDoubleDragonCodes.add(m.tileCode);
+        if ((m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) hasHiddenTripletRisk = true;
+      }
     }
 
     if (!isOwner) {
@@ -161,6 +172,7 @@ function buildVisibleContextFromGame(state: GameState, seat: SeatIndex): Visible
         tiPaoCount: pl.tiPaoCount,
         visibleRedCount,
         deckCount,
+        enableRedBlackHu: state.config.enableRedBlackHu,
       });
       if (threatLevel > maxOpponentThreat) maxOpponentThreat = threatLevel;
       if (pl.wufuAlarm) anyOpponentWuFuAlarm = true;
@@ -173,6 +185,8 @@ function buildVisibleContextFromGame(state: GameState, seat: SeatIndex): Visible
         tiPaoCount: pl.tiPaoCount,
         hasChiMeld: oppHasChi,
         visibleRedCount,
+        openDoubleDragonCodes,
+        hasHiddenTripletRisk,
         threatLevel,
       });
     }
@@ -234,9 +248,15 @@ function buildVisibleContextFromSanitized(sanitized: SanitizedGameState): Visibl
 
     let visibleRedCount = 0;
     let oppHasChi = false;
+    const openDoubleDragonCodes = new Set<TileCode>();
+    let hasHiddenTripletRisk = false;
     for (const m of pl.melds) {
       visibleRedCount += addMeldVisibleCounts(m, isOwner, visibleCodeCounts);
       if (m.type === 'CHI') oppHasChi = true;
+      if (!isOwner && m.tileCode !== undefined) {
+        if (m.type === 'PENG' || m.type === 'CHOU_SAO') openDoubleDragonCodes.add(m.tileCode);
+        if ((m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) hasHiddenTripletRisk = true;
+      }
     }
 
     if (!isOwner) {
@@ -247,6 +267,7 @@ function buildVisibleContextFromSanitized(sanitized: SanitizedGameState): Visibl
         tiPaoCount: pl.tiPaoCount,
         visibleRedCount,
         deckCount,
+        enableRedBlackHu: sanitized.config.enableRedBlackHu,
       });
       if (threatLevel > maxOpponentThreat) maxOpponentThreat = threatLevel;
       if (pl.wufuAlarm) anyOpponentWuFuAlarm = true;
@@ -259,6 +280,8 @@ function buildVisibleContextFromSanitized(sanitized: SanitizedGameState): Visibl
         tiPaoCount: pl.tiPaoCount,
         hasChiMeld: oppHasChi,
         visibleRedCount,
+        openDoubleDragonCodes,
+        hasHiddenTripletRisk,
         threatLevel,
       });
     }
@@ -730,7 +753,7 @@ function evaluateTenpaiHand(
     });
 
     let allCands = selfCands;
-    if (handCounts[c] === 3 || tableSaoCodes.has(code)) {
+    if (handCounts[c] >= 2 || tableSaoCodes.has(code)) {
       const otherCands = evaluateHuCandidates({
         hand,
         tableMelds: melds as Meld[],
@@ -815,6 +838,8 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
   const discarded = ctx.discardCodeCounts[code];
   const rank = codeToRank(code);
   const red = isRedCode(code);
+  const redBlackEnabled = ctx.config.enableRedBlackHu;
+  const redRisk = redBlackEnabled && red;
 
   // 1. 绝张（0 未见）：100% 绝对安全牌！
   if (unseen === 0) {
@@ -830,7 +855,7 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
     risk += 4;
   } else {
     // 3+ 张未见（生张）：他人手握对子/手坎概率高，极易放碰/放跑/点炮
-    risk += 26 + (red ? 14 : 0) + (rank >= 3 && rank <= 8 ? 5 : 0);
+    risk += 26 + (redRisk ? 14 : 0) + (rank >= 3 && rank <= 8 ? 5 : 0);
   }
 
   // 2. 全桌弃牌熟张加分
@@ -853,17 +878,28 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
     // 非该对手现物：按对手公开威胁累加放炮/放碰/放跑包付风险
     if (opp.wufuAlarm) {
       // 五福/跑双报警（点炮包付 -120！）：生张极度危险
-      risk += unseen >= 2 ? 32 + (red ? 10 : 0) : 10;
+      risk += unseen >= 2 ? 32 + (redRisk ? 10 : 0) : 10;
     } else if (opp.pengSaoCount >= 3) {
       // 临近碰四清(-30)/碰四清胡(-42)
-      risk += unseen >= 2 ? 18 + (red ? 6 : 0) : 4;
+      risk += unseen >= 2 ? 18 + (redRisk ? 6 : 0) : 4;
     } else if (opp.handCount <= 4) {
-      risk += unseen >= 2 ? 12 + (red ? 5 : 0) : 4;
+      risk += unseen >= 2 ? 12 + (redRisk ? 5 : 0) : 4;
     }
 
     // 对手显露多张红字，警惕大红胡
-    if (opp.visibleRedCount >= 5 && red && unseen >= 2) {
+    if (redBlackEnabled && opp.visibleRedCount >= 5 && red && unseen >= 2) {
       risk += 12;
+    }
+
+    // autoWinSpecialHand 开启时，对手已有一提/跑后，公开碰或臭偎同牌
+    // 再打出一张会直接送其明跑并触发双龙终局，优先级高于普通生张风险。
+    if (ctx.config.autoWinSpecialHand && opp.tiPaoCount >= 1) {
+      if (opp.openDoubleDragonCodes.has(code)) {
+        risk += unseen >= 2 ? 150 : 72;
+      } else if (opp.hasHiddenTripletRisk && unseen >= 2) {
+        // 暗坎/暗扫的牌码不可见，只能按公开剩余张数做不泄密的保守抬升。
+        risk += 18;
+      }
     }
 
     // 下家非现物：有吃牌可能
@@ -983,21 +1019,44 @@ function evaluateRestingHandState(params: {
 
   // 大牌路线加成（红胡/黑胡/三大/四清/五福）
   if (difficulty === 'HARD') {
-    let totalRed = 0;
-    for (const id of hand) {
-      if (isRedCode(tileIdToCode(id))) totalRed++;
-    }
-    for (const m of melds) {
-      for (const id of m.tiles) {
-        if (id >= 0 && isRedCode(tileIdToCode(id))) totalRed++;
+    if (ctx.config.enableRedBlackHu) {
+      let totalRed = 0;
+      for (const id of hand) {
+        if (isRedCode(tileIdToCode(id))) totalRed++;
       }
+      for (const m of melds) {
+        for (const id of m.tiles) {
+          if (id >= 0 && isRedCode(tileIdToCode(id))) totalRed++;
+        }
+      }
+      if (totalRed >= 7) offenseScore += 55 + (totalRed - 7) * 16;
+      else if (totalRed >= 5) offenseScore += (totalRed - 4) * 18;
+      else if (totalRed === 0) offenseScore += 68; // 冲黑胡 ×4
     }
-    if (totalRed >= 7) offenseScore += 55 + (totalRed - 7) * 16;
-    else if (totalRed >= 5) offenseScore += (totalRed - 4) * 18;
-    else if (totalRed === 0) offenseScore += 68; // 冲黑胡 ×4
 
     if (wantPairsForWuFu) {
       offenseScore += shRes.livePairCount * 20;
+    }
+  }
+
+  // 双龙是 autoWinSpecialHand 下的即时终局。已有一提/跑时，手中三张同牌
+  // 或桌面碰/偎仍有活口的升级牌都应保留，即便普通平胡向听数尚未降到 0。
+  if (ctx.config.autoWinSpecialHand && tiPaoCount >= 1) {
+    const handCounts = countTilesByCode(hand);
+    for (let code = 1; code <= 20; code++) {
+      if (handCounts[code] >= 3) {
+        const live = unseenCount(ctx.visibleCodeCounts, code);
+        offenseScore += 240 + live * 24;
+      }
+    }
+    for (const m of melds) {
+      if (
+        m.tileCode !== undefined &&
+        (m.type === 'PENG' || m.type === 'SAO' || m.type === 'CHOU_SAO') &&
+        unseenCount(ctx.visibleCodeCounts, m.tileCode) > 0
+      ) {
+        offenseScore += 180 + unseenCount(ctx.visibleCodeCounts, m.tileCode) * 18;
+      }
     }
   }
 
@@ -1600,4 +1659,38 @@ export function chooseAiActionFromSanitized(
   if (sanitized.availableActions.length === 0) return null;
   const ctx = buildVisibleContextFromSanitized(sanitized);
   return decideFromOptions(ctx, sanitized.availableActions, difficulty);
+}
+
+/** @internal Deterministic round-2 regression hook used by shared unit tests. */
+export function __testComputeOpponentThreat(params: {
+  handCount: number;
+  wufuAlarm: boolean;
+  pengSaoCount: number;
+  tiPaoCount: number;
+  visibleRedCount: number;
+  deckCount: number;
+  enableRedBlackHu: boolean;
+}): number {
+  return computeOpponentThreat(params);
+}
+
+/** @internal Deterministic round-2 regression hook used by shared unit tests. */
+export function __testComputeDiscardDangerScore(
+  state: GameState,
+  seat: SeatIndex,
+  code: TileCode,
+): number {
+  return computeDiscardDangerScore(code, buildVisibleContextFromGame(state, seat));
+}
+
+/** @internal Deterministic round-2 regression hook used by shared unit tests. */
+export function __testEvaluateTenpaiHand(
+  state: GameState,
+  seat: SeatIndex,
+  hand: readonly TileId[],
+  melds: readonly Meld[] = state.players[seat].melds,
+) {
+  const ctx = buildVisibleContextFromGame(state, seat);
+  const player = state.players[seat];
+  return evaluateTenpaiHand(hand, melds, player.tiPaoCount, player.wufuAlarm, ctx);
 }

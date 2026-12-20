@@ -1,18 +1,18 @@
 {
-  "version": "2.11.35",
-  "versionCode": 55,
+  "version": "2.11.36",
+  "versionCode": 56,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Phase-2 Round 1 结算底栏两行布局与长按查看牌桌清晰透视",
-    "设置弹窗窄屏适配、36px关闭按钮与规则标签触控优化",
-    "已见牌规则校准与全桌唯一最新牌河高亮，完成五视口和3D终验"
+    "Phase-2 Round 2 已见牌全明门子统计与零泄密修复",
+    "AI 红黑胡门控、双龙攻防与拆对平胡听口升级",
+    "Settings 动效胶囊 34px 与五视口窄屏适配复核"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=eb900211f051",
-  "sizeBytes": 6739205,
-  "sha256": "eb900211f05192c4af196fbaf0635ef8dcbdf109d9285e04d23ac35a52971099",
-  "builtAt": "2026-12-20T01:22:29Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=31bd44733362",
+  "sizeBytes": 6739485,
+  "sha256": "31bd44733362b90f57c03ae216e49ee7c8dfa493efa4b0e23f1483c0894b6309",
+  "builtAt": "2026-12-20T02:04:13Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

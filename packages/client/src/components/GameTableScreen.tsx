@@ -1723,11 +1723,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       if (added.length > 0) newest = `${seatIndex}:${added[added.length - 1]}`;
     });
     riverSnapshotRef.current = current;
-    if (newest) setLatestRiverTileKey(newest);
-    else if (latestRiverTileKey && !Array.from(current.values()).some((ids) => ids.includes(Number(latestRiverTileKey.split(':')[1])))) {
-      setLatestRiverTileKey(null);
+    if (newest) {
+      setLatestRiverTileKey(newest);
+    } else {
+      setLatestRiverTileKey((previousKey) => {
+        if (!previousKey) return previousKey;
+        const tileId = Number(previousKey.split(':')[1]);
+        return Array.from(current.values()).some((ids) => ids.includes(tileId)) ? previousKey : null;
+      });
     }
-  }, [latestRiverTileKey, state.roomId, state.roundNumber, state.seats]);
+  }, [state.roomId, state.roundNumber, state.seats]);
 
   useEffect(() => {
     const updateClock = () => setRoomClock(new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }));

@@ -1146,7 +1146,7 @@ export const SettingsModal: React.FC<{
                     <button
                       type="button"
                       className={themePrefs.hand3DEnabled ? 'btn-jade' : 'btn-wood'}
-                      style={{ padding: '4px 6px', fontSize: 10.5 }}
+                      style={{ padding: '4px 6px', minHeight: 34, fontSize: 10.5, whiteSpace: 'nowrap' }}
                       onClick={() => {
                         soundEngine.playClick();
                         setThemePrefs({ hand3DEnabled: !themePrefs.hand3DEnabled });
@@ -1214,7 +1214,7 @@ export const SettingsModal: React.FC<{
                           }}
                           style={{
                             padding: '4px 10px',
-                            minHeight: 28,
+                            minHeight: 34,
                             fontSize: 11,
                             whiteSpace: 'nowrap',
                           }}

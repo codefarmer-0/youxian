@@ -1,4 +1,4 @@
-import type { MeldVM, SeatVM, TileVM } from '../types/viewModel';
+import type { SeatVM, TileVM } from '../types/viewModel';
 
 export interface SeenTileEntry {
   code: number;
@@ -17,8 +17,6 @@ export interface SeenTilesInput {
   seats: Pick<SeatVM, 'seatIndex' | 'melds' | 'discards'>[];
   spotlightTile?: TileVM | { tile: TileVM } | null;
 }
-
-const EXPOSED_MELDS = new Set<MeldVM['type']>(['ti', 'pao', 'peng', 'chi', 'wei']);
 
 function tileCode(tile: TileVM): number {
   return tile.isBig ? tile.value + 10 : tile.value;
@@ -64,20 +62,33 @@ export function buildPublicSeenGroups(input: SeenTilesInput): PublicSeenGroups {
         return;
       }
 
-      const visibleTile = meld.tiles.find(isReadableTile);
-      if (!visibleTile) return;
-      if (meld.type === 'kan' || meld.type === 'sao') {
-        // Opponent KAN and fully-hidden SAO have no readable public face.
-        // A mixed SAO is treated as the public CHOU_SAO representation.
-        if (meld.type === 'kan') return;
-      } else if (!EXPOSED_MELDS.has(meld.type)) {
+      const visibleTiles = meld.tiles.filter(isReadableTile);
+      if (visibleTiles.length === 0) return;
+      const meldSize = meld.tiles.length;
+
+      // 吃、碰、跑以及任何全明门子逐张计牌。不同牌码的顺子、二七十、绞牌
+      // 不能把整组数量错误累加到第一张牌上，同时每一张物理 tile.id 都要去重。
+      if (meld.type === 'chi' || meld.tiles.every(isReadableTile)) {
+        visibleTiles.forEach(addTile);
         return;
       }
 
-      const groupSize = Math.min(4, meld.tiles.length);
-      const code = tileCode(visibleTile);
-      if (seenIds.has(visibleTile.id)) return;
-      seenIds.add(visibleTile.id);
+      // 对手全暗坎/暗偎严格不读取牌面。部分暗牌只允许提、臭偎/混合扫
+      // 按公开明牌的 code 补齐整组数量，并登记所有可见 tile.id。
+      if (meld.type === 'kan' || (meld.type !== 'ti' && meld.type !== 'wei' && meld.type !== 'sao')) {
+        return;
+      }
+
+      const groupSize = Math.min(4, meldSize);
+      const code = tileCode(visibleTiles[0]);
+      let addedVisibleId = false;
+      visibleTiles.forEach((tile) => {
+        if (!seenIds.has(tile.id)) {
+          seenIds.add(tile.id);
+          addedVisibleId = true;
+        }
+      });
+      if (!addedVisibleId) return;
       counts.set(code, Math.min(4, (counts.get(code) || 0) + groupSize));
     });
   });
