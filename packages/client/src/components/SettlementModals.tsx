@@ -146,74 +146,71 @@ const SettlementActions: React.FC<{
 }> = ({ copyLabel, leaveLabel = '返回大厅', primaryLabel, disabled, leaveDisabled, onCopy, onLeave, onContinue, onReplay, onPeekTable, peeking = false }) => {
   const buttonStyle: React.CSSProperties = {
     minWidth: 0,
-    minHeight: 44,
-    padding: '5px 3px',
-    fontSize: 13,
-    lineHeight: 1.3,
-    whiteSpace: 'normal',
-    overflowWrap: 'anywhere',
+    minHeight: 38,
+    padding: '5px 6px',
+    fontSize: 12,
+    lineHeight: 1.15,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   };
+  const coreButtons = [onReplay ? 'replay' : null, leaveLabel !== null ? 'leave' : null, 'continue'].filter(Boolean).length;
+  const coreColumns = coreButtons === 3
+    ? 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr)'
+    : coreButtons === 2
+      ? 'minmax(0, 1fr) minmax(0, 1.35fr)'
+      : 'minmax(0, 1fr)';
   return (
     <div
       style={{
         flexShrink: 0,
-        display: 'grid',
-        gridTemplateColumns: leaveLabel === null
-          ? onReplay ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr) minmax(0, 1.45fr)'
-          : onReplay ? 'repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr)' : 'repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr)',
-        gap: 7,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
         padding: '7px 9px 10px',
         borderTop: '1px solid rgba(230,182,71,0.3)',
         background: 'rgba(28, 10, 5, 0.65)',
       }}
     >
-      <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>
-        {copyLabel}
-      </button>
-      {onPeekTable && (
+      {onPeekTable ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 6 }}>
+          <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>{copyLabel}</button>
+          <button
+            type="button"
+            className="btn-wood"
+            aria-pressed={peeking}
+            style={{ ...buttonStyle, minHeight: 36, color: '#f6df9a', opacity: peeking ? 0.18 : 1 }}
+            onPointerDown={(event) => { event.preventDefault(); onPeekTable(); }}
+            onKeyDown={(event) => {
+              if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault();
+                onPeekTable();
+              }
+            }}
+          >
+            长按查看牌桌
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn-wood" style={buttonStyle} onClick={onCopy}>{copyLabel}</button>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: coreColumns, gap: 6 }}>
+        {onReplay && <button type="button" className="btn-gold" style={buttonStyle} onClick={onReplay}>本局回放</button>}
+        {leaveLabel !== null && (
+          <button type="button" className="btn-wood" disabled={leaveDisabled} style={buttonStyle} onClick={() => { soundEngine.playClick(); onLeave(); }}>
+            {leaveLabel}
+          </button>
+        )}
         <button
           type="button"
-          className="btn-wood"
-          aria-pressed={peeking}
-          style={{ ...buttonStyle, gridColumn: '1 / -1', minHeight: 36, color: '#f6df9a', opacity: peeking ? 0.18 : 1 }}
-          onPointerDown={(event) => { event.preventDefault(); onPeekTable(); }}
-          onKeyDown={(event) => {
-            if (event.key === ' ' || event.key === 'Enter') {
-              event.preventDefault();
-              onPeekTable();
-            }
-          }}
+          disabled={disabled}
+          className={disabled ? 'btn-wood' : 'btn-gold'}
+          style={{ ...buttonStyle, fontSize: 13, ...(disabled && { opacity: 1, color: '#ffe59c' }) }}
+          onClick={() => { soundEngine.playClick(); onContinue(); }}
         >
-          长按查看牌桌
+          <span aria-live="polite">{primaryLabel}</span>
         </button>
-      )}
-      {onReplay && <button type="button" className="btn-gold" style={buttonStyle} onClick={onReplay}>本局回放</button>}
-      {leaveLabel !== null && (
-        <button
-          type="button"
-          className="btn-wood"
-          disabled={leaveDisabled}
-          style={buttonStyle}
-          onClick={() => {
-            soundEngine.playClick();
-            onLeave();
-          }}
-        >
-          {leaveLabel}
-        </button>
-      )}
-      <button
-        type="button"
-        disabled={disabled}
-        className={disabled ? 'btn-wood' : 'btn-gold'}
-        style={{ ...buttonStyle, fontSize: 14, ...(disabled && { opacity: 1, color: '#ffe59c' }) }}
-        onClick={() => {
-          soundEngine.playClick();
-          onContinue();
-        }}
-      >
-        <span aria-live="polite">{primaryLabel}</span>
-      </button>
+      </div>
     </div>
   );
 };
@@ -312,7 +309,7 @@ export const RoundResultModal: React.FC<{
   };
 
   return (
-    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
+    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, backdropFilter: holdPeek.peeking ? 'none' : undefined, WebkitBackdropFilter: holdPeek.peeking ? 'none' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
       {manualCopy}
       <div
         role="dialog"
@@ -1124,7 +1121,7 @@ export const FinalResultModal: React.FC<{
   };
 
   return (
-    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
+    <div className="modal-backdrop" style={{ background: holdPeek.peeking ? 'rgba(0, 0, 0, 0.035)' : undefined, backdropFilter: holdPeek.peeking ? 'none' : undefined, WebkitBackdropFilter: holdPeek.peeking ? 'none' : undefined, pointerEvents: holdPeek.peeking ? 'none' : 'auto', transition: 'background 140ms ease-out' }}>
       {manualCopy}
       <div
         role="dialog"

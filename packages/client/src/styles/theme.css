@@ -159,8 +159,8 @@ button:focus-visible {
 }
 
 .discard-river-tile[data-river-source="draw"]::after,
-.record-river-tile .is-draw + .record-river-source::after,
-.replay-river-tile .is-draw + .replay-river-source::after {
+.record-river-tile[data-river-source="draw"]::after,
+.replay-river-tile[data-river-source="draw"]::after {
   background: rgba(167, 243, 208, 0.7);
 }
 
@@ -1376,6 +1376,74 @@ textarea:focus {
   justify-content: center;
   padding: 12px;
   animation: fadeIn 120ms ease-out;
+}
+
+.modal-shell-close {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  aspect-ratio: 1 / 1;
+  padding: 0 !important;
+}
+
+.settings-theme-grid > button,
+.settings-modal button,
+.rules-modal button,
+.scoring-modal button {
+  touch-action: manipulation;
+}
+
+.settings-modal button,
+.rules-modal .segmented-tab-btn,
+.scoring-modal button {
+  min-height: 34px;
+}
+
+.settings-theme-grid > button {
+  min-height: 34px;
+  white-space: nowrap;
+}
+
+.profile-modal-footer {
+  width: 100%;
+  justify-content: stretch !important;
+}
+
+.profile-modal-footer > * {
+  min-width: 0;
+}
+
+@media (max-width: 400px) {
+  .settings-tabs {
+    gap: 3px !important;
+  }
+
+  .settings-tabs button,
+  .rules-modal .segmented-tab-btn {
+    min-height: 34px !important;
+    padding-inline: 3px !important;
+    white-space: nowrap;
+    font-size: 11px !important;
+  }
+
+  .settings-engine-row > div {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-modal-footer {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px !important;
+    text-align: center;
+  }
+
+  .profile-modal-footer button {
+    width: 100%;
+    min-height: 34px !important;
+  }
 }
 @media (min-width: 1024px) and (hover: hover) {
   .modal-backdrop {

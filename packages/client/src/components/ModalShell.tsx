@@ -224,16 +224,16 @@ export const ModalShell: React.FC<{
               onClose();
             }}
             aria-label="关闭"
-            className="btn-red"
+            className="btn-red modal-shell-close"
             style={{
               position: 'absolute',
               top: isNarrowW ? -10 : -11,
               right: isNarrowW ? 2 : -11,
               zIndex: 6,
-              width: isShort || isNarrowW ? 30 : 34,
-              height: isShort || isNarrowW ? 30 : 34,
+              width: 36,
+              height: 36,
               borderRadius: '50%',
-              fontSize: isShort || isNarrowW ? 13 : 15,
+              fontSize: isShort || isNarrowW ? 14 : 15,
               fontWeight: 900,
               display: 'inline-flex',
               alignItems: 'center',

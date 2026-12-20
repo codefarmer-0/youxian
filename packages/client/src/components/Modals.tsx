@@ -664,6 +664,7 @@ export const SettingsModal: React.FC<{
       <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactH ? 5 : 10 }}>
         {/* 3 Guofeng Jade Segmented Tabs (zero thousand-pixel scrolling wall!) */}
         <div
+          className="settings-tabs"
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
@@ -694,7 +695,7 @@ export const SettingsModal: React.FC<{
                 }}
                 style={{
                   padding: isCompactH ? '4px 6px' : '6px 6px',
-                  minHeight: 28,
+                  minHeight: 36,
                   fontSize: 12,
                 }}
               >
@@ -934,7 +935,7 @@ export const SettingsModal: React.FC<{
               <div style={{ fontSize: isCompactH ? 11 : 12, fontWeight: 700, color: '#ffe594', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <PaletteIcon size={13} /> 牌桌皮肤与字牌牌背
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isCompactH ? 5 : 6 }}>
+              <div className="settings-theme-grid" style={{ display: 'grid', gridTemplateColumns: vp.width <= 380 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))', gap: isCompactH ? 5 : 6 }}>
                 {TABLE_THEMES.map((t) => {
                   const active = themePrefs.tableTheme === t.id;
                   const thumb =
@@ -956,6 +957,7 @@ export const SettingsModal: React.FC<{
                         alignItems: 'center',
                         gap: 6,
                         padding: isCompactH ? '3px 6px' : '4px 7px',
+                        minHeight: 36,
                         borderRadius: 8,
                         fontSize: 11,
                         fontWeight: 700,
@@ -1030,14 +1032,14 @@ export const SettingsModal: React.FC<{
                 gap: isCompactH ? 4 : 7,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4' }}>牌桌渲染引擎</span>
+              <div className="settings-engine-row" style={{ display: 'flex', flexDirection: vp.width <= 400 ? 'column' : 'row', alignItems: vp.width <= 400 ? 'flex-start' : 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fff3c4', whiteSpace: 'nowrap' }}>牌桌渲染引擎</span>
                 <div style={{ display: 'flex', gap: 5 }}>
                   <button
                     type="button"
                     className={themePrefs.renderMode === '3d' ? 'btn-gold' : 'btn-wood'}
                     disabled={!detectWebGLSupport()}
-                    style={{ padding: '4px 11px', fontSize: 11 }}
+                    style={{ padding: '4px 11px', fontSize: 11, minHeight: 34, whiteSpace: 'nowrap' }}
                     onClick={() => {
                       soundEngine.playClick();
                       setThemePrefs({ renderMode: '3d' });
@@ -1048,7 +1050,7 @@ export const SettingsModal: React.FC<{
                   <button
                     type="button"
                     className={themePrefs.renderMode === '2d' ? 'btn-gold' : 'btn-wood'}
-                    style={{ padding: '4px 11px', fontSize: 11 }}
+                    style={{ padding: '4px 11px', fontSize: 11, minHeight: 34, whiteSpace: 'nowrap' }}
                     onClick={() => {
                       soundEngine.playClick();
                       setThemePrefs({ renderMode: '2d' });
@@ -1614,7 +1616,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const isNarrow = vp.width < 520;
 
   return (
-    <ModalShell title="闲逸碰胡规则与番型" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={600}>
+    <ModalShell className="rules-modal" title="闲逸碰胡规则与番型" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={600}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.6, color: '#f3e5c8' }}>
         {/* 3 Segmented Tabs */}
         <div
@@ -1653,7 +1655,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 }}
                 style={{
                   padding: '5px 6px',
-                  minHeight: 28,
+                  minHeight: 34,
                   fontSize: 12,
                 }}
               >
@@ -2193,7 +2195,7 @@ function ScoreTable({ kind }: { kind: keyof typeof scoreRows }) {
 export const ScoringQuickModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const vp = useViewport();
   return (
-    <ModalShell title="闲逸碰胡 · 倍数速查" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={640}>
+    <ModalShell className="scoring-modal" title="闲逸碰胡 · 倍数速查" subtitle="起手、摸牌由其余三家各付，打出由出牌者包付" onClose={onClose} width={640}>
       <div style={{ color: '#fff0d3', fontSize: 12, lineHeight: 1.6 }}>
         <div style={{ display: 'grid', gridTemplateColumns: vp.width < 560 ? '1fr' : '1fr 1fr', gap: 12, alignItems: 'start' }}>
           <ScoreTable kind="actions" />

@@ -61,6 +61,7 @@ import { AudioSettings, soundEngine } from '../utils/audio';
 import { AI_SPEED_PRESETS, useThemePrefs } from '../utils/themePrefs';
 import { useFullscreen, useViewport } from '../utils/fullscreen';
 import { HoldToTalkRecorder, voicePlaybackQueue, type RecordedVoiceClip } from '../utils/voiceRecorder';
+import { buildPublicSeenGroups } from '../utils/seenTiles';
 import { gameWs } from '../services/wsClient';
 import {
   DismissVoteModal,
@@ -343,7 +344,9 @@ const DiscardStrip: React.FC<{
   maxShow?: number;
   matchTile?: { value: number; isBig: boolean } | null;
   compactSide?: boolean;
-}> = React.memo(({ tiles, maxShow = 10, matchTile = null, compactSide = false }) => {
+  seatIndex?: number;
+  latestTileKey?: string | null;
+}> = React.memo(({ tiles, maxShow = 10, matchTile = null, compactSide = false, seatIndex, latestTileKey = null }) => {
   if (!tiles || tiles.length === 0) return null;
   const visible = tiles.slice(-maxShow);
   return (
@@ -368,7 +371,8 @@ const DiscardStrip: React.FC<{
       {visible.map((t, i) => {
         const isMatch =
           matchTile !== null && t.value === matchTile.value && t.isBig === matchTile.isBig;
-        const isLatest = i === visible.length - 1;
+        const tileKey = seatIndex === undefined ? null : `${seatIndex}:${t.id}`;
+        const isLatest = Boolean(tileKey && tileKey === latestTileKey);
         const source = t.riverSource === 'draw' ? 'draw' : 'discard';
         return (
           <div
@@ -1688,6 +1692,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [hoveredChiOptionId, setHoveredChiOptionId] = useState<string | null>(null);
   const [showFirstPlayGuide, setShowFirstPlayGuide] = useState(false);
   const [firstPlayGuideStep, setFirstPlayGuideStep] = useState(0);
+  const [latestRiverTileKey, setLatestRiverTileKey] = useState<string | null>(null);
+  const riverSnapshotRef = useRef<Map<number, number[]>>(new Map());
+  const riverRoundKeyRef = useRef('');
   const lastUrgentTickRef = useRef<number>(-1);
   const previousMyTurnDiscardRef = useRef(false);
   const connectionLost = state.mode === 'online' && state.connectionStatus !== 'connected';
@@ -1699,6 +1706,29 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [hostingNotice, setHostingNotice] = useState('');
   const [takeoverGuard, setTakeoverGuard] = useState(false);
   const [roomClock, setRoomClock] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  useEffect(() => {
+    const roundKey = `${state.roomId}-${state.roundNumber}`;
+    const current = new Map<number, number[]>(state.seats.map((seat) => [seat.seatIndex, seat.discards.map((tile) => tile.id)]));
+    if (riverRoundKeyRef.current !== roundKey) {
+      riverRoundKeyRef.current = roundKey;
+      riverSnapshotRef.current = current;
+      setLatestRiverTileKey(null);
+      return;
+    }
+    let newest: string | null = null;
+    current.forEach((ids, seatIndex) => {
+      const previous = riverSnapshotRef.current.get(seatIndex) || [];
+      const previousIds = new Set(previous);
+      const added = ids.filter((id) => !previousIds.has(id));
+      if (added.length > 0) newest = `${seatIndex}:${added[added.length - 1]}`;
+    });
+    riverSnapshotRef.current = current;
+    if (newest) setLatestRiverTileKey(newest);
+    else if (latestRiverTileKey && !Array.from(current.values()).some((ids) => ids.includes(Number(latestRiverTileKey.split(':')[1])))) {
+      setLatestRiverTileKey(null);
+    }
+  }, [latestRiverTileKey, state.roomId, state.roundNumber, state.seats]);
+
   useEffect(() => {
     const updateClock = () => setRoomClock(new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }));
     const timer = window.setInterval(updateClock, 30_000);
@@ -3257,27 +3287,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   }, [finishFirstPlayGuide, showFirstPlayGuide]);
 
   const publicSeenGroups = useMemo(() => {
-    const counts = new Map<number, number>();
-    const seenIds = new Set<number>();
-    const add = (tile: TileVM, hidden = false) => {
-      if (hidden || tile.faceDown || tile.code === 'HIDDEN' || tile.id < 0 || seenIds.has(tile.id)) return;
-      seenIds.add(tile.id);
-      const code = tile.isBig ? tile.value + 10 : tile.value;
-      counts.set(code, (counts.get(code) || 0) + 1);
-    };
-    state.myHand.forEach((tile) => add(tile));
-    state.seats.forEach((seat) => {
-      seat.discards.forEach((tile) => add(tile));
-      seat.melds.forEach((meld) => meld.tiles.forEach((tile) => add(tile, Boolean(meld.faceDown))));
+    return buildPublicSeenGroups({
+      mySeat: state.mySeat,
+      myHand: state.myHand,
+      seats: state.seats,
+      spotlightTile: state.spotlightTile,
     });
-    if (state.spotlightTile) add(state.spotlightTile.tile);
-    const makeGroup = (big: boolean) => Array.from({ length: 10 }, (_, idx) => {
-      const code = big ? idx + 11 : idx + 1;
-      const seen = counts.get(code) || 0;
-      return { code, seen, remaining: Math.max(0, 4 - seen) };
-    });
-    return { small: makeGroup(false), big: makeGroup(true) };
-  }, [state.myHand, state.seats, state.spotlightTile]);
+  }, [state.myHand, state.mySeat, state.seats, state.spotlightTile]);
 
   const quickTools = (
     <>
@@ -4569,7 +4585,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 style={{ width: 1, height: 42 }}
               />
             )}
-            <DiscardStrip tiles={topSeat.discards} maxShow={8} matchTile={selectedTileObj} />
+            <DiscardStrip tiles={topSeat.discards} seatIndex={topSeat.seatIndex} latestTileKey={latestRiverTileKey} maxShow={8} matchTile={selectedTileObj} />
             </>
           )}
         </div>
@@ -4629,6 +4645,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               )}
               <DiscardStrip
                 tiles={leftSeat.discards}
+                seatIndex={leftSeat.seatIndex}
+                latestTileKey={latestRiverTileKey}
                 maxShow={vp.height <= 420 ? 6 : 8}
                 matchTile={selectedTileObj}
                 compactSide={vp.height <= 420}
@@ -4935,6 +4953,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               )}
               <DiscardStrip
                 tiles={rightSeat.discards}
+                seatIndex={rightSeat.seatIndex}
+                latestTileKey={latestRiverTileKey}
                 maxShow={vp.height <= 420 ? 6 : 8}
                 matchTile={selectedTileObj}
                 compactSide={vp.height <= 420}
@@ -5590,7 +5610,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
-              <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
+              <DiscardStrip tiles={selfSeat.discards} seatIndex={selfSeat.seatIndex} latestTileKey={latestRiverTileKey} maxShow={6} matchTile={selectedTileObj} />
             </div>
           )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -5654,7 +5674,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
-              <DiscardStrip tiles={selfSeat.discards} maxShow={6} matchTile={selectedTileObj} />
+              <DiscardStrip tiles={selfSeat.discards} seatIndex={selfSeat.seatIndex} latestTileKey={latestRiverTileKey} maxShow={6} matchTile={selectedTileObj} />
             </div>
           )}
         </div>
@@ -7006,7 +7026,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   {seat.discards.length > 0 && (
                     <ol className="record-river-grid" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, listStyle: 'none', padding: 0, margin: '6px 0 0' }}>
                       {seat.discards.map((tile, tileIndex) => (
-                        <li key={`record-river-${seat.seatIndex}-${tile.id}-${tileIndex}`} className="record-river-tile">
+                        <li
+                          key={`record-river-${seat.seatIndex}-${tile.id}-${tileIndex}`}
+                          className="record-river-tile"
+                          data-river-source={tile.riverSource === 'draw' ? 'draw' : 'discard'}
+                        >
                           <TileSVG
                             value={tile.value}
                             isBig={tile.isBig}

@@ -66,12 +66,14 @@ export const ProfileModal: React.FC<{
 
   return (
     <ModalShell
+      className="profile-modal"
       title="玩家档案与生涯中心"
       subtitle={isCompactH ? undefined : appMode === 'offline' ? '单机档案 · 个性化形象与牌桌皮肤' : `牌友编号 UID: ${shortUid}`}
       onClose={onClose}
       width={600}
       footer={
         <div
+          className="profile-modal-footer"
           style={{
             display: 'flex',
             justifyContent: 'space-between',

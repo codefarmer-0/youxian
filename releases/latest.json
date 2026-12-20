@@ -1,18 +1,18 @@
 {
-  "version": "2.11.34",
-  "versionCode": 54,
+  "version": "2.11.35",
+  "versionCode": 55,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "全端牌河统一升级高亮暖象牙白双头长牌，新增手打/明摸微标与最新落河高亮",
-    "牌桌情报抽屉、回放器与 3D 弃牌河视觉对齐，强化小尺寸字形锐度",
-    "五视口 + 3D 牌河终验与单机/联机 900 局最终 QA"
+    "Phase-2 Round 1 结算底栏两行布局与长按查看牌桌清晰透视",
+    "设置弹窗窄屏适配、36px关闭按钮与规则标签触控优化",
+    "已见牌规则校准与全桌唯一最新牌河高亮，完成五视口和3D终验"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=d4ddfe02f3b2",
-  "sizeBytes": 6738281,
-  "sha256": "d4ddfe02f3b29aeb1e993de89476f21d388da66c7dec8043502345a944255787",
-  "builtAt": "2026-12-20T00:01:38Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=eb900211f051",
+  "sizeBytes": 6739205,
+  "sha256": "eb900211f05192c4af196fbaf0635ef8dcbdf109d9285e04d23ac35a52971099",
+  "builtAt": "2026-12-20T01:22:29Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

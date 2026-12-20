@@ -402,6 +402,7 @@ export const ReplayViewerModal: React.FC<{
                               <span
                                 key={`replay-river-${seat}-${t.id}-${di}`}
                                 className={`replay-river-tile${di === frame.discards[seat].length - 1 ? ' is-latest' : ''}`}
+                                data-river-source={t.riverSource === 'draw' ? 'draw' : 'discard'}
                                 title={t.riverSource === 'draw' ? '明摸入河' : '手打入河'}
                               >
                                 <TileSVG

@@ -6,7 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = await mkdtemp(join(tmpdir(), 'youxian-client-test-'));
-const outfile = join(dir, 'replayStats.test.mjs');
+const replayOutfile = join(dir, 'replayStats.test.mjs');
+const seenOutfile = join(dir, 'seenTiles.test.mjs');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 try {
   await build({
@@ -14,10 +15,18 @@ try {
     bundle: true,
     format: 'esm',
     platform: 'node',
-    outfile,
+    outfile: replayOutfile,
     sourcemap: false,
   });
-  const child = spawn(process.execPath, ['--test', outfile], { stdio: 'inherit' });
+  await build({
+    entryPoints: [resolve(root, 'packages/client/src/utils/seenTiles.test.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: seenOutfile,
+    sourcemap: false,
+  });
+  const child = spawn(process.execPath, ['--test', replayOutfile, seenOutfile], { stdio: 'inherit' });
   const code = await new Promise((resolve) => child.on('exit', (value) => resolve(value ?? 1)));
   if (code !== 0) process.exitCode = code;
 } finally {
