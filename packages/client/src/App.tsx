@@ -1,4 +1,4 @@
-import { ModalShell } from './components/ModalShell';
+import { closeTopModal, ModalShell } from './components/ModalShell';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GOLD_TIER_CONFIGS,
@@ -52,6 +52,8 @@ import {
 import { isNativeCapacitorApp } from './services/serverConfig';
 import { getThemePrefs, useThemePrefs } from './utils/themePrefs';
 import { useViewport } from './utils/fullscreen';
+import { shouldShowServiceWorkerUpdate } from './utils/swUpdate';
+import { resolveNativeBack } from './utils/nativeBack';
 import { api, clearTokens, getSavedToken, getSession, restoreSession, saveTokens } from './services/api';
 import { gameWs } from './services/wsClient';
 import {
@@ -407,6 +409,10 @@ export const App: React.FC = () => {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const autoCheckedUpdateRef = useRef(false);
+  const [swUpdateNotice, setSwUpdateNotice] = useState<{ refresh: () => void } | null>(null);
+  const [backExitHint, setBackExitHint] = useState(false);
+  const backExitDeadlineRef = useRef(0);
+  const backExitTimerRef = useRef<number | null>(null);
 
   const [globalToast, setGlobalToast] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
@@ -424,6 +430,17 @@ export const App: React.FC = () => {
   const creatingRoom = entry?.type === 'CREATE_ROOM';
   const joiningRoomCode = entry?.type === 'JOIN_ROOM' ? entry.roomCode : null;
   const [entryError, setEntryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isNativeCapacitorApp()) return;
+    const onUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ trigger?: () => void }>).detail;
+      if (typeof detail?.trigger !== 'function') return;
+      setSwUpdateNotice({ refresh: detail.trigger });
+    };
+    window.addEventListener('youxian:sw-update-available', onUpdate);
+    return () => window.removeEventListener('youxian:sw-update-available', onUpdate);
+  }, []);
 
   // Online Commercial Data
   const [onlineShopItems, setOnlineShopItems] = useState<ShopItemVM[]>([]);
@@ -2272,6 +2289,60 @@ export const App: React.FC = () => {
     setModal('onlineRequired');
   };
 
+  const handleNativeBack = useCallback((): boolean => {
+    if (closeTopModal()) return true;
+    if (modal || saveDialog || showUpdateModal) return true;
+    if (matchingState && appMode === 'online') {
+      respondToMatch('cancel');
+      return true;
+    }
+
+    // Give the table its first chance to close in-table overlays or open the safe leave flow.
+    const tableEvent = new CustomEvent('youxian:native-back', {
+      cancelable: true,
+      detail: { bridge: true },
+    });
+    window.dispatchEvent(tableEvent);
+    if (tableEvent.defaultPrevented) return true;
+
+    const now = Date.now();
+    const decision = resolveNativeBack(now, backExitDeadlineRef.current);
+    if (decision.shouldExit) {
+      backExitDeadlineRef.current = decision.nextDeadline;
+      if (backExitTimerRef.current !== null) window.clearTimeout(backExitTimerRef.current);
+      backExitTimerRef.current = null;
+      setBackExitHint(false);
+      return false;
+    }
+    backExitDeadlineRef.current = decision.nextDeadline;
+    setBackExitHint(true);
+    if (backExitTimerRef.current !== null) window.clearTimeout(backExitTimerRef.current);
+    backExitTimerRef.current = window.setTimeout(() => {
+      backExitDeadlineRef.current = 0;
+      backExitTimerRef.current = null;
+      setBackExitHint(false);
+    }, 2000);
+    return true;
+  }, [appMode, matchingState, modal, respondToMatch, saveDialog, showUpdateModal]);
+
+  useEffect(() => {
+    const onNativeBack = (event: Event) => {
+      const custom = event as CustomEvent<{ bridge?: boolean }>;
+      if (custom.detail?.bridge) return;
+      if (handleNativeBack()) event.preventDefault();
+    };
+    window.addEventListener('youxian:native-back', onNativeBack);
+    const bridgedWindow = window as Window & { __youxianHandleNativeBack?: () => boolean };
+    bridgedWindow.__youxianHandleNativeBack = handleNativeBack;
+    return () => {
+      window.removeEventListener('youxian:native-back', onNativeBack);
+      if (bridgedWindow.__youxianHandleNativeBack === handleNativeBack) {
+        delete bridgedWindow.__youxianHandleNativeBack;
+      }
+      if (backExitTimerRef.current !== null) window.clearTimeout(backExitTimerRef.current);
+    };
+  }, [handleNativeBack]);
+
   const isAnyModalOpen = Boolean(
     modal || entry || saveDialog ||
       showUpdateModal ||
@@ -2312,6 +2383,73 @@ export const App: React.FC = () => {
           }}
         >
           {globalToast}
+        </div>
+      )}
+
+      {backExitHint && !activeTable && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 84,
+            transform: 'translateX(-50%)',
+            zIndex: 92,
+            pointerEvents: 'none',
+            maxWidth: 'calc(100vw - 24px)',
+            padding: '8px 16px',
+            borderRadius: 999,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            color: '#fff7d6',
+            background: 'linear-gradient(180deg, rgba(74, 26, 11, 0.97), rgba(34, 10, 5, 0.98))',
+            border: '1px solid rgba(245, 203, 92, 0.9)',
+            boxShadow: '0 8px 22px rgba(0,0,0,0.58), inset 0 1px rgba(255,248,214,0.25)',
+            fontSize: 12,
+            fontWeight: 800,
+          }}
+        >
+          再按一次返回退出应用
+        </div>
+      )}
+
+      {swUpdateNotice && shouldShowServiceWorkerUpdate(true, isNativeCapacitorApp(), activeTable?.phase) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="sw-update-capsule"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: activeTable ? 86 : 18,
+            transform: 'translateX(-50%)',
+            zIndex: 91,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            maxWidth: 'calc(100vw - 20px)',
+            padding: '7px 10px 7px 14px',
+            borderRadius: 999,
+            color: '#fff7d6',
+            background: 'linear-gradient(180deg, rgba(62, 23, 10, 0.98), rgba(29, 8, 4, 0.98))',
+            border: '1px solid rgba(245, 203, 92, 0.88)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.6), inset 0 1px rgba(255,248,214,0.24)',
+            fontSize: 12,
+            fontWeight: 800,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>发现新版本</span>
+          <button type="button" className="btn-gold" style={{ minHeight: 30, padding: '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}
+            onClick={() => {
+              const refresh = swUpdateNotice.refresh;
+              setSwUpdateNotice(null);
+              refresh();
+            }}>立即刷新</button>
+          <button type="button" className="btn-wood" style={{ minHeight: 30, padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap' }}
+            onClick={() => setSwUpdateNotice(null)}>稍后</button>
         </div>
       )}
 

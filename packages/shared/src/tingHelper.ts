@@ -14,6 +14,7 @@ import type {
   HuType,
   Meld,
   SanitizedGameState,
+  SeatIndex,
   TileCode,
   TileId,
 } from './types.js';
@@ -214,7 +215,9 @@ function computeTingHintsForHand(params: {
         dealerSeat: sanitized.dealerSeat,
         dealerStreak: sanitized.dealerStreak,
         winSource: 'DISCARD',
-        loserSeat: null,
+        // 听牌分析没有真实出牌者，使用确定性的虚拟下家座次让 scoring.ts
+        // 正确标记 DIAN_PAO。该座次只参与包付语义，不会泄露真实对局信息。
+        loserSeat: ((viewerSeat + 1) % 4) as SeatIndex,
         xingTileId: null,
         config: sanitized.config,
       })
@@ -225,11 +228,10 @@ function computeTingHintsForHand(params: {
       entry.evaluation.effectiveLoserSeat === null
         ? entry.evaluation.perOpponentHuScore
         : entry.evaluation.packageHuScore;
-    const best = !selfBest
-      ? otherBest!
-      : !otherBest
-        ? selfBest
-        : pointsForHint(otherBest) > pointsForHint(selfBest) ? otherBest : selfBest;
+    const selfTotal = selfBest ? selfBest.evaluation.perOpponentHuScore * 3 : -1;
+    const otherTotal = otherBest ? otherBest.evaluation.packageHuScore : -1;
+    // 总胡分相等时优先自摸语义，保持双来源听口的“每家 X 分”展示。
+    const best = otherTotal > selfTotal ? otherBest! : selfBest ?? otherBest!;
 
     hints.push({
       code,

@@ -3018,6 +3018,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   // Adaptive single-upright tile sizing (46:61 aspect) across 667x375 / 844x390 / 932x430 / 390x844 / 1280x800
   const isLargeTable = !vp.isNarrowPortrait && !vp.isUltraShort && !vp.isShortLandscape;
   const isShortActionScreen = vp.height <= 420;
+  const compactSidePortrait = vp.isNarrowPortrait && (vp.width <= 340 || vp.height <= 600);
   const compactTools = !vp.isNarrowPortrait && vp.width < 620 && !isHand3D;
   const toolStyle: React.CSSProperties = {
     minHeight: vp.isUltraShort ? 40 : 44, minWidth: 44, padding: compactTools ? '4px' : '5px 8px', fontSize: 12, whiteSpace: 'nowrap',
@@ -3420,6 +3421,38 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     if (leavePrompt.kind === 'dissolve') onRequestDismiss();
     else onLeaveTable();
   };
+
+  useEffect(() => {
+    const onNativeBack = (event: Event) => {
+      const custom = event as CustomEvent<{ bridge?: boolean }>;
+      if (!custom.detail?.bridge) return;
+      if (modalOpen) return;
+      if (showFirstPlayGuide) {
+        finishFirstPlayGuide();
+      } else if (showChiPicker) {
+        setShowChiPicker(false);
+      } else if (recordView) {
+        setRecordView(null);
+      } else if (showCurrentTingPopover) {
+        setShowCurrentTingPopover(false);
+      } else if (showChat) {
+        setShowChat(false);
+      } else if (showMoreMenu) {
+        setShowMoreMenu(false);
+      } else if (showScoreLedger) {
+        setShowScoreLedger(false);
+      } else if (propPopoverSeat !== null) {
+        setPropPopoverSeat(null);
+      } else if (leavePrompt) {
+        setLeavePrompt(null);
+      } else {
+        requestExit(false);
+      }
+      event.preventDefault();
+    };
+    window.addEventListener('youxian:native-back', onNativeBack);
+    return () => window.removeEventListener('youxian:native-back', onNativeBack);
+  }, [finishFirstPlayGuide, leavePrompt, modalOpen, propPopoverSeat, recordView, requestExit, showChat, showChiPicker, showCurrentTingPopover, showFirstPlayGuide, showMoreMenu, showScoreLedger]);
 
   const renderWaitingRoom = () => {
     const narrow = vp.width < 560;
@@ -4609,7 +4642,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             overflow: 'visible',
             marginTop: !isTrue3D ? (vp.height <= 420 ? -24 : -10) : 0,
             paddingTop: isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait ? 24 : 0,
-            paddingBottom: !isTrue3D ? 12 : 0,
+            paddingRight: compactSidePortrait ? 7 : 0,
+            paddingBottom: !isTrue3D ? (compactSidePortrait ? 18 : 12) : 0,
           }}
         >
           <SeatPlate
@@ -4631,7 +4665,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 display: 'flex',
                 flexDirection: vp.height <= 420 ? 'row' : 'column',
                 alignItems: 'flex-start',
-                gap: 4,
+                gap: compactSidePortrait ? 6 : 4,
+                paddingTop: compactSidePortrait ? 4 : 0,
               }}
             >
               <MeldCluster
@@ -4917,7 +4952,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             overflow: 'visible',
             marginTop: !isTrue3D && vp.height <= 420 ? -24 : 0,
             paddingTop: isTrue3D && vp.width <= 740 && !vp.isNarrowPortrait ? 24 : 0,
-            paddingBottom: !isTrue3D ? 12 : 0,
+            paddingLeft: compactSidePortrait ? 7 : 0,
+            paddingBottom: !isTrue3D ? (compactSidePortrait ? 18 : 12) : 0,
           }}
         >
           <SeatPlate
@@ -4939,7 +4975,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 display: 'flex',
                 flexDirection: vp.height <= 420 ? 'row-reverse' : 'column',
                 alignItems: vp.height <= 420 ? 'flex-start' : 'flex-end',
-                gap: 4,
+                gap: compactSidePortrait ? 6 : 4,
+                paddingTop: compactSidePortrait ? 4 : 0,
               }}
             >
               <MeldCluster

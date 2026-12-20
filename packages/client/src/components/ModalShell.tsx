@@ -6,6 +6,14 @@ import { BronzeCornerClasps } from './GuofengIcons';
 type ModalStackEntry = { onClose: React.MutableRefObject<() => void>; hideClose: React.MutableRefObject<boolean> };
 const modalStack: ModalStackEntry[] = [];
 
+/** Close exactly one top-most dismissible modal for native back and accessibility bridges. */
+export function closeTopModal(): boolean {
+  const top = modalStack[modalStack.length - 1];
+  if (!top || top.hideClose.current) return false;
+  top.onClose.current();
+  return true;
+}
+
 export const RuyiCloudEndSVG: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
   <svg
     aria-hidden="true"

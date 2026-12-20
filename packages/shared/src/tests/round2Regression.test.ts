@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   __testComputeDiscardDangerScore,
+  __testComputeDiscardDangerScoreFromSanitized,
   __testComputeOpponentThreat,
   __testEvaluateTenpaiHand,
   createMatchState,
@@ -84,6 +85,48 @@ describe('Phase-2 Round 2 shared AI and ting regressions', () => {
     assert.ok(enabled - disabled >= 70, `双龙升级张应显著抬升危险分，实际差值 ${enabled - disabled}`);
   });
 
+  it('does not short-circuit an unseen===0 fourth tile that upgrades an open PENG', () => {
+    const state = blankState({ autoWinSpecialHand: true });
+    const code = 5 as TileCode;
+    const peng = [(code - 1) * 4, (code - 1) * 4 + 1, (code - 1) * 4 + 2];
+    const fourth = (code - 1) * 4 + 3;
+    const arranged = {
+      ...state,
+      config: { ...state.config, autoWinSpecialHand: true },
+      players: state.players.map((player, seat) => seat === 0
+        ? { ...player, hand: [fourth] }
+        : seat === 1
+          ? {
+            ...player,
+            tiPaoCount: 1,
+            melds: [{ type: 'PENG' as const, tiles: peng, tileCode: code, hidden: false }],
+          }
+          : player) as unknown as GameState['players'],
+    };
+    const danger = __testComputeDiscardDangerScore(arranged, 0, code);
+    assert.ok(danger >= 180, `第4张明跑升级张不能被当成绝张安全牌，实际危险分 ${danger}`);
+  });
+
+  it('keeps hidden SAO/KAN risk identical between authority and sanitized views', () => {
+    const state = blankState({ autoWinSpecialHand: true });
+    const hiddenCode = 7 as TileCode;
+    const hiddenTiles = makeTiles([hiddenCode, hiddenCode, hiddenCode]);
+    const arranged = {
+      ...state,
+      config: { ...state.config, autoWinSpecialHand: true },
+      players: state.players.map((player, seat) => seat === 1
+        ? {
+          ...player,
+          tiPaoCount: 1,
+          melds: [{ type: 'KAN' as const, tiles: hiddenTiles, tileCode: hiddenCode, hidden: true }],
+        }
+        : player) as unknown as GameState['players'],
+    };
+    const authorityDanger = __testComputeDiscardDangerScore(arranged, 0, hiddenCode);
+    const sanitizedDanger = __testComputeDiscardDangerScoreFromSanitized(sanitizeStateForSeat(arranged, 0), hiddenCode);
+    assert.equal(sanitizedDanger, authorityDanger, '脱敏前后暗坎风险应保持一致');
+  });
+
   it('recognizes a split-pair discard draw as PING_HU', () => {
     const state = blankState({ autoWinSpecialHand: false, enableRedBlackHu: false });
     const full = [1, 2, 3, 2, 3, 4, 3, 4, 5, 11, 12, 13, 14, 15, 16] as TileCode[];
@@ -147,5 +190,6 @@ describe('Phase-2 Round 2 shared AI and ting regressions', () => {
     const hint = hints.find((entry) => entry.code === 3);
     assert.ok(hint, '听牌提示应保留拆对形成的三字进张');
     assert.ok(hint.huTypes.includes('PING_HU'));
+    assert.ok(hint.huTypes.includes('DIAN_PAO'), '纯点炮听口必须标记 DIAN_PAO');
   });
 });

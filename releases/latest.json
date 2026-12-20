@@ -1,18 +1,19 @@
 {
-  "version": "2.11.36",
-  "versionCode": 56,
+  "version": "2.11.37",
+  "versionCode": 57,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Phase-2 Round 2 已见牌全明门子统计与零泄密修复",
-    "AI 红黑胡门控、双龙攻防与拆对平胡听口升级",
-    "Settings 动效胶囊 34px 与五视口窄屏适配复核"
+    "全面去网页化国风视觉重塑：新增 9 张手绘级湘韵原画与角色肖像（攸县老汤、洣水阿娇、大同桥琴仔、主角牌师）",
+    "全新场景化红木茶楼大厅与 3D 立体牌匾入口、悬浮木质牌桌 HUD 与全站鎏金国风矢量图标",
+    "修复手工理牌控制条重叠与选中牌重影，手坎升级为温润金边红印样式",
+    "强化游戏内自动升级与三方版本号同步机制，支持从 v1.0.3 无损覆盖升级"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=31bd44733362",
-  "sizeBytes": 6739485,
-  "sha256": "31bd44733362b90f57c03ae216e49ee7c8dfa493efa4b0e23f1483c0894b6309",
-  "builtAt": "2026-12-20T02:04:13Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=6b12a798f933",
+  "sizeBytes": 6741898,
+  "sha256": "6b12a798f933ca893cc83670e8cda07d075d29094cda46005a8001fb45180505",
+  "builtAt": "2026-12-20T03:04:54Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

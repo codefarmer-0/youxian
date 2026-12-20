@@ -53,10 +53,29 @@ async function serveAsset(request, path) {
   });
 }
 
+async function serveIndexNetworkFirst(request) {
+  try {
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
+      const cache = await caches.open(cacheName);
+      await cache.put('/index.html', response.clone());
+    }
+    return response;
+  } catch {
+    const cached = await caches.match('/index.html', { cacheName });
+    if (cached) return cached;
+    return new Response('离线页面暂不可用', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   const path = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (request.mode === 'navigate' || path === '/index.html') {
+    event.respondWith(serveIndexNetworkFirst(request));
+    return;
+  }
   if (paths.has(path)) event.respondWith(serveAsset(request, path));
 });

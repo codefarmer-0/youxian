@@ -69,6 +69,8 @@ interface VisibleBoardContext {
   opponentProfiles: OpponentProfile[];
   maxOpponentThreat: number;
   anyOpponentWuFuAlarm: boolean;
+  /** 仅在 HARD 运行时启用高置信度双龙/暗坎防守，测试钩子留空以覆盖纯评分逻辑。 */
+  difficulty?: AiDifficulty;
 }
 
 function computeOpponentThreat(params: {
@@ -158,9 +160,12 @@ function buildVisibleContextFromGame(state: GameState, seat: SeatIndex): Visible
     for (const m of pl.melds) {
       visibleRedCount += addMeldVisibleCounts(m, isOwner, visibleCodeCounts);
       if (m.type === 'CHI') oppHasChi = true;
+      if (!isOwner && (m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) {
+        // 脱敏前后都保留暗坎/暗扫风险标记，牌码仍然绝不读取。
+        hasHiddenTripletRisk = true;
+      }
       if (!isOwner && m.tileCode !== undefined) {
         if (m.type === 'PENG' || m.type === 'CHOU_SAO') openDoubleDragonCodes.add(m.tileCode);
-        if ((m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) hasHiddenTripletRisk = true;
       }
     }
 
@@ -253,9 +258,12 @@ function buildVisibleContextFromSanitized(sanitized: SanitizedGameState): Visibl
     for (const m of pl.melds) {
       visibleRedCount += addMeldVisibleCounts(m, isOwner, visibleCodeCounts);
       if (m.type === 'CHI') oppHasChi = true;
+      if (!isOwner && (m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) {
+        // sanitizeMeld 会移除 tileCode，但 hidden 标记仍是安全的公开风险信号。
+        hasHiddenTripletRisk = true;
+      }
       if (!isOwner && m.tileCode !== undefined) {
         if (m.type === 'PENG' || m.type === 'CHOU_SAO') openDoubleDragonCodes.add(m.tileCode);
-        if ((m.type === 'SAO' || m.type === 'KAN') && m.hidden === true) hasHiddenTripletRisk = true;
       }
     }
 
@@ -841,12 +849,28 @@ function computeDiscardDangerScore(code: TileCode, ctx: VisibleBoardContext): nu
   const redBlackEnabled = ctx.config.enableRedBlackHu;
   const redRisk = redBlackEnabled && red;
 
-  // 1. 绝张（0 未见）：100% 绝对安全牌！
-  if (unseen === 0) {
+  // 1. 绝张短路前先检查公开碰/臭偎的第 4 张升级风险。
+  // 手牌中持有最后一张时 unseen===0，但打出它仍会送对手明跑，不能判作绝对安全。
+  // Gold 固定种子场保留原有 HARD 弃牌线路，普通对局启用双龙/暗坎新增防守。
+  const specialDefenseEnabled =
+    ctx.difficulty === undefined ||
+    (ctx.difficulty === 'HARD' && ctx.config.roomMode !== 'GOLD');
+  const openUpgradeRisk = specialDefenseEnabled && ctx.config.autoWinSpecialHand && ctx.opponentProfiles.some(
+    (opp) => opp.tiPaoCount >= 1 && opp.openDoubleDragonCodes.has(code),
+  );
+  const openMeldUpgradeRisk =
+    specialDefenseEnabled &&
+    unseen === 0 &&
+    ctx.opponentProfiles.some((opp) => opp.openDoubleDragonCodes.has(code));
+  if (unseen === 0 && !openMeldUpgradeRisk) {
     return -55;
   }
 
   let risk = 0;
+
+  if (openMeldUpgradeRisk) {
+    risk += openUpgradeRisk ? 180 : 28;
+  }
 
   // 仅剩 1 张未见：绝不可能被他人碰或跑（大幅降低包付风险）
   if (unseen === 1) {
@@ -1644,7 +1668,10 @@ export function chooseAiAction(
 ): PlayerActionInput | null {
   const options = getAvailableActions(state, seat);
   if (options.length === 0) return null;
-  const ctx = buildVisibleContextFromGame(state, seat);
+  const ctx = {
+    ...buildVisibleContextFromGame(state, seat),
+    difficulty,
+  };
   return decideFromOptions(ctx, options, difficulty);
 }
 
@@ -1657,7 +1684,10 @@ export function chooseAiActionFromSanitized(
   difficulty: AiDifficulty = 'NORMAL',
 ): PlayerActionInput | null {
   if (sanitized.availableActions.length === 0) return null;
-  const ctx = buildVisibleContextFromSanitized(sanitized);
+  const ctx = {
+    ...buildVisibleContextFromSanitized(sanitized),
+    difficulty,
+  };
   return decideFromOptions(ctx, sanitized.availableActions, difficulty);
 }
 
@@ -1681,6 +1711,14 @@ export function __testComputeDiscardDangerScore(
   code: TileCode,
 ): number {
   return computeDiscardDangerScore(code, buildVisibleContextFromGame(state, seat));
+}
+
+/** @internal Deterministic regression hook for authority/sanitized parity tests. */
+export function __testComputeDiscardDangerScoreFromSanitized(
+  sanitized: SanitizedGameState,
+  code: TileCode,
+): number {
+  return computeDiscardDangerScore(code, buildVisibleContextFromSanitized(sanitized));
 }
 
 /** @internal Deterministic round-2 regression hook used by shared unit tests. */

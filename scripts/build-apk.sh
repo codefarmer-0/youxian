@@ -813,6 +813,7 @@ import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
@@ -851,9 +852,31 @@ public class MainActivity extends BridgeActivity {{
             }}
         );
         super.onCreate(savedInstanceState);
+        installNativeBackBridge();
         applyImmersiveFullscreen();
         configureWebView();
         installAudioPermissionBridge();
+    }}
+
+    private void installNativeBackBridge() {{
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {{
+            @Override
+            public void handleOnBackPressed() {{
+                WebView webView = MainActivity.this.bridge == null ? null : MainActivity.this.bridge.getWebView();
+                if (webView == null) {{
+                    finish();
+                    return;
+                }}
+                webView.evaluateJavascript(
+                    "(function(){{try{{return window.__youxianHandleNativeBack ? Boolean(window.__youxianHandleNativeBack()) : false;}}catch(e){{return false;}}}})();",
+                    value -> {{
+                        if (!"true".equals(value)) {{
+                            runOnUiThread(() -> finish());
+                        }}
+                    }}
+                );
+            }}
+        }});
     }}
 
     @Override
@@ -958,6 +981,20 @@ public class MainActivity extends BridgeActivity {{
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setDomStorageEnabled(true);
+    }}
+
+    @Override
+    public void onDestroy() {{
+        PermissionRequest request = pendingAudioPermissionRequest;
+        pendingAudioPermissionRequest = null;
+        if (request != null) {{
+            try {{
+                request.deny();
+            }} catch (RuntimeException ignored) {{
+                // WebView may already have torn down the request during Activity destruction.
+            }}
+        }}
+        super.onDestroy();
     }}
 }}
 """
