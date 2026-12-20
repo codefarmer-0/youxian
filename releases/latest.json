@@ -1,18 +1,18 @@
 {
-  "version": "2.11.38",
-  "versionCode": 58,
+  "version": "2.11.39",
+  "versionCode": 59,
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
   "releaseNotes": [
-    "Phase-2 Round 4 服务端加固与 3D 精修",
-    "320px 侧家牌河并排防重叠与更新提醒避让 Dock",
-    "空闲等待房 TTL 清理与心跳限流解耦"
+    "Phase-2 Round 5 安全与音视频生命周期加固",
+    "WS 畸形帧限流封堵与切后台语音静音",
+    "3D 状态栏抬升与竖屏操作栏/角标净空精修"
   ],
   "fileName": "youxian-penghu.apk",
-  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=e41bdb5812fd",
-  "sizeBytes": 6741971,
-  "sha256": "e41bdb5812fd8b1f5307866a6c8f17d9ee3db50c6790b5ba70c2f94a4471182a",
-  "builtAt": "2026-12-20T03:47:23Z",
+  "downloadUrl": "https://youxianserver.petsanything.com/apk/youxian-penghu.apk?v=5587f75f649e",
+  "sizeBytes": 6742370,
+  "sha256": "5587f75f649efc5dec03c8705fe5d2b61ffd7f91e0e260345332d56d375cfa55",
+  "builtAt": "2026-12-20T04:22:43Z",
   "minSdk": 22,
   "targetSdk": 34,
   "packageId": "com.xiangyun.youxianpenghu",

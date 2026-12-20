@@ -2519,6 +2519,7 @@ export const App: React.FC = () => {
             <WinCelebration3D
               result={activeTable.roundResult}
               mySeat={activeTable.mySeat}
+              reducedMotion={themePrefs.reducedMotion}
               onComplete={() => {
                 if (currentRoundKey) setCelebratedRoundKey(currentRoundKey);
               }}

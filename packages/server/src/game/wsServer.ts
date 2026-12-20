@@ -129,24 +129,31 @@ export function attachWebSocketServer(params: {
 
     ws.on('message', (rawData) => {
       entry.lastPongAt = Date.now();
+      const rateKey = entry.userId ?? req.socket.remoteAddress ?? 'anon';
+      const sendInvalidJson = (message: string) => {
+        if (!wsLimiter.allow(`ws:${rateKey}`)) {
+          safeSend(ws, {
+            type: 'ERROR',
+            code: 'RATE_LIMITED',
+            message: 'Too many WebSocket actions per second',
+          });
+          return;
+        }
+        safeSend(ws, { type: 'ERROR', code: 'INVALID_JSON', message });
+      };
       let parsed: unknown;
       try {
         const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
         parsed = JSON.parse(text);
       } catch {
-        safeSend(ws, { type: 'ERROR', code: 'INVALID_JSON', message: 'Invalid JSON payload' });
+        sendInvalidJson('Invalid JSON payload');
         return;
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        safeSend(ws, {
-          type: 'ERROR',
-          code: 'INVALID_JSON',
-          message: 'Message payload must be a JSON object',
-        });
+        sendInvalidJson('Message payload must be a JSON object');
         return;
       }
       const msg = parsed as ClientMessage;
-      const rateKey = entry.userId ?? req.socket.remoteAddress ?? 'anon';
 
       try {
         if (msg.type === 'PING') {

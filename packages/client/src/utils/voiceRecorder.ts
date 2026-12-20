@@ -42,6 +42,11 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+/** Lifecycle bridge used by the queue and unit tests. */
+export function stopVoicePlaybackOnVisibility(queue: { stopAll: () => void }, hidden: boolean): void {
+  if (hidden) queue.stopAll();
+}
+
 export class HoldToTalkRecorder {
   private stream: MediaStream | null = null;
   private recorder: MediaRecorder | null = null;
@@ -220,7 +225,7 @@ export class HoldToTalkRecorder {
 }
 
 /** Queued playback for incoming VOICE chat messages with automatic BGM ducking */
-class VoicePlaybackQueue {
+export class VoicePlaybackQueue {
   private queue: { audioBase64: string; mimeType: string }[] = [];
   private playing = false;
   private activeEl: HTMLAudioElement | null = null;
@@ -228,6 +233,33 @@ class VoicePlaybackQueue {
   private recentKeys = new Map<string, number>();
   private readonly maxQueue = 3;
   private readonly dedupeWindowMs = 1800;
+  private visibilityHandler: (() => void) | null = null;
+  private pagehideHandler: (() => void) | null = null;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      this.visibilityHandler = () => {
+        stopVoicePlaybackOnVisibility(this, document.hidden);
+      };
+      document.addEventListener('visibilitychange', this.visibilityHandler);
+    }
+    if (typeof window !== 'undefined') {
+      this.pagehideHandler = () => this.stopAll();
+      window.addEventListener('pagehide', this.pagehideHandler);
+    }
+  }
+
+  dispose() {
+    if (this.visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
+    }
+    if (this.pagehideHandler && typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.pagehideHandler);
+      this.pagehideHandler = null;
+    }
+    this.stopAll();
+  }
 
   private keyFor(audioBase64: string, mimeType: string) {
     return `${mimeType}|${audioBase64.slice(0, 48)}|${audioBase64.length}`;

@@ -10,6 +10,8 @@ const replayOutfile = join(dir, 'replayStats.test.mjs');
 const seenOutfile = join(dir, 'seenTiles.test.mjs');
 const swUpdateOutfile = join(dir, 'swUpdate.test.mjs');
 const nativeBackOutfile = join(dir, 'nativeBack.test.mjs');
+const audioLifecycleOutfile = join(dir, 'audioLifecycle.test.mjs');
+const swRoutingOutfile = join(dir, 'swRouting.test.mjs');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 try {
   await build({
@@ -44,7 +46,26 @@ try {
     outfile: nativeBackOutfile,
     sourcemap: false,
   });
-  const child = spawn(process.execPath, ['--test', replayOutfile, seenOutfile, swUpdateOutfile, nativeBackOutfile], { stdio: 'inherit' });
+  await build({
+    entryPoints: [resolve(root, 'packages/client/src/utils/audioLifecycle.test.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: audioLifecycleOutfile,
+    sourcemap: false,
+  });
+  await build({
+    entryPoints: [resolve(root, 'packages/client/src/utils/swRouting.test.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: swRoutingOutfile,
+    sourcemap: false,
+  });
+  const child = spawn(process.execPath, ['--test', replayOutfile, seenOutfile, swUpdateOutfile, nativeBackOutfile, audioLifecycleOutfile, swRoutingOutfile], {
+    stdio: 'inherit',
+    env: { ...process.env, YXPH_SW_SOURCE: resolve(root, 'packages/client/public/sw.js') },
+  });
   const code = await new Promise((resolve) => child.on('exit', (value) => resolve(value ?? 1)));
   if (code !== 0) process.exitCode = code;
 } finally {

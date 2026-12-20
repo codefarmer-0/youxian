@@ -57,7 +57,7 @@ const TIER_STYLES: Record<
  * Anchored in the golden upper band (top: 19%, zIndex: 55, pointerEvents: none).
  * Plays 1.15s cinematic flow: right wind-slice -> linger + diagonal gold sheen -> left smoke fade.
  */
-export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = ({ event }) => {
+export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null; reducedMotion?: boolean }> = ({ event, reducedMotion = false }) => {
   if (!event) return null;
   const st = TIER_STYLES[event.tier];
 
@@ -91,9 +91,10 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
           alignItems: 'center',
           justifyContent: 'center',
           gap: 10,
+          animation: reducedMotion ? 'fadeIn 220ms ease-out both' : undefined,
         }}
       >
-        {(event.tier === 'crimson' || event.tier === 'gold') && (
+        {!reducedMotion && (event.tier === 'crimson' || event.tier === 'gold') && (
           <img
             src="./art/ui_climax_cloud_crest.webp"
             alt=""
@@ -112,7 +113,7 @@ export const ClimaxEventBanner: React.FC<{ event: ClimaxBannerEvent | null }> = 
             }}
           />
         )}
-        <span className="climax-banner-sheen" aria-hidden="true" />
+        {!reducedMotion && <span className="climax-banner-sheen" aria-hidden="true" />}
         {/* Left & Right Sculpted Gilded Ruyi Cloud Scroll End Caps */}
         <RuyiCloudEndSVG />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.2 }}>

@@ -3090,7 +3090,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   );
   const actionBottom = isHand3D
     ? (isShortActionScreen ? 'clamp(92px, 24dvh, 108px)' : 'clamp(112px, 24dvh, 146px)')
-    : `calc(max(5px, var(--safe-bottom)) + ${selfAreaHeight + (vp.isNarrowPortrait ? 10 : 0)}px)`;
+    : `calc(max(5px, var(--safe-bottom)) + ${selfAreaHeight + (vp.isNarrowPortrait ? (selfSeat.melds.length > 0 ? 24 : 10) : 0)}px)`;
   const sidePicker = vp.height <= 320 && !vp.isNarrowPortrait;
   const pickerBottom = sidePicker ? actionBottom : `calc(${actionBottom} + ${isShortActionScreen ? 66 : 78}px)`;
   const drawSource = state.spotlightTile?.source === 'draw';
@@ -4613,7 +4613,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               melds={topSeat.melds}
               isOpponent
               compact
-              compressTall={vp.height <= 430}
+              compressTall={vp.height <= 430 || vp.width <= 340}
               matchTile={selectedTileObj}
               cardBack={themePrefs.cardBack}
             />
@@ -4674,6 +4674,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 melds={leftSeat.melds}
                 isOpponent
                 compact
+                compressTall={vp.height <= 430 || vp.width <= 340}
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
@@ -4984,6 +4985,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 melds={rightSeat.melds}
                 isOpponent
                 compact
+                compressTall={vp.height <= 430 || vp.width <= 340}
                 matchTile={selectedTileObj}
                 cardBack={themePrefs.cardBack}
               />
@@ -6024,7 +6026,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               position: 'fixed',
               left: 0,
               right: 0,
-              bottom: (vp.isUltraShort ? 116 : vp.isShortLandscape ? 126 : 188) + tallColBoost,
+              bottom: (vp.isUltraShort ? 116 : vp.isShortLandscape ? 126 : 228) + tallColBoost,
               display: 'flex',
               justifyContent: 'center',
               pointerEvents: 'none',
@@ -6931,7 +6933,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {hasAnyWufuAlarm && <div className="wufu-edge-alert" aria-hidden="true" />}
 
       {/* Climax Event Ink-Gold Scroll Banner (P0 #1: 起手摸 / 起手提 / 三大 / 四清 / 五福报警) */}
-      <ClimaxEventBanner event={activeClimax} />
+      <ClimaxEventBanner event={activeClimax} reducedMotion={themePrefs.reducedMotion} />
 
       {showFirstPlayGuide && state.mode === 'offline' && state.phase === 'playing' && (
         <div

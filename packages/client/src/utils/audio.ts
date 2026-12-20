@@ -80,6 +80,18 @@ function setSafeVolume(el: HTMLAudioElement, vol: number): void {
   }
 }
 
+/** Stop a one-shot voice element when the document is backgrounded. Exported for lifecycle tests. */
+export function stopVoiceElementForVisibility(el: Pick<HTMLAudioElement, 'pause' | 'removeAttribute' | 'load'> | null): void {
+  if (!el) return;
+  try {
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  } catch {
+    // ignore restricted WebView media errors
+  }
+}
+
 function sanitizeSettings(raw: unknown): AudioSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_SETTINGS };
@@ -139,6 +151,8 @@ class SoundEngine {
   private bgmDucked = false;
   private bgmPausedByVisibility = false;
   private boundUnlockHandler: (() => void) | null = null;
+  private boundVisibilityHandler: (() => void) | null = null;
+  private boundPagehideHandler: (() => void) | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -151,10 +165,11 @@ class SoundEngine {
       window.addEventListener('keydown', this.boundUnlockHandler, { passive: true });
 
       if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-          this.handleVisibilityChange();
-        });
+        this.boundVisibilityHandler = () => this.handleVisibilityChange();
+        document.addEventListener('visibilitychange', this.boundVisibilityHandler);
       }
+      this.boundPagehideHandler = () => this.stopAudioForBackground();
+      window.addEventListener('pagehide', this.boundPagehideHandler);
     }
   }
 
@@ -169,6 +184,7 @@ class SoundEngine {
   private handleVisibilityChange() {
     if (typeof document === 'undefined') return;
     if (document.hidden) {
+      this.stopAudioForBackground();
       if (this.activeScene !== 'none' || this.bgmFallbackTimer !== null) {
         this.bgmPausedByVisibility = true;
         this.stopAllBgm();
@@ -185,6 +201,21 @@ class SoundEngine {
       if ((shouldResume || this.activeScene !== this.desiredScene) && this.unlocked && this.desiredScene !== 'none' && this.shouldPlayBgm()) {
         this.applyBgmScene(this.desiredScene);
       }
+    }
+  }
+
+  private stopAudioForBackground() {
+    if (this.currentVoiceEl) {
+      const current = this.currentVoiceEl;
+      stopVoiceElementForVisibility(current);
+      for (const [url, cached] of this.voiceAudioCache) {
+        if (cached === current) this.voiceAudioCache.delete(url);
+      }
+      this.currentVoiceEl = null;
+    }
+    if (this.activeScene !== 'none' || this.bgmFallbackTimer !== null) {
+      this.bgmPausedByVisibility = true;
+      this.stopAllBgm();
     }
   }
 

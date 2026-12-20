@@ -1176,6 +1176,51 @@ test('Round 4 waiting rooms expire cleanly and release all mappings', async () =
   }
 });
 
+test('Round 5 malformed WS frames consume action quota while PING remains available', async () => {
+  const app = createServerApp({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    wsRateLimitPerSec: 2,
+    testMaxAssets: true,
+  });
+  const started = await app.start();
+  try {
+    const auth = await api<{
+      user: { id: string };
+      tokens: { accessToken: string };
+    }>(started.baseUrl, 'POST', '/api/auth/guest', { body: { nickname: '畸形帧限流' } });
+    assert.equal(auth.body.ok, true);
+    if (!auth.body.ok) return;
+    const client = await WsTestClient.connect(started.wsUrl);
+    client.send({ type: 'AUTH', token: auth.body.data.tokens.accessToken });
+    await client.waitFor((m) => m.type === 'AUTH_OK');
+
+    client.ws.send('{');
+    client.ws.send('[]');
+    client.ws.send('{"unterminated"');
+    const limited = await client.waitFor<Extract<ServerMessage, { type: 'ERROR' }>>(
+      (m) => m.type === 'ERROR' && m.code === 'RATE_LIMITED',
+      2000,
+    );
+    assert.equal(limited.code, 'RATE_LIMITED');
+    const invalidCount = client.inbox.filter(
+      (m) => m.type === 'ERROR' && m.code === 'INVALID_JSON',
+    ).length;
+    assert.ok(invalidCount <= 2, `Malformed frames must be bounded, got ${invalidCount}`);
+
+    client.send({ type: 'PING', ts: 59 });
+    const pong = await client.waitFor<Extract<ServerMessage, { type: 'PONG' }>>(
+      (m) => m.type === 'PONG' && m.ts === 59,
+      2000,
+    );
+    assert.equal(pong.ts, 59);
+    await client.close();
+  } finally {
+    await app.stop();
+  }
+});
+
 test('Payment webhook hardening: sandbox disabled in prod, provider mismatch, and strict amount check', async () => {
   const app = createServerApp({
     port: 0,

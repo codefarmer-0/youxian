@@ -68,6 +68,12 @@ async function serveIndexNetworkFirst(request) {
   }
 }
 
+// Only the game SPA root may use the index network-first fallback. Standalone
+// pages such as manager.html and /apk/* must remain independent.
+function isSpaIndexPath(pathname) {
+  return pathname === '/' || pathname === '/index.html';
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
@@ -76,7 +82,7 @@ self.addEventListener('fetch', event => {
   // Only the game SPA entry uses the HTML network-first fallback. Management,
   // APK and other standalone pages must remain network-bound and never replace
   // the cached game entry.
-  if (path === '/index.html') {
+  if (isSpaIndexPath(url.pathname)) {
     event.respondWith(serveIndexNetworkFirst(request));
     return;
   }

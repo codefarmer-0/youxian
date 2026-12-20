@@ -33,7 +33,8 @@ export const WinCelebration3D: React.FC<{
   result: RoundSettlementVM;
   mySeat: number;
   onComplete: () => void;
-}> = ({ result, mySeat, onComplete }) => {
+  reducedMotion?: boolean;
+}> = ({ result, mySeat, onComplete, reducedMotion = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const completedRef = useRef(false);
   const exitingRef = useRef(false);
@@ -86,16 +87,19 @@ export const WinCelebration3D: React.FC<{
   };
 
   useEffect(() => {
-    const startExitTimer = window.setTimeout(() => triggerGracefulExit(false), isMegaFan ? 1510 : 1240);
+    const startExitTimer = window.setTimeout(
+      () => triggerGracefulExit(false),
+      reducedMotion ? 420 : isMegaFan ? 1510 : 1240,
+    );
     return () => {
       window.clearTimeout(startExitTimer);
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
     };
-  }, [isMegaFan]);
+  }, [isMegaFan, reducedMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || reducedMotion) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -261,7 +265,7 @@ export const WinCelebration3D: React.FC<{
       window.cancelAnimationFrame(rafId);
       ctx.clearRect(0, 0, width, height);
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <div
@@ -283,7 +287,7 @@ export const WinCelebration3D: React.FC<{
         overflow: 'hidden',
         cursor: 'pointer',
         opacity: isExiting ? 0 : 1,
-        transition: 'opacity 260ms ease-out',
+        transition: reducedMotion ? 'none' : 'opacity 260ms ease-out',
       }}
     >
       {/* Layer 1: Dual Soft-Feathered Warm Golden Radial Halos (replaces mechanical conic windmill rays!) */}

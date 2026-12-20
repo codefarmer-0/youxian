@@ -71,7 +71,7 @@ export const CreateRoomModal: React.FC<{
       }}
       style={{
         padding: isCompactH ? '2.5px 8px' : '6px 11px',
-        minHeight: isCompactH ? 25 : 29,
+        minHeight: 34,
         borderRadius: 8,
         fontSize: isCompactH ? 11 : 12,
         fontWeight: 700,
@@ -106,7 +106,7 @@ export const CreateRoomModal: React.FC<{
         alignItems: 'center',
         gap: 5,
         padding: isCompactH ? '3px 6px' : '5px 8px',
-        minHeight: isCompactH ? 26 : 30,
+        minHeight: 34,
         borderRadius: 8,
         border: checked ? '1px solid #f5cb5c' : '1px solid rgba(230,182,71,0.28)',
         background: checked
@@ -164,7 +164,7 @@ export const CreateRoomModal: React.FC<{
               ? `开局每人 1 元宝${cfg.rounds === 16 ? '，仅自己和 AI 时付 2 元宝' : ''}`
               : `开局房主付 ${roomCardCostForRounds(cfg.rounds)} 元宝`}
           </span>
-          <button type="button" disabled={creating} onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', fontSize: 12.5 }}>
+              <button type="button" disabled={creating} onClick={onClose} className="btn-wood" style={{ padding: isCompactH ? '4px 15px' : '7px 18px', minHeight: 34, fontSize: 12.5 }}>
             取消
           </button>
           <button
@@ -175,7 +175,7 @@ export const CreateRoomModal: React.FC<{
               onCreate(cfg);
             }}
             className="btn-gold"
-            style={{ padding: isCompactH ? '4px 20px' : '7px 26px', fontSize: 13 }}
+            style={{ padding: isCompactH ? '4px 20px' : '7px 26px', minHeight: 34, fontSize: 13 }}
           >
             {creating ? '正在创建...' : '立即创建房间'}
           </button>
@@ -328,6 +328,7 @@ export const CreateRoomModal: React.FC<{
                 border: '1px solid rgba(230,182,71,0.34)',
                 borderRadius: 8,
                 padding: isCompactH ? '2.5px 8px' : '4px 10px',
+                minHeight: 34,
                 fontSize: 11,
                 fontWeight: 700,
                 color: '#e6c57a',
